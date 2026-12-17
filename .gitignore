@@ -1,0 +1,37 @@
+# Dependencies & JS build outputs
+node_modules/
+dist/
+dist-ssr/
+*.local
+*.tsbuildinfo
+
+# Rust / Tauri build artifacts
+src-tauri/target/
+target/
+src-tauri/gen/schemas/
+
+# OS / IDE files
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+*.swp
+*.swo
+*.log
+npm-debug.log*
+pnpm-debug.log*
+__pycache__/
+*.py[cod]
+
+# Secrets & certificates
+.secrets/
+secrets/
+.env
+.env.*
+*.key
+*.pem
+*.p12
+*.pfx
+
+# License signing secrets (never commit)
+license-secrets/

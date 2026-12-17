@@ -1,0 +1,124 @@
+pub mod commands;
+pub mod error;
+pub mod license;
+pub mod models;
+pub mod net;
+pub mod settings;
+pub mod state;
+pub mod workspace;
+
+use tauri::Manager;
+
+fn log_plugin() -> tauri::plugin::TauriPlugin<tauri::Wry> {
+    use tauri_plugin_log::{RotationStrategy, Target, TargetKind};
+    tauri_plugin_log::Builder::new()
+        .targets([
+            Target::new(TargetKind::LogDir { file_name: None }),
+            Target::new(TargetKind::Stdout),
+        ])
+        .level(log::LevelFilter::Info)
+        .max_file_size(2 * 1024 * 1024)
+        .rotation_strategy(RotationStrategy::KeepOne)
+        .build()
+}
+
+pub(crate) fn focus_main_window(app: &tauri::AppHandle) {
+    if let Some(win) = app.get_webview_window("main") {
+        let _ = win.unminimize();
+        let _ = win.show();
+        let _ = win.set_focus();
+    }
+}
+
+#[cfg_attr(mobile, tauri::mobile_entry_point)]
+pub fn run() {
+    let mut builder = tauri::Builder::default();
+
+    #[cfg(all(
+        not(any(target_os = "android", target_os = "ios")),
+        feature = "direct-updater"
+    ))]
+    {
+        builder = builder
+            .plugin(tauri_plugin_updater::Builder::new().build())
+            .plugin(tauri_plugin_process::init());
+    }
+
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    {
+        builder = builder.plugin(tauri_plugin_single_instance::init(|app, _argv, _cwd| {
+            focus_main_window(app);
+        }));
+    }
+
+    let app = builder
+        .plugin(log_plugin())
+        .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_opener::init())
+        .setup(|app| {
+            #[cfg(all(
+                not(any(target_os = "android", target_os = "ios")),
+                feature = "direct-updater"
+            ))]
+            let _ = app.add_capability(
+                tauri::ipc::CapabilityBuilder::new("direct-updater")
+                    .window("main")
+                    .permission("updater:default")
+                    .permission("process:default"),
+            );
+
+            let config_dir = app.path().app_config_dir().ok();
+            let app_state = state::AppState::new(config_dir);
+            app.manage(app_state);
+            log::info!(
+                "ApiForge {} started (dev license key build: {})",
+                app.package_info().version,
+                license::key::uses_dev_key()
+            );
+            Ok(())
+        })
+        .invoke_handler(tauri::generate_handler![
+            commands::app::get_app_info,
+            commands::app::get_license_status,
+            commands::app::activate_license,
+            commands::app::deactivate_license,
+            commands::app::get_settings,
+            commands::app::save_settings,
+            commands::workspace::init_workspace,
+            commands::workspace::list_collections,
+            commands::workspace::save_collection,
+            commands::workspace::trash_collection,
+            commands::workspace::load_environments,
+            commands::workspace::save_environments,
+            commands::workspace::parse_curl_command,
+            commands::workspace::export_curl_command,
+            commands::workspace::import_spec_collection,
+            commands::workspace::list_history,
+            commands::workspace::clear_history,
+            commands::http::send_http_request,
+            commands::stream::ws_connect,
+            commands::stream::ws_send,
+            commands::stream::ws_disconnect,
+            commands::stream::sse_connect,
+            commands::stream::sse_disconnect,
+            commands::pro_tools::proxy_start,
+            commands::pro_tools::proxy_stop,
+            commands::pro_tools::proxy_status,
+            commands::pro_tools::proxy_list_entries,
+            commands::pro_tools::proxy_clear_entries,
+            commands::pro_tools::mock_start,
+            commands::pro_tools::mock_stop,
+            commands::pro_tools::mock_status,
+            commands::pro_tools::mock_update_rules,
+            commands::pro_tools::run_benchmark,
+            commands::pro_tools::cancel_benchmark,
+        ])
+        .build(tauri::generate_context!())
+        .expect("error while building ApiForge application");
+
+    app.run(|handle, event| {
+        if let tauri::RunEvent::Exit = &event {
+            handle.state::<state::AppState>().shutdown_all();
+        }
+    });
+}

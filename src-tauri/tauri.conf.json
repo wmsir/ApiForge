@@ -1,0 +1,77 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "ApiForge",
+  "version": "0.1.0",
+  "identifier": "cn.fwpt.apiforge",
+  "build": {
+    "beforeDevCommand": "pnpm dev",
+    "devUrl": "http://localhost:1423",
+    "beforeBuildCommand": "pnpm build",
+    "frontendDist": "../dist"
+  },
+  "app": {
+    "windows": [
+      {
+        "label": "main",
+        "title": "ApiForge — 棱镜接口",
+        "width": 1360,
+        "height": 860,
+        "minWidth": 1024,
+        "minHeight": 680,
+        "resizable": true,
+        "center": true,
+        "visible": true,
+        "backgroundColor": "#F8FAFC"
+      }
+    ],
+    "security": {
+      "csp": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; font-src 'self' data:; connect-src 'self' ipc: http://ipc.localhost https://ipc.localhost http://127.0.0.1:* ws://127.0.0.1:* https://fwpt.cn; object-src 'none'; base-uri 'self'; frame-ancestors 'none'"
+    }
+  },
+  "bundle": {
+    "active": true,
+    "createUpdaterArtifacts": true,
+    "targets": "all",
+    "publisher": "fwpt.cn",
+    "homepage": "https://fwpt.cn/apiforge.html",
+    "copyright": "Copyright © 2026 fwpt.cn. All rights reserved.",
+    "resources": {
+      "../THIRD_PARTY_NOTICES.md": "THIRD_PARTY_NOTICES.md"
+    },
+    "category": "DeveloperTool",
+    "shortDescription": "ApiForge (棱镜接口) — 本地优先全协议 API 调试与压测工作台",
+    "longDescription": "本地优先、Git 友好的多协议 API 调试工作台，集成 HTTP/GraphQL、WebSocket/SSE 实时流观测、本地抓包代理、Mock 服务与多线程压测工坊。",
+    "icon": [
+      "icons/32x32.png",
+      "icons/128x128.png",
+      "icons/128x128@2x.png",
+      "icons/icon.icns",
+      "icons/icon.ico"
+    ],
+    "macOS": {
+      "minimumSystemVersion": "11.0"
+    },
+    "windows": {
+      "webviewInstallMode": {
+        "type": "embedBootstrapper",
+        "silent": true
+      },
+      "nsis": {
+        "installerIcon": "./icons/icon.ico",
+        "displayLanguageSelector": true,
+        "languages": [
+          "SimpChinese",
+          "English"
+        ]
+      }
+    }
+  },
+  "plugins": {
+    "updater": {
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDBCQTVEOTc3RTU0NDA3MTAKUldRUUIwVGxkOW1sQzZmU2FZaWdiQ2xHWGlxb1B5Q1ZoaWJUelRtWUJhdzJuV1lLeE15YmJYaksK",
+      "endpoints": [
+        "https://fwpt.cn/downloads/apiforge/latest.json"
+      ]
+    }
+  }
+}

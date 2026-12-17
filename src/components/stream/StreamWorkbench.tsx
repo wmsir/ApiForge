@@ -1,0 +1,281 @@
+import { useVirtualizer } from "@tanstack/react-virtual";
+import { ArrowDownLeft, ArrowUpRight, Info, Plug, Send, Trash2, Unplug } from "lucide-react";
+import { useRef, useState } from "react";
+import type { I18nDict } from "../../i18n";
+import {
+  extractErrorMessage,
+  sseConnect,
+  sseDisconnect,
+  wsConnect,
+  wsDisconnect,
+  wsSend,
+} from "../../services/tauriBridge";
+import type { EnvVariable, KeyValueItem, StreamFrame } from "../../types/api";
+import { interpolateTemplate } from "../../utils/interpolation";
+import { KeyValueEditor } from "../KeyValueEditor";
+
+interface StreamWorkbenchProps {
+  dict: I18nDict;
+  envVariables: EnvVariable[];
+  onNotify: (msg: string) => void;
+}
+
+export function StreamWorkbench({ dict, envVariables, onNotify }: StreamWorkbenchProps) {
+  const [protocol, setProtocol] = useState<"ws" | "sse">("ws");
+  const [url, setUrl] = useState("ws://127.0.0.1:8765/ws");
+  const [sseMethod, setSseMethod] = useState("GET");
+  const [sseBody, setSseBody] = useState("");
+  const [headers, setHeaders] = useState<KeyValueItem[]>([]);
+  const [sessionId, setSessionId] = useState<string | null>(null);
+  const [outgoing, setOutgoing] = useState('{"type":"ping","ts":1}');
+  const [frames, setFrames] = useState<StreamFrame[]>([]);
+  const [showHeaders, setShowHeaders] = useState(false);
+
+  const listRef = useRef<HTMLDivElement>(null);
+  const virtualizer = useVirtualizer({
+    count: frames.length,
+    getScrollElement: () => listRef.current,
+    estimateSize: () => 52,
+    overscan: 10,
+  });
+
+  const handleToggleConnect = async () => {
+    if (sessionId) {
+      if (protocol === "ws") await wsDisconnect(sessionId);
+      else await sseDisconnect(sessionId);
+      setSessionId(null);
+      return;
+    }
+    const resolvedUrl = interpolateTemplate(url, envVariables);
+    const resolvedHeaders = headers.map((h) => ({
+      ...h,
+      key: interpolateTemplate(h.key, envVariables),
+      value: interpolateTemplate(h.value, envVariables),
+    }));
+    const onFrame = (frame: StreamFrame) => {
+      setFrames((prev) => [frame, ...prev].slice(0, 2000));
+      if (frame.eventType === "disconnected") {
+        setSessionId(null);
+      }
+    };
+    try {
+      const sid =
+        protocol === "ws"
+          ? await wsConnect(resolvedUrl, resolvedHeaders, onFrame)
+          : await sseConnect(
+              resolvedUrl,
+              sseMethod,
+              resolvedHeaders,
+              sseBody.trim() ? interpolateTemplate(sseBody, envVariables) : null,
+              onFrame
+            );
+      setSessionId(sid);
+    } catch (err) {
+      onNotify(extractErrorMessage(err));
+    }
+  };
+
+  const handleSendWs = async () => {
+    if (!sessionId || !outgoing.trim()) return;
+    try {
+      await wsSend(sessionId, outgoing);
+    } catch (err) {
+      onNotify(extractErrorMessage(err));
+    }
+  };
+
+  const switchProtocol = (next: "ws" | "sse") => {
+    if (sessionId) return;
+    setProtocol(next);
+    setUrl(next === "ws" ? "ws://127.0.0.1:8765/ws" : "http://127.0.0.1:9099/api/events");
+  };
+
+  return (
+    <div className="flex-1 flex flex-col min-h-0 min-w-0">
+      <div className="p-3 border-b border-slate-800 bg-slate-900/70 space-y-2.5">
+        <div className="flex items-center justify-between gap-2 flex-wrap">
+          <div className="flex items-center gap-1 bg-slate-950 p-0.5 rounded-lg border border-slate-800">
+            <button
+              type="button"
+              onClick={() => switchProtocol("ws")}
+              className={`px-3 py-1 text-xs font-medium rounded-md cursor-pointer ${
+                protocol === "ws" ? "bg-indigo-500 text-white" : "text-slate-400 hover:text-slate-100"
+              }`}
+            >
+              {dict.wsTab}
+            </button>
+            <button
+              type="button"
+              onClick={() => switchProtocol("sse")}
+              className={`px-3 py-1 text-xs font-medium rounded-md cursor-pointer ${
+                protocol === "sse" ? "bg-indigo-500 text-white" : "text-slate-400 hover:text-slate-100"
+              }`}
+            >
+              {dict.sseTab}
+            </button>
+          </div>
+
+          <div className="flex items-center gap-2 text-xs">
+            <button
+              type="button"
+              onClick={() => setShowHeaders((v) => !v)}
+              className="px-2.5 py-1 rounded border border-slate-700 bg-slate-950 text-slate-300 cursor-pointer"
+            >
+              {dict.tabHeaders} ({headers.length})
+            </button>
+            <span
+              className={`px-2 py-0.5 rounded-full text-[11px] font-medium border ${
+                sessionId
+                  ? "bg-emerald-950 text-emerald-400 border-emerald-500/40"
+                  : "bg-slate-800 text-slate-400 border-slate-700"
+              }`}
+            >
+              {sessionId ? dict.connected : dict.disconnected}
+            </span>
+          </div>
+        </div>
+
+        <div className="flex items-center gap-2">
+          {protocol === "sse" && (
+            <select
+              value={sseMethod}
+              onChange={(e) => setSseMethod(e.target.value)}
+              disabled={Boolean(sessionId)}
+              className="h-9 px-2.5 rounded-lg border border-slate-700 bg-slate-950 text-xs font-mono font-bold text-indigo-400"
+            >
+              <option value="GET">GET</option>
+              <option value="POST">POST</option>
+            </select>
+          )}
+          <input
+            value={url}
+            onChange={(e) => setUrl(e.target.value)}
+            disabled={Boolean(sessionId)}
+            className="h-9 flex-1 px-3 rounded-lg border border-slate-700 bg-slate-950 text-xs font-mono text-slate-100 outline-none focus:border-indigo-500 disabled:opacity-60"
+          />
+          <button
+            type="button"
+            onClick={handleToggleConnect}
+            className={`h-9 px-4 rounded-lg text-white text-xs font-semibold flex items-center gap-1.5 cursor-pointer ${
+              sessionId ? "bg-rose-500 hover:bg-rose-600" : "bg-indigo-500 hover:bg-indigo-600"
+            }`}
+          >
+            {sessionId ? <Unplug className="w-3.5 h-3.5" /> : <Plug className="w-3.5 h-3.5" />}
+            <span>{sessionId ? dict.disconnect : dict.connect}</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setFrames([])}
+            className="h-9 px-2.5 rounded-lg border border-slate-700 bg-slate-950 text-slate-300 hover:text-rose-400 flex items-center gap-1 text-xs cursor-pointer"
+          >
+            <Trash2 className="w-3.5 h-3.5" />
+            <span>{dict.clearFrames}</span>
+          </button>
+        </div>
+
+        {showHeaders && (
+          <div className="p-2.5 rounded-lg border border-slate-800 bg-slate-950/60 space-y-2">
+            <KeyValueEditor
+              items={headers}
+              onChange={setHeaders}
+              keyPlaceholder="Header"
+              valuePlaceholder={dict.valueLabel}
+              addLabel={dict.addRow}
+            />
+            {protocol === "sse" && sseMethod === "POST" && (
+              <textarea
+                value={sseBody}
+                onChange={(e) => setSseBody(e.target.value)}
+                rows={3}
+                placeholder='{"model":"gpt","stream":true}'
+                className="w-full p-2 text-xs font-mono rounded border border-slate-700 bg-slate-950 text-slate-100"
+              />
+            )}
+          </div>
+        )}
+
+        {protocol === "ws" && (
+          <div className="flex items-center gap-2">
+            <input
+              value={outgoing}
+              onChange={(e) => setOutgoing(e.target.value)}
+              onKeyDown={(e) => e.key === "Enter" && handleSendWs()}
+              placeholder={dict.framePlaceholder}
+              className="h-8 flex-1 px-3 rounded-md border border-slate-700 bg-slate-950 text-xs font-mono text-slate-100 outline-none focus:border-indigo-500"
+            />
+            <button
+              type="button"
+              disabled={!sessionId}
+              onClick={handleSendWs}
+              className="h-8 px-3 rounded-md bg-indigo-500 hover:bg-indigo-600 disabled:opacity-40 text-white text-xs font-medium flex items-center gap-1 cursor-pointer"
+            >
+              <Send className="w-3.5 h-3.5" />
+              <span>{dict.sendMessage}</span>
+            </button>
+          </div>
+        )}
+      </div>
+
+      <div ref={listRef} className="flex-1 overflow-y-auto p-3 bg-slate-950/40">
+        {frames.length === 0 ? (
+          <div className="h-full flex items-center justify-center text-xs text-slate-500">
+            0 frames
+          </div>
+        ) : (
+          <div
+            style={{
+              height: `${virtualizer.getTotalSize()}px`,
+              width: "100%",
+              position: "relative",
+            }}
+          >
+            {virtualizer.getVirtualItems().map((row) => {
+              const frame = frames[row.index];
+              if (!frame) return null;
+              const isOut = frame.direction === "out";
+              const isSys = frame.direction === "sys";
+              return (
+                <div
+                  key={frame.id}
+                  style={{
+                    position: "absolute",
+                    top: 0,
+                    left: 0,
+                    width: "100%",
+                    transform: `translateY(${row.start}px)`,
+                  }}
+                  className="pb-1.5"
+                >
+                  <div className="p-2 rounded-lg border border-slate-800 bg-slate-900 flex items-center gap-2.5 text-xs">
+                    <span
+                      className={`px-1.5 py-0.5 rounded font-mono text-[10px] font-semibold flex items-center gap-1 shrink-0 ${
+                        isSys
+                          ? "bg-slate-800 text-slate-400"
+                          : isOut
+                            ? "bg-indigo-950 text-indigo-400"
+                            : "bg-emerald-950 text-emerald-400"
+                      }`}
+                    >
+                      {isSys ? (
+                        <Info className="w-3 h-3" />
+                      ) : isOut ? (
+                        <ArrowUpRight className="w-3 h-3" />
+                      ) : (
+                        <ArrowDownLeft className="w-3 h-3" />
+                      )}
+                      {frame.eventType}
+                    </span>
+                    <span className="font-mono text-slate-200 truncate flex-1">{frame.payload}</span>
+                    <span className="font-mono text-[10px] text-slate-500 shrink-0">
+                      {new Date(frame.timestampMs).toLocaleTimeString()}
+                    </span>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}

@@ -1,0 +1,304 @@
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  verify:
+    name: Verify Version Sync, Guardrails & Secrets
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.meta.outputs.version }}
+      tag: ${{ steps.meta.outputs.tag }}
+      has_updater_key: ${{ steps.meta.outputs.has_updater_key }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Require production license public key
+        shell: bash
+        env:
+          APIFORGE_LICENSE_PUBKEY: ${{ secrets.APIFORGE_LICENSE_PUBKEY }}
+        run: |
+          if [ -z "$APIFORGE_LICENSE_PUBKEY" ]; then
+            echo "::error::Repository secret APIFORGE_LICENSE_PUBKEY is missing."
+            exit 1
+          fi
+
+      - name: Verify synchronized versions across manifests
+        id: meta
+        shell: bash
+        env:
+          HAS_UPDATER_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY != '' }}
+        run: |
+          set -euo pipefail
+          PKG_VER=$(node -p "require('./package.json').version")
+          TAURI_VER=$(node -p "require('./src-tauri/tauri.conf.json').version")
+          CARGO_VER=$(grep -m1 '^version' src-tauri/Cargo.toml | cut -d'"' -f2)
+          echo "Versions -> package.json=$PKG_VER tauri.conf=$TAURI_VER Cargo.toml=$CARGO_VER has_updater_key=$HAS_UPDATER_KEY"
+          if [ "$PKG_VER" != "$TAURI_VER" ] || [ "$PKG_VER" != "$CARGO_VER" ]; then
+            echo "::error::Version mismatch across manifests"
+            exit 1
+          fi
+          TAG="v${PKG_VER}"
+          if [[ "$GITHUB_REF" == refs/tags/v* ]] && [[ "${GITHUB_REF#refs/tags/}" != "$TAG" ]]; then
+            echo "::error::Git tag ${GITHUB_REF#refs/tags/} does not match manifest version $TAG"
+            exit 1
+          fi
+          echo "version=$PKG_VER" >> "$GITHUB_OUTPUT"
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          echo "has_updater_key=$HAS_UPDATER_KEY" >> "$GITHUB_OUTPUT"
+
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: pnpm
+
+      - name: Install dependencies and verify guardrails & tests
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm verify
+
+  build-desktop:
+    name: Build Desktop (${{ matrix.label }})
+    needs: verify
+    runs-on: ${{ matrix.os }}
+    env:
+      VERSION: ${{ needs.verify.outputs.version }}
+      HAS_UPDATER_KEY: ${{ needs.verify.outputs.has_updater_key }}
+      APIFORGE_LICENSE_PUBKEY: ${{ secrets.APIFORGE_LICENSE_PUBKEY }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - label: Windows x64
+            os: windows-latest
+            targets: x86_64-pc-windows-msvc
+            artifact: apiforge-windows-x64
+          - label: macOS arm64 + x64
+            os: macos-latest
+            targets: aarch64-apple-darwin,x86_64-apple-darwin
+            artifact: apiforge-macos
+          - label: Linux x64
+            os: ubuntu-22.04
+            targets: x86_64-unknown-linux-gnu
+            artifact: apiforge-linux-x64
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: pnpm
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.targets }}
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri -> target
+          key: ${{ matrix.artifact }}
+
+      - name: Install Linux Tauri system deps
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq \
+            libwebkit2gtk-4.1-dev \
+            libappindicator3-dev \
+            librsvg2-dev \
+            patchelf \
+            libfuse2
+
+      - name: Install frontend dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Build Windows x64 installers (NSIS + MSI)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        run: |
+          if ([string]::IsNullOrEmpty($env:TAURI_SIGNING_PRIVATE_KEY)) { Remove-Item Env:TAURI_SIGNING_PRIVATE_KEY -ErrorAction SilentlyContinue }
+          if ([string]::IsNullOrEmpty($env:TAURI_SIGNING_PRIVATE_KEY_PASSWORD)) { Remove-Item Env:TAURI_SIGNING_PRIVATE_KEY_PASSWORD -ErrorAction SilentlyContinue }
+          $extra = @()
+          $tmpCfg = Join-Path $PWD 'tauri.ci-override.json'
+          if ($env:HAS_UPDATER_KEY -ne 'true') {
+            '{"bundle":{"createUpdaterArtifacts":false}}' | Out-File -FilePath $tmpCfg -Encoding ascii
+            $extra += @('-c', $tmpCfg)
+          }
+          try {
+            pnpm tauri build --target x86_64-pc-windows-msvc --bundles nsis,msi @extra
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          } finally {
+            Remove-Item -Force -ErrorAction SilentlyContinue $tmpCfg
+          }
+          New-Item -ItemType Directory -Force -Path dist-release | Out-Null
+          $base = "src-tauri/target/x86_64-pc-windows-msvc/release/bundle"
+          Copy-Item "$base/nsis/*.exe" "dist-release/"
+          Get-ChildItem "$base/nsis" -Filter "*.sig" -ErrorAction SilentlyContinue | ForEach-Object { Copy-Item $_.FullName "dist-release/" }
+          Copy-Item "$base/msi/*.msi" "dist-release/"
+          Get-ChildItem dist-release
+
+      - name: Build macOS arm64 & x64 bundles
+        if: runner.os == 'macOS'
+        shell: bash
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          for var in TAURI_SIGNING_PRIVATE_KEY TAURI_SIGNING_PRIVATE_KEY_PASSWORD; do
+            [ -z "${!var:-}" ] && unset "$var"
+          done
+          EXTRA_ARGS=()
+          TMP_CFG="$PWD/tauri.ci-override.json"
+          trap 'rm -f "$TMP_CFG"' EXIT
+          if [ "$HAS_UPDATER_KEY" != "true" ]; then
+            printf '{"bundle":{"createUpdaterArtifacts":false}}\n' > "$TMP_CFG"
+            EXTRA_ARGS+=(-c "$TMP_CFG")
+          fi
+          mkdir -p dist-release
+          for pair in "aarch64-apple-darwin:aarch64" "x86_64-apple-darwin:x64"; do
+            target="${pair%%:*}"
+            arch="${pair##*:}"
+            pnpm tauri build --target "$target" --bundles dmg,app ${EXTRA_ARGS[@]+"${EXTRA_ARGS[@]}"}
+            base="src-tauri/target/${target}/release/bundle"
+            dmgs=("$base"/dmg/*.dmg)
+            cp "${dmgs[0]}" "dist-release/ApiForge_${VERSION}_${arch}.dmg"
+            tars=("$base"/macos/*.app.tar.gz)
+            if [ ${#tars[@]} -gt 0 ]; then
+              cp "${tars[0]}" "dist-release/ApiForge_${VERSION}_${arch}.app.tar.gz"
+              [ -f "${tars[0]}.sig" ] && cp "${tars[0]}.sig" "dist-release/ApiForge_${VERSION}_${arch}.app.tar.gz.sig"
+            else
+              tar -C "$base/macos" -czf "dist-release/ApiForge_${VERSION}_${arch}.app.tar.gz" "ApiForge.app"
+            fi
+          done
+          ls -lh dist-release
+
+      - name: Build Linux x64 bundles (deb + AppImage)
+        if: runner.os == 'Linux'
+        shell: bash
+        env:
+          NO_STRIP: "true"
+          APPIMAGE_EXTRACT_AND_RUN: "1"
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          for var in TAURI_SIGNING_PRIVATE_KEY TAURI_SIGNING_PRIVATE_KEY_PASSWORD; do
+            [ -z "${!var:-}" ] && unset "$var"
+          done
+          EXTRA_ARGS=()
+          TMP_CFG="$PWD/tauri.ci-override.json"
+          trap 'rm -f "$TMP_CFG"' EXIT
+          if [ "$HAS_UPDATER_KEY" != "true" ]; then
+            printf '{"bundle":{"createUpdaterArtifacts":false}}\n' > "$TMP_CFG"
+            EXTRA_ARGS+=(-c "$TMP_CFG")
+          fi
+          mkdir -p dist-release
+          pnpm tauri build --target x86_64-unknown-linux-gnu --bundles deb,appimage ${EXTRA_ARGS[@]+"${EXTRA_ARGS[@]}"}
+          base="src-tauri/target/x86_64-unknown-linux-gnu/release/bundle"
+          debs=("$base"/deb/*.deb)
+          apps=("$base"/appimage/*.AppImage)
+          cp "${debs[0]}" "dist-release/ApiForge_${VERSION}_amd64.deb"
+          cp "${apps[0]}" "dist-release/ApiForge_${VERSION}_amd64.AppImage"
+          if [ -f "${apps[0]}.sig" ]; then
+            cp "${apps[0]}.sig" "dist-release/ApiForge_${VERSION}_amd64.AppImage.sig"
+          fi
+          ls -lh dist-release
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.artifact }}
+          path: dist-release/*
+          if-no-files-found: error
+
+  publish-release:
+    name: Publish GitHub Release
+    needs: [verify, build-desktop]
+    runs-on: ubuntu-latest
+    env:
+      VERSION: ${{ needs.verify.outputs.version }}
+      TAG: ${{ needs.verify.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          path: release-assets
+          merge-multiple: true
+
+      - name: Generate Tauri v2 updater latest.json
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import datetime, json, os
+
+          version = os.environ["VERSION"]
+          tag = os.environ["TAG"]
+          assets_dir = "release-assets"
+          base_url = "https://fwpt.cn/downloads/apiforge"
+
+          def read_sig(fname):
+              p = os.path.join(assets_dir, fname)
+              return open(p, "r", encoding="utf-8").read().strip() if os.path.isfile(p) else ""
+
+          platforms = {}
+
+          def add_signed(tauri_platform, fname):
+              if not os.path.isfile(os.path.join(assets_dir, fname)):
+                  return
+              sig = read_sig(f"{fname}.sig")
+              if not sig:
+                  print(f"::warning::{fname} has no updater signature; skipping {tauri_platform}")
+                  return
+              platforms[tauri_platform] = {"signature": sig, "url": f"{base_url}/{fname}"}
+
+          add_signed("windows-x86_64", f"ApiForge_{version}_x64-setup.exe")
+          add_signed("darwin-aarch64", f"ApiForge_{version}_aarch64.app.tar.gz")
+          add_signed("darwin-x86_64", f"ApiForge_{version}_x64.app.tar.gz")
+          add_signed("linux-x86_64", f"ApiForge_{version}_amd64.AppImage")
+
+          manifest = {
+              "version": version,
+              "notes": f"ApiForge {tag}（Windows x64 / macOS arm64 & x64 / Linux x64）",
+              "releaseUrl": "https://fwpt.cn/apiforge.html#download",
+              "pub_date": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+              "platforms": platforms,
+          }
+          with open(os.path.join(assets_dir, "latest.json"), "w", encoding="utf-8") as f:
+              json.dump(manifest, f, ensure_ascii=False, indent=2)
+          print(json.dumps(manifest, ensure_ascii=False, indent=2))
+          PY
+
+      - name: Attach notices and generate SHA256SUMS.txt
+        shell: bash
+        run: |
+          set -euo pipefail
+          cp THIRD_PARTY_NOTICES.md release-assets/
+          cd release-assets
+          rm -f SHA256SUMS.txt
+          sha256sum * > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ env.TAG }}
+          name: "ApiForge ${{ env.TAG }} (Windows / macOS / Linux)"
+          draft: false
+          prerelease: false
+          make_latest: true
+          fail_on_unmatched_files: true
+          generate_release_notes: true
+          files: release-assets/*
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
