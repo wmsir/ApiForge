@@ -81,7 +81,7 @@ jobs:
             targets: x86_64-pc-windows-msvc
             artifact: apiforge-windows-x64
           - label: macOS arm64 + x64
-            os: macos-latest
+            os: macos-15-intel
             targets: aarch64-apple-darwin,x86_64-apple-darwin
             artifact: apiforge-macos
           - label: Linux x64
