@@ -69,7 +69,8 @@ pub fn run() {
             );
 
             let config_dir = app.path().app_config_dir().ok();
-            let app_state = state::AppState::new(config_dir);
+            let data_dir = app.path().app_data_dir().ok();
+            let app_state = state::AppState::new_with_data_dir(config_dir, data_dir);
             app.manage(app_state);
             log::info!(
                 "ApiForge {} started (dev license key build: {})",
@@ -80,6 +81,8 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             commands::app::get_app_info,
+            commands::app::get_runtime_info,
+            commands::app::get_initial_locale,
             commands::app::get_license_status,
             commands::app::activate_license,
             commands::app::deactivate_license,
@@ -124,6 +127,10 @@ pub fn run() {
     app.run(|handle, event| {
         if let tauri::RunEvent::Exit = &event {
             handle.state::<state::AppState>().shutdown_all();
+        }
+        #[cfg(target_os = "macos")]
+        if let tauri::RunEvent::Reopen { .. } = &event {
+            focus_main_window(handle);
         }
     });
 }

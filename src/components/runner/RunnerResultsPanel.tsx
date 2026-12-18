@@ -1,10 +1,11 @@
 import { CheckCircle2, Copy, Download, XCircle } from "lucide-react";
-import type { I18nDict } from "../../i18n";
+import type { I18nDict, Locale } from "../../i18n";
 import type { CollectionRunProgress, CollectionRunReport } from "../../types/api";
 import { formatMs, methodBadgeClass, statusBadgeClass } from "../../utils/format";
 
 interface RunnerResultsPanelProps {
   dict: I18nDict;
+  locale: Locale;
   running: boolean;
   progress: CollectionRunProgress | null;
   report: CollectionRunReport | null;
@@ -16,6 +17,7 @@ interface RunnerResultsPanelProps {
 
 export function RunnerResultsPanel({
   dict,
+  locale,
   running,
   progress,
   report,
@@ -34,7 +36,7 @@ export function RunnerResultsPanel({
               ? `[${progress.stepIndex + 1}/${progress.totalSteps}] ${progress.requestName}`
               : ""}
           </span>
-          {progress && <span className="font-mono">{formatMs(progress.durationMs)}</span>}
+          {progress && <span className="font-mono">{formatMs(progress.durationMs, locale)}</span>}
         </div>
       )}
 
@@ -58,7 +60,7 @@ export function RunnerResultsPanel({
                 {dict.runnerAssertions}: {report.passedAssertions}/{report.totalAssertions}
               </span>
               <span className="px-2 py-1 rounded bg-slate-800 text-slate-200">
-                {dict.runnerDuration}: {formatMs(report.totalDurationMs)}
+                {dict.runnerDuration}: {formatMs(report.totalDurationMs, locale)}
               </span>
             </div>
 
@@ -124,7 +126,7 @@ export function RunnerResultsPanel({
                       </span>
                     )}
                     <span className="px-1.5 py-0.5 rounded bg-slate-800 text-slate-200">
-                      {formatMs(s.durationMs)}
+                      {formatMs(s.durationMs, locale)}
                     </span>
                   </div>
                 </div>
@@ -146,7 +148,7 @@ export function RunnerResultsPanel({
                             : "bg-slate-900 text-slate-400 border-slate-700"
                         }`}
                       >
-                        {ex.targetVar} = {ex.matched ? ex.value : "(no match)"}
+                        {ex.targetVar} = {ex.matched ? ex.value : dict.extractNoMatch}
                       </span>
                     ))}
                   </div>

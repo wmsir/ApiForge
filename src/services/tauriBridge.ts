@@ -1,6 +1,7 @@
 import { Channel, invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { open } from "@tauri-apps/plugin-dialog";
+import { openUrl } from "@tauri-apps/plugin-opener";
 import { DEFAULT_SETTINGS } from "../data/defaults";
 import type {
   AppInfo,
@@ -20,6 +21,7 @@ import type {
   MockServerStatus,
   ProxyStatus,
   ProxyTrafficEntry,
+  RuntimeInfo,
   StreamFrame,
   WorkspaceSnapshot,
 } from "../types/api";
@@ -50,6 +52,37 @@ export async function getAppInfo(): Promise<AppInfo> {
     };
   }
   return invoke<AppInfo>("get_app_info");
+}
+
+export async function getRuntimeInfo(): Promise<RuntimeInfo> {
+  const version = typeof __APP_VERSION__ !== "undefined" ? __APP_VERSION__ : "0.2.1";
+  if (!isTauriRuntime()) {
+    return {
+      os: "web",
+      arch: "",
+      version,
+      channel: "web",
+      telemetryOptOut: false,
+    };
+  }
+  return invoke<RuntimeInfo>("get_runtime_info");
+}
+
+export async function getInitialLocale(): Promise<string | null> {
+  if (!isTauriRuntime()) return null;
+  try {
+    return await invoke<string | null>("get_initial_locale");
+  } catch {
+    return null;
+  }
+}
+
+export async function openExternalUrl(url: string): Promise<void> {
+  if (!isTauriRuntime()) {
+    window.open(url, "_blank", "noopener,noreferrer");
+    return;
+  }
+  await openUrl(url);
 }
 
 export async function getSettings(): Promise<AppSettings> {
@@ -150,9 +183,12 @@ export async function getLicenseStatus(): Promise<LicenseStatus> {
   return invoke<LicenseStatus>("get_license_status");
 }
 
-export async function activateLicense(keyText: string): Promise<LicenseStatus> {
+export async function activateLicense(
+  keyText: string,
+  appVersion?: string
+): Promise<LicenseStatus> {
   if (!isTauriRuntime()) return fb.previewActivateLicense(keyText);
-  const resolvedKey = await resolveOnlineLicenseKey(keyText);
+  const resolvedKey = await resolveOnlineLicenseKey(keyText, appVersion);
   return invoke<LicenseStatus>("activate_license", { keyText: resolvedKey });
 }
 

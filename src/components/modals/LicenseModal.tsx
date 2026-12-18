@@ -1,17 +1,32 @@
-import { Crown, ShieldCheck, X } from "lucide-react";
-import { useState } from "react";
+import { Crown, ExternalLink, ShieldCheck, Sparkles, X } from "lucide-react";
+import { useId, useState } from "react";
 import type { I18nDict } from "../../i18n";
-import { activateLicense, deactivateLicense, extractErrorMessage } from "../../services/tauriBridge";
+import {
+  activateLicense,
+  deactivateLicense,
+  extractErrorMessage,
+  openExternalUrl,
+} from "../../services/tauriBridge";
 import type { LicenseStatus } from "../../types/api";
+
+const PURCHASE_URL = "https://fwpt.cn/apiforge.html#pricing";
 
 interface LicenseModalProps {
   dict: I18nDict;
   license: LicenseStatus;
+  appVersion?: string;
   onChange: (next: LicenseStatus) => void;
   onClose: () => void;
 }
 
-export function LicenseModal({ dict, license, onChange, onClose }: LicenseModalProps) {
+export function LicenseModal({
+  dict,
+  license,
+  appVersion,
+  onChange,
+  onClose,
+}: LicenseModalProps) {
+  const titleId = useId();
   const [keyInput, setKeyInput] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -20,7 +35,7 @@ export function LicenseModal({ dict, license, onChange, onClose }: LicenseModalP
     setBusy(true);
     setError(null);
     try {
-      const next = await activateLicense(keyInput);
+      const next = await activateLicense(keyInput, appVersion);
       onChange(next);
       setKeyInput("");
     } catch (err) {
@@ -48,8 +63,16 @@ export function LicenseModal({ dict, license, onChange, onClose }: LicenseModalP
     <div
       className="fixed inset-0 z-50 flex items-center justify-center p-4"
       style={{ backgroundColor: "var(--af-backdrop)" }}
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
     >
-      <div className="w-full max-w-lg rounded-xl border border-slate-700 bg-slate-900 shadow-2xl overflow-hidden">
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby={titleId}
+        className="w-full max-w-lg rounded-xl border border-slate-700 bg-slate-900 shadow-2xl overflow-hidden"
+      >
         <div className="px-4 py-3 border-b border-slate-800 flex items-center justify-between">
           <div className="flex items-center gap-2">
             {isPro ? (
@@ -57,9 +80,16 @@ export function LicenseModal({ dict, license, onChange, onClose }: LicenseModalP
             ) : (
               <Crown className="w-4 h-4 text-amber-400" />
             )}
-            <h3 className="text-sm font-semibold text-slate-100">{dict.licenseTitle}</h3>
+            <h3 id={titleId} className="text-sm font-semibold text-slate-100">
+              {dict.licenseTitle}
+            </h3>
           </div>
-          <button type="button" onClick={onClose} className="p-1 text-slate-400 cursor-pointer">
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label={dict.close}
+            className="p-1 text-slate-400 hover:text-slate-100 cursor-pointer"
+          >
             <X className="w-4 h-4" />
           </button>
         </div>
@@ -75,15 +105,29 @@ export function LicenseModal({ dict, license, onChange, onClose }: LicenseModalP
             </div>
             {license.licenseId && (
               <div className="font-mono text-[11px] text-slate-400">
-                ID: {license.licenseId} · Edition: {license.edition?.toUpperCase()} · Seats:{" "}
-                {license.seats} · Expires: {license.expiresAt ?? "Perpetual"}
+                {dict.licenseIdLabel}: {license.licenseId} · {dict.licenseEditionLabel}:{" "}
+                {license.edition?.toUpperCase()} · {dict.licenseSeatsLabel}: {license.seats} ·{" "}
+                {dict.licenseExpiresLabel}: {license.expiresAt ?? dict.licensePerpetual}
               </div>
             )}
             {license.devKeyBuild && (
-              <div className="text-[11px] text-amber-400">
-                DEV key build (accepts keys from `node scripts/license-tool.mjs issue --dev`)
-              </div>
+              <div className="text-[11px] text-amber-400">{dict.licenseDevBuildHint}</div>
             )}
+          </div>
+
+          <div className="p-2.5 rounded-lg border border-indigo-500/30 bg-indigo-950/40 flex items-start justify-between gap-2 text-[11px]">
+            <div className="flex items-start gap-2 text-slate-300 leading-relaxed">
+              <Sparkles className="w-3.5 h-3.5 text-indigo-400 shrink-0 mt-0.5" />
+              <span>{dict.licenseSuitePassHint}</span>
+            </div>
+            <button
+              type="button"
+              onClick={() => void openExternalUrl(PURCHASE_URL)}
+              className="px-2.5 py-1 rounded-md border border-indigo-500/50 bg-indigo-500/15 hover:bg-indigo-500 hover:text-white text-indigo-300 font-medium inline-flex items-center gap-1 shrink-0 cursor-pointer"
+            >
+              <span>{dict.licensePurchaseLink}</span>
+              <ExternalLink className="w-3 h-3" />
+            </button>
           </div>
 
           <textarea
@@ -91,6 +135,7 @@ export function LicenseModal({ dict, license, onChange, onClose }: LicenseModalP
             onChange={(e) => setKeyInput(e.target.value)}
             rows={3}
             placeholder={dict.licensePlaceholder}
+            aria-label={dict.licenseTitle}
             className="w-full p-2.5 text-xs font-mono rounded-lg border border-slate-700 bg-slate-950 text-slate-100 outline-none focus:border-indigo-500"
           />
 
@@ -105,7 +150,7 @@ export function LicenseModal({ dict, license, onChange, onClose }: LicenseModalP
               <button
                 type="button"
                 disabled={busy}
-                onClick={handleDeactivate}
+                onClick={() => void handleDeactivate()}
                 className="px-3 py-1.5 text-xs rounded-md border border-rose-500/40 text-rose-400 hover:bg-rose-950 cursor-pointer"
               >
                 {dict.deactivate}
@@ -124,7 +169,7 @@ export function LicenseModal({ dict, license, onChange, onClose }: LicenseModalP
               <button
                 type="button"
                 disabled={busy || !keyInput.trim()}
-                onClick={handleActivate}
+                onClick={() => void handleActivate()}
                 className="px-3.5 py-1.5 text-xs rounded-md bg-indigo-500 hover:bg-indigo-600 text-white font-semibold disabled:opacity-40 cursor-pointer"
               >
                 {dict.activate}

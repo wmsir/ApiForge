@@ -5,11 +5,16 @@ use serde::{Deserialize, Serialize};
 
 use crate::error::ApiForgeError;
 use crate::license::write_atomic;
+use crate::state::legacy_temp_workspace_dir;
 
 const SETTINGS_FILE: &str = "settings.json";
 
 pub fn default_proxy_exclude_hosts() -> Vec<String> {
     vec!["fwpt.cn".to_string(), "*.local".to_string()]
+}
+
+fn default_true() -> bool {
+    true
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -24,19 +29,25 @@ pub struct AppSettings {
     pub mock_port: u16,
     #[serde(default = "default_proxy_exclude_hosts")]
     pub proxy_exclude_hosts: Vec<String>,
+    #[serde(default = "default_true")]
+    pub auto_check_updates: bool,
+    #[serde(default = "default_true")]
+    pub telemetry_enabled: bool,
 }
 
 impl Default for AppSettings {
     fn default() -> Self {
         Self {
             theme: "light".to_string(),
-            locale: "zh-CN".to_string(),
+            locale: "en".to_string(),
             workspace_path: String::new(),
             default_timeout_ms: 15_000,
             follow_redirects: true,
             proxy_port: 8899,
             mock_port: 9099,
             proxy_exclude_hosts: default_proxy_exclude_hosts(),
+            auto_check_updates: true,
+            telemetry_enabled: true,
         }
     }
 }
@@ -48,17 +59,19 @@ pub struct SettingsStore {
 }
 
 impl SettingsStore {
-    pub fn load(storage_dir: Option<PathBuf>) -> Self {
+    pub fn load(storage_dir: Option<PathBuf>, default_workspace: PathBuf) -> Self {
         let mut settings = storage_dir
             .as_deref()
             .and_then(|dir| std::fs::read_to_string(dir.join(SETTINGS_FILE)).ok())
             .and_then(|raw| serde_json::from_str::<AppSettings>(&raw).ok())
             .unwrap_or_default();
 
-        if settings.workspace_path.is_empty() {
-            if let Some(dir) = &storage_dir {
-                settings.workspace_path = dir.join("workspace").to_string_lossy().to_string();
-            }
+        let legacy_temp = legacy_temp_workspace_dir();
+        let trimmed = settings.workspace_path.trim();
+        let needs_persistent_default =
+            trimmed.is_empty() || PathBuf::from(trimmed) == legacy_temp;
+        if needs_persistent_default {
+            settings.workspace_path = default_workspace.to_string_lossy().to_string();
         }
         Self {
             storage_dir,

@@ -1,7 +1,8 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { BenchmarkWorkbench } from "./components/benchmark/BenchmarkWorkbench";
 import { HttpWorkbench } from "./components/http/HttpWorkbench";
 import { MockWorkbench } from "./components/mock/MockWorkbench";
+import { ConfirmModal } from "./components/modals/ConfirmModal";
 import { EnvModal } from "./components/modals/EnvModal";
 import { ExportModal } from "./components/modals/ExportModal";
 import { ImportModal } from "./components/modals/ImportModal";
@@ -12,22 +13,99 @@ import { RunnerWorkbench } from "./components/runner/RunnerWorkbench";
 import { Sidebar } from "./components/Sidebar";
 import { StreamWorkbench } from "./components/stream/StreamWorkbench";
 import { TopBar } from "./components/TopBar";
+import { useAutoUpdater } from "./hooks/useAutoUpdater";
+import { useTelemetry } from "./hooks/useTelemetry";
 import { useThemeLocale } from "./hooks/useThemeLocale";
 import { useWorkbenchState } from "./hooks/useWorkbenchState";
 import { getDict } from "./i18n";
 import * as api from "./services/tauriBridge";
+import type { CollectionFile } from "./types/api";
 
 export function App() {
   const { theme, setTheme, locale, setLocale } = useThemeLocale();
   const dict = useMemo(() => getDict(locale), [locale]);
   const isPreview = !api.isTauriRuntime();
-  const wb = useWorkbenchState();
+  const wb = useWorkbenchState(dict, locale);
+
+  useTelemetry(wb.settingsLoaded, wb.settings.telemetryEnabled ?? true, locale);
+  useAutoUpdater(wb.settingsLoaded, wb.settings.autoCheckUpdates ?? true, dict, wb.notify);
 
   const [showEnv, setShowEnv] = useState(false);
   const [showImport, setShowImport] = useState(false);
   const [exportColId, setExportColId] = useState<string | null>(null);
   const [showLicense, setShowLicense] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
+  const [pendingTrashCol, setPendingTrashCol] = useState<CollectionFile | null>(null);
+
+  const hasModalOpen =
+    Boolean(pendingTrashCol) ||
+    showSettings ||
+    showLicense ||
+    Boolean(exportColId) ||
+    showImport ||
+    showEnv;
+
+  const actionsRef = useRef({
+    hasModalOpen,
+    mode: wb.mode,
+    activeCollectionId: wb.activeCollectionId,
+    httpLoading: wb.httpLoading,
+    sendHttp: wb.sendHttp,
+    saveActiveRequest: wb.saveActiveRequest,
+    createRequest: wb.createRequest,
+    closeTopModal: () => {
+      if (pendingTrashCol) setPendingTrashCol(null);
+      else if (showSettings) setShowSettings(false);
+      else if (showLicense) setShowLicense(false);
+      else if (exportColId) setExportColId(null);
+      else if (showImport) setShowImport(false);
+      else if (showEnv) setShowEnv(false);
+    },
+  });
+  actionsRef.current = {
+    hasModalOpen,
+    mode: wb.mode,
+    activeCollectionId: wb.activeCollectionId,
+    httpLoading: wb.httpLoading,
+    sendHttp: wb.sendHttp,
+    saveActiveRequest: wb.saveActiveRequest,
+    createRequest: wb.createRequest,
+    closeTopModal: () => {
+      if (pendingTrashCol) setPendingTrashCol(null);
+      else if (showSettings) setShowSettings(false);
+      else if (showLicense) setShowLicense(false);
+      else if (exportColId) setExportColId(null);
+      else if (showImport) setShowImport(false);
+      else if (showEnv) setShowEnv(false);
+    },
+  };
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      const cur = actionsRef.current;
+      if (e.key === "Escape" && cur.hasModalOpen) {
+        e.preventDefault();
+        cur.closeTopModal();
+        return;
+      }
+      if (cur.hasModalOpen) return;
+      const mod = e.ctrlKey || e.metaKey;
+      if (!mod) return;
+      const lower = e.key.toLowerCase();
+      if (e.key === "Enter" && cur.mode === "http" && !cur.httpLoading) {
+        e.preventDefault();
+        void cur.sendHttp();
+      } else if (lower === "s" && cur.mode === "http") {
+        e.preventDefault();
+        void cur.saveActiveRequest();
+      } else if (lower === "n") {
+        e.preventDefault();
+        void cur.createRequest(cur.activeCollectionId);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, []);
 
   return (
     <div className="h-screen w-screen flex flex-col bg-slate-950 text-slate-100 overflow-hidden">
@@ -55,6 +133,7 @@ export function App() {
       <div className="flex-1 flex min-h-0">
         <Sidebar
           dict={dict}
+          locale={locale}
           workspacePath={wb.workspacePath}
           collections={wb.collections}
           history={wb.history}
@@ -67,7 +146,7 @@ export function App() {
           onCreateCollection={(n) => void wb.createCollection(n)}
           onCreateRequest={(cid) => void wb.createRequest(cid)}
           onExportCollection={(cid) => setExportColId(cid)}
-          onTrashCollection={(fn) => void wb.trashCollection(fn)}
+          onRequestTrashCollection={(col) => setPendingTrashCol(col)}
           onChooseWorkspace={() => void wb.chooseWorkspace()}
           onOpenImport={() => setShowImport(true)}
           onSelectHistory={(h) => {
@@ -110,6 +189,7 @@ export function App() {
           {wb.mode === "runner" && (
             <RunnerWorkbench
               dict={dict}
+              locale={locale}
               collections={wb.collections}
               activeCollectionId={wb.activeCollectionId}
               envVariables={wb.activeEnvVars}
@@ -118,11 +198,17 @@ export function App() {
             />
           )}
           {wb.mode === "stream" && (
-            <StreamWorkbench dict={dict} envVariables={wb.activeEnvVars} onNotify={wb.notify} />
+            <StreamWorkbench
+              dict={dict}
+              locale={locale}
+              envVariables={wb.activeEnvVars}
+              onNotify={wb.notify}
+            />
           )}
           {wb.mode === "proxy" && (
             <ProxyWorkbench
               dict={dict}
+              locale={locale}
               isPro={wb.license.state === "active"}
               status={wb.proxyStat}
               entries={wb.proxyEntries}
@@ -136,6 +222,7 @@ export function App() {
           {wb.mode === "mock" && (
             <MockWorkbench
               dict={dict}
+              locale={locale}
               isPro={wb.license.state === "active"}
               status={wb.mockStat}
               onStatusChange={wb.setMockStat}
@@ -146,6 +233,7 @@ export function App() {
           {wb.mode === "benchmark" && (
             <BenchmarkWorkbench
               dict={dict}
+              locale={locale}
               isPro={wb.license.state === "active"}
               activeRequest={wb.activeRequest}
               envVariables={wb.activeEnvVars}
@@ -157,7 +245,11 @@ export function App() {
       </div>
 
       {wb.toast && (
-        <div className="fixed bottom-4 right-4 z-50 px-3.5 py-2 rounded-lg border border-indigo-500/40 bg-slate-900 text-xs text-slate-100 shadow-xl">
+        <div
+          role="status"
+          aria-live="polite"
+          className="fixed bottom-4 end-4 z-50 px-3.5 py-2 rounded-lg border border-indigo-500/40 bg-slate-900 text-xs text-slate-100 shadow-xl"
+        >
           {wb.toast}
         </div>
       )}
@@ -208,6 +300,7 @@ export function App() {
         <LicenseModal
           dict={dict}
           license={wb.license}
+          appVersion={wb.appInfo?.version}
           onChange={wb.setLicense}
           onClose={() => setShowLicense(false)}
         />
@@ -218,11 +311,24 @@ export function App() {
           dict={dict}
           settings={wb.settings}
           appInfo={wb.appInfo}
-          onSave={async (next) => {
-            const saved = await api.saveSettings(next);
-            wb.setSettings(saved);
-          }}
+          onSave={wb.saveSettingsAndSync}
           onClose={() => setShowSettings(false)}
+        />
+      )}
+
+      {pendingTrashCol && (
+        <ConfirmModal
+          dict={dict}
+          title={dict.trashCollection}
+          message={dict.deleteConfirm}
+          detail={`${pendingTrashCol.name} (${pendingTrashCol.fileName})`}
+          confirmLabel={dict.trashCollection}
+          onConfirm={() => {
+            const fileName = pendingTrashCol.fileName;
+            setPendingTrashCol(null);
+            void wb.trashCollection(fileName);
+          }}
+          onCancel={() => setPendingTrashCol(null)}
         />
       )}
     </div>

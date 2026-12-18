@@ -1,5 +1,5 @@
 use std::collections::VecDeque;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
 use crate::license::LicenseManager;
@@ -13,10 +13,121 @@ use crate::net::websocket::WebSocketManager;
 use crate::settings::SettingsStore;
 
 const MAX_HISTORY: usize = 200;
+const APP_DATA_FOLDER: &str = "cn.fwpt.apiforge";
+
+/// Resolves a persistent OS user data directory without ever falling back to `std::env::temp_dir()`.
+pub fn fallback_user_data_dir() -> PathBuf {
+    #[cfg(target_os = "windows")]
+    {
+        if let Some(dir) = std::env::var_os("LOCALAPPDATA").or_else(|| std::env::var_os("APPDATA")) {
+            let path = PathBuf::from(dir);
+            if !path.as_os_str().is_empty() {
+                return path.join(APP_DATA_FOLDER);
+            }
+        }
+    }
+    #[cfg(target_os = "macos")]
+    {
+        if let Some(home) = std::env::var_os("HOME") {
+            let path = PathBuf::from(home);
+            if !path.as_os_str().is_empty() {
+                return path
+                    .join("Library")
+                    .join("Application Support")
+                    .join(APP_DATA_FOLDER);
+            }
+        }
+    }
+    #[cfg(all(not(target_os = "windows"), not(target_os = "macos")))]
+    {
+        if let Some(xdg) = std::env::var_os("XDG_DATA_HOME") {
+            let path = PathBuf::from(xdg);
+            if !path.as_os_str().is_empty() {
+                return path.join(APP_DATA_FOLDER);
+            }
+        }
+        if let Some(home) = std::env::var_os("HOME") {
+            let path = PathBuf::from(home);
+            if !path.as_os_str().is_empty() {
+                return path.join(".local").join("share").join(APP_DATA_FOLDER);
+            }
+        }
+    }
+    std::env::current_dir()
+        .unwrap_or_else(|_| PathBuf::from("."))
+        .join(".apiforge-data")
+}
+
+/// Returns the legacy temp-dir workspace location used by early versions prior to persistent migration.
+pub fn legacy_temp_workspace_dir() -> PathBuf {
+    std::env::temp_dir().join("apiforge-workspace")
+}
+
+/// Computes the persistent default workspace directory (`<app_data_dir>/workspace`).
+pub fn default_workspace_dir(data_dir: Option<&Path>) -> PathBuf {
+    match data_dir {
+        Some(dir) if !dir.as_os_str().is_empty() => dir.join("workspace"),
+        _ => fallback_user_data_dir().join("workspace"),
+    }
+}
+
+fn dir_has_any_entry(dir: &Path) -> bool {
+    std::fs::read_dir(dir)
+        .map(|mut it| it.next().is_some())
+        .unwrap_or(false)
+}
+
+fn copy_dir_non_destructive(src: &Path, dst: &Path) -> std::io::Result<usize> {
+    let mut copied = 0usize;
+    std::fs::create_dir_all(dst)?;
+    for entry in std::fs::read_dir(src)? {
+        let entry = entry?;
+        let file_type = entry.file_type()?;
+        if file_type.is_symlink() {
+            continue;
+        }
+        let from = entry.path();
+        let to = dst.join(entry.file_name());
+        if file_type.is_dir() {
+            copied += copy_dir_non_destructive(&from, &to)?;
+        } else if file_type.is_file() && !to.exists() {
+            std::fs::copy(&from, &to)?;
+            copied += 1;
+        }
+    }
+    Ok(copied)
+}
+
+/// Safely migrates existing files from the legacy temp workspace into the persistent workspace
+/// ONLY when the target workspace is empty and the legacy workspace exists and is non-empty.
+pub fn migrate_legacy_workspace_if_needed(target: &Path, legacy: &Path) -> bool {
+    if target == legacy || !legacy.is_dir() || !dir_has_any_entry(legacy) {
+        return false;
+    }
+    if target.exists() && dir_has_any_entry(target) {
+        return false;
+    }
+    match copy_dir_non_destructive(legacy, target) {
+        Ok(count) if count > 0 => {
+            log::info!(
+                "migrated {count} file(s) from legacy temp workspace {} to {}",
+                legacy.display(),
+                target.display()
+            );
+            true
+        }
+        Ok(_) => false,
+        Err(err) => {
+            log::warn!("legacy workspace migration skipped: {err}");
+            false
+        }
+    }
+}
 
 pub struct AppState {
     pub license: LicenseManager,
     pub settings: SettingsStore,
+    default_workspace: PathBuf,
     pub history: Mutex<VecDeque<HistoryEntry>>,
     pub proxy: ProxyService,
     pub mock: MockService,
@@ -28,12 +139,32 @@ pub struct AppState {
 
 impl AppState {
     pub fn new(config_dir: Option<PathBuf>) -> Self {
-        let settings = SettingsStore::load(config_dir.clone());
+        Self::new_with_paths(config_dir, None, None)
+    }
+
+    pub fn new_with_data_dir(config_dir: Option<PathBuf>, data_dir: Option<PathBuf>) -> Self {
+        Self::new_with_paths(config_dir, data_dir, Some(legacy_temp_workspace_dir()))
+    }
+
+    pub fn new_with_paths(
+        config_dir: Option<PathBuf>,
+        data_dir: Option<PathBuf>,
+        legacy_workspace: Option<PathBuf>,
+    ) -> Self {
+        let default_workspace = default_workspace_dir(data_dir.as_deref());
+        let settings = SettingsStore::load(config_dir.clone(), default_workspace.clone());
+        let effective_ws = PathBuf::from(settings.get().workspace_path);
+        if effective_ws == default_workspace {
+            if let Some(legacy) = legacy_workspace.as_deref() {
+                migrate_legacy_workspace_if_needed(&default_workspace, legacy);
+            }
+        }
         let proxy = ProxyService::default();
         proxy.set_exclude_hosts(settings.get().proxy_exclude_hosts);
         Self {
             license: LicenseManager::load(config_dir),
             settings,
+            default_workspace,
             history: Mutex::new(VecDeque::new()),
             proxy,
             mock: MockService::default(),
@@ -46,10 +177,14 @@ impl AppState {
 
     pub fn workspace_root(&self) -> PathBuf {
         let configured = self.settings.get().workspace_path;
-        if !configured.trim().is_empty() {
-            return PathBuf::from(configured);
+        let trimmed = configured.trim();
+        if !trimmed.is_empty() {
+            let candidate = PathBuf::from(trimmed);
+            if candidate != legacy_temp_workspace_dir() {
+                return candidate;
+            }
         }
-        std::env::temp_dir().join("apiforge-workspace")
+        self.default_workspace.clone()
     }
 
     pub fn push_history(&self, entry: HistoryEntry) {
@@ -83,3 +218,7 @@ impl AppState {
         self.runner.cancel_all();
     }
 }
+
+#[cfg(test)]
+#[path = "state_tests.rs"]
+mod tests;

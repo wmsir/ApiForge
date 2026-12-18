@@ -1,6 +1,6 @@
 import { Play, Square } from "lucide-react";
 import { useState } from "react";
-import type { I18nDict } from "../../i18n";
+import { formatDecimalLocale, formatNumberLocale, type I18nDict, type Locale } from "../../i18n";
 import {
   cancelBenchmark,
   extractErrorMessage,
@@ -17,6 +17,7 @@ import { ProGateBanner } from "../ProGateBanner";
 
 interface BenchmarkWorkbenchProps {
   dict: I18nDict;
+  locale: Locale;
   isPro: boolean;
   activeRequest: HttpRequestSpec;
   envVariables: EnvVariable[];
@@ -26,6 +27,7 @@ interface BenchmarkWorkbenchProps {
 
 export function BenchmarkWorkbench({
   dict,
+  locale,
   isPro,
   activeRequest,
   envVariables,
@@ -69,8 +71,8 @@ export function BenchmarkWorkbench({
   const pct = progress ? Math.min(100, Math.round((progress.completed / progress.total) * 100)) : 0;
   const errorRate =
     report && report.completed > 0
-      ? ((report.failed / report.completed) * 100).toFixed(2)
-      : "0.00";
+      ? formatDecimalLocale((report.failed / report.completed) * 100, 2, 2, locale)
+      : formatDecimalLocale(0, 2, 2, locale);
 
   return (
     <div className="flex-1 flex flex-col min-h-0 min-w-0 overflow-y-auto">
@@ -81,7 +83,7 @@ export function BenchmarkWorkbench({
           <div>
             <h2 className="text-sm font-semibold text-slate-100">{dict.benchTitle}</h2>
             <p className="text-xs font-mono text-slate-400 mt-0.5">
-              Target: <span className="text-indigo-400 font-bold">{activeRequest.method}</span>{" "}
+              {dict.benchTarget}: <span className="text-indigo-400 font-bold">{activeRequest.method}</span>{" "}
               {activeRequest.url}
             </p>
           </div>
@@ -138,9 +140,14 @@ export function BenchmarkWorkbench({
           <div className="space-y-1">
             <div className="flex justify-between text-[11px] font-mono text-slate-400">
               <span>
-                {progress?.completed ?? 0} / {progress?.total ?? totalRequests} ({pct}%)
+                {formatNumberLocale(progress?.completed ?? 0, locale)} /{" "}
+                {formatNumberLocale(progress?.total ?? totalRequests, locale)} ({pct}%)
               </span>
-              <span>{progress ? `${progress.currentQps} req/s` : "Starting..."}</span>
+              <span>
+                {progress
+                  ? `${formatDecimalLocale(progress.currentQps, 0, 2, locale)} req/s`
+                  : dict.benchStarting}
+              </span>
             </div>
             <div className="h-2 rounded-full bg-slate-800 overflow-hidden">
               <div
@@ -157,14 +164,18 @@ export function BenchmarkWorkbench({
           <>
             <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5">
               {[
-                { label: dict.benchQps, value: `${report.qps}`, accent: "text-indigo-400" },
-                { label: "P50", value: formatMs(report.p50Ms), accent: "text-emerald-400" },
-                { label: "P95", value: formatMs(report.p95Ms), accent: "text-amber-400" },
-                { label: "P99", value: formatMs(report.p99Ms), accent: "text-rose-400" },
-                { label: "Avg / Min", value: `${formatMs(report.avgMs)} / ${formatMs(report.minMs)}`, accent: "text-sky-400" },
+                { label: dict.benchQps, value: formatDecimalLocale(report.qps, 0, 2, locale), accent: "text-indigo-400" },
+                { label: "P50", value: formatMs(report.p50Ms, locale), accent: "text-emerald-400" },
+                { label: "P95", value: formatMs(report.p95Ms, locale), accent: "text-amber-400" },
+                { label: "P99", value: formatMs(report.p99Ms, locale), accent: "text-rose-400" },
+                {
+                  label: dict.benchAvgMin,
+                  value: `${formatMs(report.avgMs, locale)} / ${formatMs(report.minMs, locale)}`,
+                  accent: "text-sky-400",
+                },
                 {
                   label: dict.benchErrorRate,
-                  value: `${errorRate}% (${report.failed})`,
+                  value: `${errorRate}% (${formatNumberLocale(report.failed, locale)})`,
                   accent: report.failed > 0 ? "text-rose-400" : "text-emerald-400",
                 },
               ].map((kpi) => (
@@ -196,7 +207,9 @@ export function BenchmarkWorkbench({
                           style={{ width: `${width}%` }}
                         />
                       </div>
-                      <span className="w-16 text-right text-slate-400">{count}</span>
+                      <span className="w-16 text-end text-slate-400">
+                        {formatNumberLocale(count, locale)}
+                      </span>
                     </div>
                   );
                 })}
@@ -204,9 +217,7 @@ export function BenchmarkWorkbench({
             </div>
           </>
         ) : (
-          <div className="py-12 text-center text-xs text-slate-500">
-            Configure concurrency & total requests, then run a real multi-threaded Tokio load test.
-          </div>
+          <div className="py-12 text-center text-xs text-slate-500">{dict.benchEmptyHint}</div>
         )}
       </div>
     </div>

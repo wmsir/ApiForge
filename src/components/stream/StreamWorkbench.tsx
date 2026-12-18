@@ -1,7 +1,7 @@
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { ArrowDownLeft, ArrowUpRight, Info, Plug, Send, Trash2, Unplug } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import type { I18nDict } from "../../i18n";
+import { formatTimeLocale, type I18nDict, type Locale } from "../../i18n";
 import {
   extractErrorMessage,
   sseConnect,
@@ -19,11 +19,25 @@ const MAX_STREAM_FRAMES = 2000;
 
 interface StreamWorkbenchProps {
   dict: I18nDict;
+  locale: Locale;
   envVariables: EnvVariable[];
   onNotify: (msg: string) => void;
 }
 
-export function StreamWorkbench({ dict, envVariables, onNotify }: StreamWorkbenchProps) {
+interface ActiveStreamSession {
+  protocol: "ws" | "sse";
+  id: string;
+}
+
+function disconnectSession(session: ActiveStreamSession): void {
+  if (session.protocol === "ws") {
+    void wsDisconnect(session.id).catch(() => undefined);
+  } else {
+    void sseDisconnect(session.id).catch(() => undefined);
+  }
+}
+
+export function StreamWorkbench({ dict, locale, envVariables, onNotify }: StreamWorkbenchProps) {
   const [protocol, setProtocol] = useState<"ws" | "sse">("ws");
   const [url, setUrl] = useState("ws://127.0.0.1:8765/ws");
   const [sseMethod, setSseMethod] = useState("GET");
@@ -36,15 +50,25 @@ export function StreamWorkbench({ dict, envVariables, onNotify }: StreamWorkbenc
 
   const listRef = useRef<HTMLDivElement>(null);
   const frameQueueRef = useRef<BatchQueue<StreamFrame> | null>(null);
+  const activeSessionRef = useRef<ActiveStreamSession | null>(null);
+  const mountedRef = useRef(true);
 
   useEffect(() => {
+    mountedRef.current = true;
     const queue = createBatchQueue<StreamFrame>((batch) => {
+      if (!mountedRef.current) return;
       setFrames((prev) => prependBounded(prev, batch, MAX_STREAM_FRAMES));
     });
     frameQueueRef.current = queue;
     return () => {
+      mountedRef.current = false;
       queue.dispose();
       frameQueueRef.current = null;
+      const active = activeSessionRef.current;
+      activeSessionRef.current = null;
+      if (active) {
+        disconnectSession(active);
+      }
     };
   }, []);
 
@@ -56,12 +80,16 @@ export function StreamWorkbench({ dict, envVariables, onNotify }: StreamWorkbenc
   });
 
   const handleToggleConnect = async () => {
-    if (sessionId) {
-      if (protocol === "ws") await wsDisconnect(sessionId);
-      else await sseDisconnect(sessionId);
+    const active = activeSessionRef.current;
+    if (active) {
+      activeSessionRef.current = null;
       setSessionId(null);
+      if (active.protocol === "ws") await wsDisconnect(active.id);
+      else await sseDisconnect(active.id);
       return;
     }
+
+    const currentProto = protocol;
     const resolvedUrl = interpolateTemplate(url, envVariables);
     const resolvedHeaders = headers.map((h) => ({
       ...h,
@@ -69,14 +97,18 @@ export function StreamWorkbench({ dict, envVariables, onNotify }: StreamWorkbenc
       value: interpolateTemplate(h.value, envVariables),
     }));
     const onFrame = (frame: StreamFrame) => {
+      if (!mountedRef.current) return;
       frameQueueRef.current?.push(frame);
       if (frame.eventType === "disconnected") {
+        if (activeSessionRef.current?.id === frame.sessionId) {
+          activeSessionRef.current = null;
+        }
         setSessionId(null);
       }
     };
     try {
       const sid =
-        protocol === "ws"
+        currentProto === "ws"
           ? await wsConnect(resolvedUrl, resolvedHeaders, onFrame)
           : await sseConnect(
               resolvedUrl,
@@ -85,9 +117,14 @@ export function StreamWorkbench({ dict, envVariables, onNotify }: StreamWorkbenc
               sseBody.trim() ? interpolateTemplate(sseBody, envVariables) : null,
               onFrame
             );
+      if (!mountedRef.current) {
+        disconnectSession({ protocol: currentProto, id: sid });
+        return;
+      }
+      activeSessionRef.current = { protocol: currentProto, id: sid };
       setSessionId(sid);
     } catch (err) {
-      onNotify(extractErrorMessage(err));
+      if (mountedRef.current) onNotify(extractErrorMessage(err));
     }
   };
 
@@ -154,6 +191,7 @@ export function StreamWorkbench({ dict, envVariables, onNotify }: StreamWorkbenc
         <div className="flex items-center gap-2">
           {protocol === "sse" && (
             <select
+              aria-label={dict.httpMethodLabel}
               value={sseMethod}
               onChange={(e) => setSseMethod(e.target.value)}
               disabled={Boolean(sessionId)}
@@ -164,6 +202,7 @@ export function StreamWorkbench({ dict, envVariables, onNotify }: StreamWorkbenc
             </select>
           )}
           <input
+            aria-label={dict.requestUrlLabel}
             value={url}
             onChange={(e) => setUrl(e.target.value)}
             disabled={Boolean(sessionId)}
@@ -171,7 +210,7 @@ export function StreamWorkbench({ dict, envVariables, onNotify }: StreamWorkbenc
           />
           <button
             type="button"
-            onClick={handleToggleConnect}
+            onClick={() => void handleToggleConnect()}
             className={`h-9 px-4 rounded-lg text-white text-xs font-semibold flex items-center gap-1.5 cursor-pointer ${
               sessionId ? "bg-rose-500 hover:bg-rose-600" : "bg-indigo-500 hover:bg-indigo-600"
             }`}
@@ -197,9 +236,10 @@ export function StreamWorkbench({ dict, envVariables, onNotify }: StreamWorkbenc
             <KeyValueEditor
               items={headers}
               onChange={setHeaders}
-              keyPlaceholder="Header"
+              keyPlaceholder={dict.headerNamePlaceholder}
               valuePlaceholder={dict.valueLabel}
               addLabel={dict.addRow}
+              removeLabel={dict.removeRow}
             />
             {protocol === "sse" && sseMethod === "POST" && (
               <textarea
@@ -218,14 +258,14 @@ export function StreamWorkbench({ dict, envVariables, onNotify }: StreamWorkbenc
             <input
               value={outgoing}
               onChange={(e) => setOutgoing(e.target.value)}
-              onKeyDown={(e) => e.key === "Enter" && handleSendWs()}
+              onKeyDown={(e) => e.key === "Enter" && void handleSendWs()}
               placeholder={dict.framePlaceholder}
               className="h-8 flex-1 px-3 rounded-md border border-slate-700 bg-slate-950 text-xs font-mono text-slate-100 outline-none focus:border-indigo-500"
             />
             <button
               type="button"
               disabled={!sessionId}
-              onClick={handleSendWs}
+              onClick={() => void handleSendWs()}
               className="h-8 px-3 rounded-md bg-indigo-500 hover:bg-indigo-600 disabled:opacity-40 text-white text-xs font-medium flex items-center gap-1 cursor-pointer"
             >
               <Send className="w-3.5 h-3.5" />
@@ -238,7 +278,7 @@ export function StreamWorkbench({ dict, envVariables, onNotify }: StreamWorkbenc
       <div ref={listRef} className="flex-1 overflow-y-auto p-3 bg-slate-950/40">
         {frames.length === 0 ? (
           <div className="h-full flex items-center justify-center text-xs text-slate-500">
-            0 frames
+            {dict.streamEmptyFrames}
           </div>
         ) : (
           <div
@@ -286,7 +326,7 @@ export function StreamWorkbench({ dict, envVariables, onNotify }: StreamWorkbenc
                     </span>
                     <span className="font-mono text-slate-200 truncate flex-1">{frame.payload}</span>
                     <span className="font-mono text-[10px] text-slate-500 shrink-0">
-                      {new Date(frame.timestampMs).toLocaleTimeString()}
+                      {formatTimeLocale(frame.timestampMs, locale)}
                     </span>
                   </div>
                 </div>

@@ -99,6 +99,7 @@ export function HttpWorkbench({
       <div className="p-3 border-b border-slate-800 bg-slate-900/70 space-y-2">
         <div className="flex items-center gap-2 flex-wrap">
           <input
+            aria-label={dict.requestNameLabel}
             value={request.name}
             onChange={(e) => onChange({ ...request, name: e.target.value })}
             className="px-2 py-1 text-xs font-medium rounded border border-transparent hover:border-slate-700 focus:border-indigo-500 bg-transparent text-slate-200 outline-none w-48"
@@ -139,6 +140,7 @@ export function HttpWorkbench({
 
         <div className="flex items-center gap-2">
           <select
+            aria-label={dict.httpMethodLabel}
             value={request.method}
             onChange={(e) => onChange({ ...request, method: e.target.value })}
             className="h-9 px-2.5 rounded-lg border border-slate-700 bg-slate-950 text-xs font-mono font-bold text-indigo-400 outline-none focus:border-indigo-500 cursor-pointer"
@@ -150,6 +152,7 @@ export function HttpWorkbench({
             ))}
           </select>
           <input
+            aria-label={dict.requestUrlLabel}
             value={request.url}
             onChange={(e) => onChange({ ...request, url: e.target.value })}
             onKeyDown={(e) => e.key === "Enter" && onSend()}
@@ -175,6 +178,7 @@ export function HttpWorkbench({
         <div className="flex flex-col min-h-0 bg-slate-950/40">
           <ResponsePanel
             dict={dict}
+            locale={locale}
             response={response}
             error={error}
             loading={loading}

@@ -1,3 +1,5 @@
+import { formatDecimalLocale, formatNumberLocale, type Locale } from "../i18n";
+
 export const MAX_DISPLAY_CHARS = 250_000;
 
 export interface ParsedJsonFormatResult {
@@ -51,15 +53,24 @@ export function filterLines(text: string, query: string): string {
     .join("\n");
 }
 
-export function formatBytes(bytes: number): string {
-  if (bytes < 1024) return `${bytes} B`;
-  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
-  return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
+export function formatBytes(bytes: number, locale?: Locale): string {
+  if (!locale) {
+    if (bytes < 1024) return `${bytes} B`;
+    if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+    return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
+  }
+  if (bytes < 1024) return `${formatNumberLocale(bytes, locale)} B`;
+  if (bytes < 1024 * 1024) return `${formatDecimalLocale(bytes / 1024, 1, 1, locale)} KB`;
+  return `${formatDecimalLocale(bytes / (1024 * 1024), 2, 2, locale)} MB`;
 }
 
-export function formatMs(ms: number): string {
-  if (ms < 1000) return `${Math.round(ms * 100) / 100} ms`;
-  return `${(ms / 1000).toFixed(2)} s`;
+export function formatMs(ms: number, locale?: Locale): string {
+  if (!locale) {
+    if (ms < 1000) return `${Math.round(ms * 100) / 100} ms`;
+    return `${(ms / 1000).toFixed(2)} s`;
+  }
+  if (ms < 1000) return `${formatDecimalLocale(Math.round(ms * 100) / 100, 0, 2, locale)} ms`;
+  return `${formatDecimalLocale(ms / 1000, 2, 2, locale)} s`;
 }
 
 export function computePercentile(values: number[], percentile: number): number {

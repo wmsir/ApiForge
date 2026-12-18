@@ -66,7 +66,11 @@ export function ExtractorsEditor({ dict, request, onChange }: ExtractorsEditorPr
             >
               {SOURCES.map((s) => (
                 <option key={s.value} value={s.value}>
-                  {s.label}
+                  {s.value === "header"
+                    ? dict.extractSourceHeader
+                    : s.value === "regex"
+                      ? dict.extractSourceRegex
+                      : s.label}
                 </option>
               ))}
             </select>
@@ -108,6 +112,7 @@ export function ExtractorsEditor({ dict, request, onChange }: ExtractorsEditorPr
             <button
               type="button"
               onClick={() => updateList(extractors.filter((_, i) => i !== idx))}
+              aria-label={dict.removeRow}
               className="p-1.5 text-slate-500 hover:text-rose-400 cursor-pointer"
             >
               <Trash2 className="w-3.5 h-3.5" />

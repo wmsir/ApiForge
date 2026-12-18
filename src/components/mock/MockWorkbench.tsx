@@ -1,6 +1,6 @@
 import { Play, Plus, Save, Square, Trash2 } from "lucide-react";
 import { useState } from "react";
-import type { I18nDict } from "../../i18n";
+import { formatNumberLocale, type I18nDict, type Locale } from "../../i18n";
 import {
   extractErrorMessage,
   mockStart,
@@ -14,6 +14,7 @@ const MOCK_METHODS = ["GET", "POST", "PUT", "PATCH", "DELETE", "ANY"];
 
 interface MockWorkbenchProps {
   dict: I18nDict;
+  locale: Locale;
   isPro: boolean;
   status: MockServerStatus;
   onStatusChange: (status: MockServerStatus) => void;
@@ -23,6 +24,7 @@ interface MockWorkbenchProps {
 
 export function MockWorkbench({
   dict,
+  locale,
   isPro,
   status,
   onStatusChange,
@@ -65,7 +67,7 @@ export function MockWorkbench({
   const addRule = () => {
     const rule: MockRule = {
       id: `mock-${Date.now()}`,
-      name: "New Route",
+      name: dict.mockNewRouteName,
       method: "GET",
       path: "/api/demo",
       matchPrefix: false,
@@ -174,11 +176,14 @@ export function MockWorkbench({
                 </div>
                 <div className="text-[11px] text-slate-400">
                   {rule.name} · {dict.mockHits}:{" "}
-                  <span className="font-mono text-indigo-300 font-semibold">{rule.hitCount}</span>
+                  <span className="font-mono text-indigo-300 font-semibold">
+                    {formatNumberLocale(rule.hitCount, locale)}
+                  </span>
                 </div>
               </div>
               <button
                 type="button"
+                aria-label={dict.removeRow}
                 onClick={(e) => {
                   e.stopPropagation();
                   removeRule(rule.id);
@@ -198,7 +203,7 @@ export function MockWorkbench({
                 <input
                   value={selected.name}
                   onChange={(e) => updateSelected({ name: e.target.value })}
-                  placeholder="Rule Name"
+                  placeholder={dict.mockRuleName}
                   className="px-2.5 py-1.5 text-xs rounded border border-slate-700 bg-slate-950 text-slate-100"
                 />
                 <div className="flex items-center gap-2">
@@ -209,7 +214,7 @@ export function MockWorkbench({
                       onChange={(e) => updateSelected({ enabled: e.target.checked })}
                       className="accent-indigo-500"
                     />
-                    <span>Enabled</span>
+                    <span>{dict.enabled}</span>
                   </label>
                   <label className="flex items-center gap-1.5 text-xs text-slate-300 cursor-pointer">
                     <input
@@ -259,7 +264,7 @@ export function MockWorkbench({
               </div>
 
               <div className="space-y-1">
-                <div className="text-[11px] font-medium text-slate-400">Response Body (JSON / Text)</div>
+                <div className="text-[11px] font-medium text-slate-400">{dict.mockResponseBody}</div>
                 <textarea
                   value={selected.body}
                   onChange={(e) => updateSelected({ body: e.target.value })}
@@ -269,7 +274,7 @@ export function MockWorkbench({
               </div>
             </div>
           ) : (
-            <div className="text-xs text-slate-500">Add a mock route to begin</div>
+            <div className="text-xs text-slate-500">{dict.mockEmptySelect}</div>
           )}
         </div>
       </div>

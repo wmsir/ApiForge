@@ -148,10 +148,26 @@ impl LicenseManager {
 
 pub fn write_atomic(dir: &Path, name: &str, bytes: &[u8]) -> Result<(), ApiForgeError> {
     std::fs::create_dir_all(dir)?;
-    let tmp = dir.join(format!("{name}.tmp"));
+    let tmp = dir.join(format!(".{name}.{}.tmp", uuid::Uuid::new_v4().simple()));
     std::fs::write(&tmp, bytes)?;
-    std::fs::rename(&tmp, dir.join(name))?;
+    if let Err(err) = std::fs::rename(&tmp, dir.join(name)) {
+        let _ = std::fs::remove_file(&tmp);
+        return Err(err.into());
+    }
     Ok(())
+}
+
+pub fn write_atomic_path(path: &Path, bytes: &[u8]) -> Result<(), ApiForgeError> {
+    let parent = path
+        .parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .unwrap_or_else(|| Path::new("."));
+    let file_name = path
+        .file_name()
+        .and_then(|n| n.to_str())
+        .filter(|n| !n.is_empty())
+        .ok_or_else(|| ApiForgeError::InvalidInput("file path has no file name".into()))?;
+    write_atomic(parent, file_name, bytes)
 }
 
 #[cfg(test)]

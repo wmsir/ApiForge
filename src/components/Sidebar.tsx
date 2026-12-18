@@ -10,12 +10,13 @@ import {
   Trash2,
 } from "lucide-react";
 import { useState } from "react";
-import type { I18nDict } from "../i18n";
+import type { I18nDict, Locale } from "../i18n";
 import type { CollectionFile, HistoryEntry, HttpRequestSpec } from "../types/api";
-import { methodBadgeClass, statusBadgeClass } from "../utils/format";
+import { formatMs, methodBadgeClass, statusBadgeClass } from "../utils/format";
 
 interface SidebarProps {
   dict: I18nDict;
+  locale: Locale;
   workspacePath: string;
   collections: CollectionFile[];
   history: HistoryEntry[];
@@ -24,7 +25,7 @@ interface SidebarProps {
   onCreateCollection: (name: string) => void;
   onCreateRequest: (collectionId: string) => void;
   onExportCollection: (collectionId: string) => void;
-  onTrashCollection: (fileName: string) => void;
+  onRequestTrashCollection: (collection: CollectionFile) => void;
   onChooseWorkspace: () => void;
   onOpenImport: () => void;
   onSelectHistory: (entry: HistoryEntry) => void;
@@ -33,6 +34,7 @@ interface SidebarProps {
 
 export function Sidebar({
   dict,
+  locale,
   workspacePath,
   collections,
   history,
@@ -41,7 +43,7 @@ export function Sidebar({
   onCreateCollection,
   onCreateRequest,
   onExportCollection,
-  onTrashCollection,
+  onRequestTrashCollection,
   onChooseWorkspace,
   onOpenImport,
   onSelectHistory,
@@ -63,11 +65,12 @@ export function Sidebar({
   };
 
   return (
-    <aside className="w-68 shrink-0 border-r border-slate-800 bg-slate-900 flex flex-col min-h-0 select-none">
+    <aside className="w-68 shrink-0 border-e border-slate-800 bg-slate-900 flex flex-col min-h-0 select-none">
       <div className="p-2.5 border-b border-slate-800 space-y-2">
         <div className="flex items-center gap-1 bg-slate-950 p-0.5 rounded-lg border border-slate-800">
           <button
             type="button"
+            aria-pressed={tab === "collections"}
             onClick={() => setTab("collections")}
             className={`flex-1 py-1 text-xs font-medium rounded-md flex items-center justify-center gap-1 cursor-pointer ${
               tab === "collections" ? "bg-indigo-500 text-white" : "text-slate-400 hover:text-slate-100"
@@ -78,6 +81,7 @@ export function Sidebar({
           </button>
           <button
             type="button"
+            aria-pressed={tab === "history"}
             onClick={() => setTab("history")}
             className={`flex-1 py-1 text-xs font-medium rounded-md flex items-center justify-center gap-1 cursor-pointer ${
               tab === "history" ? "bg-indigo-500 text-white" : "text-slate-400 hover:text-slate-100"
@@ -101,6 +105,7 @@ export function Sidebar({
             type="button"
             onClick={() => setAddingCol((v) => !v)}
             title={dict.newCollection}
+            aria-label={dict.newCollection}
             className="p-1.5 rounded-md border border-slate-700 bg-slate-950 hover:border-indigo-500/60 text-slate-300 hover:text-indigo-400 cursor-pointer"
           >
             <Plus className="w-3.5 h-3.5" />
@@ -114,6 +119,7 @@ export function Sidebar({
               onChange={(e) => setNewColName(e.target.value)}
               onKeyDown={(e) => e.key === "Enter" && submitNewCol()}
               placeholder={dict.newCollection}
+              aria-label={dict.newCollection}
               className="flex-1 px-2 py-1 text-xs rounded border border-indigo-500/60 bg-slate-950 text-slate-100 outline-none"
               autoFocus
             />
@@ -122,7 +128,7 @@ export function Sidebar({
               onClick={submitNewCol}
               className="px-2 py-1 text-xs rounded bg-indigo-500 text-white cursor-pointer"
             >
-              OK
+              {dict.confirm}
             </button>
           </div>
         )}
@@ -137,8 +143,9 @@ export function Sidebar({
                 <div className="px-2 py-1.5 flex items-center justify-between gap-1 group">
                   <button
                     type="button"
+                    aria-expanded={open}
                     onClick={() => setExpanded((prev) => ({ ...prev, [col.id]: !open }))}
-                    className="flex items-center gap-1 text-xs font-medium text-slate-200 min-w-0 flex-1 text-left cursor-pointer"
+                    className="flex items-center gap-1 text-xs font-medium text-slate-200 min-w-0 flex-1 text-start cursor-pointer"
                   >
                     {open ? (
                       <ChevronDown className="w-3.5 h-3.5 text-slate-500 shrink-0" />
@@ -147,11 +154,12 @@ export function Sidebar({
                     )}
                     <span className="truncate">{col.name}</span>
                   </button>
-                  <div className="flex items-center gap-0.5 opacity-0 group-hover:opacity-100 transition-opacity">
+                  <div className="flex items-center gap-0.5 opacity-0 group-hover:opacity-100 focus-within:opacity-100 transition-opacity">
                     <button
                       type="button"
                       onClick={() => onCreateRequest(col.id)}
                       title={dict.newRequest}
+                      aria-label={dict.newRequest}
                       className="p-1 text-slate-400 hover:text-indigo-400 cursor-pointer"
                     >
                       <Plus className="w-3 h-3" />
@@ -160,18 +168,16 @@ export function Sidebar({
                       type="button"
                       onClick={() => onExportCollection(col.id)}
                       title={dict.exportCollection}
+                      aria-label={dict.exportCollection}
                       className="p-1 text-slate-400 hover:text-indigo-400 cursor-pointer"
                     >
                       <FileOutput className="w-3 h-3" />
                     </button>
                     <button
                       type="button"
-                      onClick={() => {
-                        if (window.confirm(`${dict.deleteConfirm}\n(${col.fileName})`)) {
-                          onTrashCollection(col.fileName);
-                        }
-                      }}
+                      onClick={() => onRequestTrashCollection(col)}
                       title={dict.trashCollection}
+                      aria-label={dict.trashCollection}
                       className="p-1 text-slate-400 hover:text-rose-400 cursor-pointer"
                     >
                       <Trash2 className="w-3 h-3" />
@@ -188,7 +194,7 @@ export function Sidebar({
                           key={req.id}
                           type="button"
                           onClick={() => onSelectRequest(col.id, req)}
-                          className={`w-full px-2 py-1.5 rounded-md flex items-center gap-2 text-left text-xs transition-colors cursor-pointer ${
+                          className={`w-full px-2 py-1.5 rounded-md flex items-center gap-2 text-start text-xs transition-colors cursor-pointer ${
                             active
                               ? "bg-indigo-950 text-indigo-300 border border-indigo-500/40"
                               : "text-slate-300 hover:bg-slate-800/70 border border-transparent"
@@ -227,7 +233,7 @@ export function Sidebar({
                   key={h.id}
                   type="button"
                   onClick={() => onSelectHistory(h)}
-                  className="w-full p-2 rounded-lg border border-slate-800 bg-slate-950/60 hover:border-indigo-500/40 text-left space-y-1 cursor-pointer"
+                  className="w-full p-2 rounded-lg border border-slate-800 bg-slate-950/60 hover:border-indigo-500/40 text-start space-y-1 cursor-pointer"
                 >
                   <div className="flex items-center justify-between gap-1">
                     <span
@@ -238,7 +244,7 @@ export function Sidebar({
                     <span
                       className={`text-[10px] font-mono px-1.5 py-0.5 rounded border ${statusBadgeClass(h.status)}`}
                     >
-                      {h.status} · {h.durationMs}ms
+                      {h.status} · {formatMs(h.durationMs, locale)}
                     </span>
                   </div>
                   <div className="text-[11px] font-mono text-slate-300 truncate">{h.url}</div>
@@ -253,8 +259,9 @@ export function Sidebar({
         <button
           type="button"
           onClick={onChooseWorkspace}
-          className="w-full flex items-center gap-2 text-left text-[11px] text-slate-400 hover:text-indigo-400 cursor-pointer"
+          className="w-full flex items-center gap-2 text-start text-[11px] text-slate-400 hover:text-indigo-400 cursor-pointer"
           title={workspacePath}
+          aria-label={dict.chooseWorkspace}
         >
           <FolderOpen className="w-3.5 h-3.5 shrink-0 text-indigo-400" />
           <div className="min-w-0 flex-1">

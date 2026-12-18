@@ -1,6 +1,6 @@
 import { CheckCircle2, Maximize2, Pin, Trash2 } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
-import type { I18nDict } from "../../i18n";
+import { fmt, formatNumberLocale, type I18nDict, type Locale } from "../../i18n";
 import { statusBadgeClass } from "../../utils/format";
 import { computeLineDiff } from "../../utils/textDiff";
 
@@ -17,6 +17,7 @@ export interface PinnedBaseline {
 
 interface ResponseDiffViewProps {
   dict: I18nDict;
+  locale: Locale;
   baseline: PinnedBaseline | null;
   currentFormatted: string;
   currentStatus: number;
@@ -27,6 +28,7 @@ interface ResponseDiffViewProps {
 
 export function ResponseDiffView({
   dict,
+  locale,
   baseline,
   currentFormatted,
   currentStatus,
@@ -77,7 +79,7 @@ export function ResponseDiffView({
             {baseline.status}
           </span>
           <span className="font-mono text-slate-300">{baseline.envName}</span>
-          <span className="text-slate-500">vs</span>
+          <span className="text-slate-500">{dict.diffVs}</span>
           <span className="text-slate-400">{dict.diffCurrentLabel}:</span>
           <span className={`font-mono px-1.5 py-0.5 rounded border ${statusBadgeClass(currentStatus)}`}>
             {currentStatus}
@@ -96,6 +98,7 @@ export function ResponseDiffView({
             type="button"
             onClick={onClearBaseline}
             title={dict.clearBaseline}
+            aria-label={dict.clearBaseline}
             className="p-1 text-slate-400 hover:text-rose-400 cursor-pointer"
           >
             <Trash2 className="w-3.5 h-3.5" />
@@ -113,7 +116,10 @@ export function ResponseDiffView({
           {!showAllLines && diff.lines.length > MAX_DIFF_LINES && (
             <div className="px-3 py-1.5 border-b border-amber-500/30 bg-amber-950/50 text-amber-300 text-[11px] flex items-center justify-between gap-2">
               <span>
-                {MAX_DIFF_LINES} / {diff.lines.length} lines
+                {fmt(dict.diffLinesShown, {
+                  shown: formatNumberLocale(MAX_DIFF_LINES, locale),
+                  total: formatNumberLocale(diff.lines.length, locale),
+                })}
               </span>
               <button
                 type="button"

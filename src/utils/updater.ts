@@ -25,6 +25,15 @@ export async function checkForAppUpdate(): Promise<AppUpdateHandle | null> {
   return check({ timeout: 15_000 });
 }
 
+export async function closeUpdateHandle(handle: AppUpdateHandle | null): Promise<void> {
+  if (!handle) return;
+  try {
+    await handle.close();
+  } catch {
+    // ignore already-closed native resource handle
+  }
+}
+
 export async function installAppUpdate(
   update: AppUpdateHandle,
   onProgress: (progress: UpdateDownloadProgress) => void

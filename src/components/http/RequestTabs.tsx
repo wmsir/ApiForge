@@ -62,6 +62,7 @@ export function RequestTabs({ dict, request, onChange }: RequestTabsProps) {
             keyPlaceholder={dict.keyLabel}
             valuePlaceholder={dict.valueLabel}
             addLabel={dict.addRow}
+            removeLabel={dict.removeRow}
           />
         )}
 
@@ -69,9 +70,10 @@ export function RequestTabs({ dict, request, onChange }: RequestTabsProps) {
           <KeyValueEditor
             items={request.headers}
             onChange={(headers) => onChange({ ...request, headers })}
-            keyPlaceholder="Header"
+            keyPlaceholder={dict.headerNamePlaceholder}
             valuePlaceholder={dict.valueLabel}
             addLabel={dict.addRow}
+            removeLabel={dict.removeRow}
           />
         )}
 
@@ -82,7 +84,7 @@ export function RequestTabs({ dict, request, onChange }: RequestTabsProps) {
         {tab === "graphql" && (
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
             <div className="space-y-1">
-              <div className="text-[11px] font-medium text-slate-400">Query / Mutation</div>
+              <div className="text-[11px] font-medium text-slate-400">{dict.graphqlQueryLabel}</div>
               <textarea
                 value={request.body.mode === "graphql" ? request.body.query : ""}
                 onChange={(e) =>
@@ -102,7 +104,7 @@ export function RequestTabs({ dict, request, onChange }: RequestTabsProps) {
               />
             </div>
             <div className="space-y-1">
-              <div className="text-[11px] font-medium text-slate-400">Variables (JSON)</div>
+              <div className="text-[11px] font-medium text-slate-400">{dict.graphqlVariablesLabel}</div>
               <textarea
                 value={request.body.mode === "graphql" ? request.body.variables : "{}"}
                 onChange={(e) =>

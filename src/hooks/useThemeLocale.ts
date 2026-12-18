@@ -1,8 +1,9 @@
 import { useEffect, useState } from "react";
-import type { Locale, ThemeMode } from "../types/api";
+import { applyDocumentLocale, initLocaleFromHost, useLocale } from "../i18n";
+import { getInitialLocale } from "../services/tauriBridge";
+import type { ThemeMode } from "../types/api";
 
 const THEME_KEY = "apiforge.theme";
-const LOCALE_KEY = "apiforge.locale";
 
 function readStoredTheme(): ThemeMode {
   try {
@@ -14,36 +15,25 @@ function readStoredTheme(): ThemeMode {
   return "light";
 }
 
-function readStoredLocale(): Locale {
-  try {
-    const val = localStorage.getItem(LOCALE_KEY);
-    if (val === "zh-CN" || val === "en") return val;
-  } catch {
-    // ignore
-  }
-  return "zh-CN";
-}
-
 export function useThemeLocale() {
   const [theme, setTheme] = useState<ThemeMode>(readStoredTheme);
-  const [locale, setLocale] = useState<Locale>(readStoredLocale);
+  const [locale, setLocale] = useLocale();
+
+  useEffect(() => {
+    void initLocaleFromHost(getInitialLocale);
+  }, []);
 
   useEffect(() => {
     document.documentElement.setAttribute("data-theme", theme);
     try {
       localStorage.setItem(THEME_KEY, theme);
     } catch {
-      // ignore
+      // ignore storage restriction
     }
   }, [theme]);
 
   useEffect(() => {
-    document.documentElement.lang = locale;
-    try {
-      localStorage.setItem(LOCALE_KEY, locale);
-    } catch {
-      // ignore
-    }
+    applyDocumentLocale(locale);
   }, [locale]);
 
   return { theme, setTheme, locale, setLocale };

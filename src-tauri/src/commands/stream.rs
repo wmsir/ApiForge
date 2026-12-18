@@ -43,9 +43,10 @@ pub async fn sse_connect(
     body: Option<String>,
     on_frame: Channel<StreamFrame>,
 ) -> Result<String, ApiForgeError> {
+    let follow_redirects = state.settings.get().follow_redirects;
     state
         .sse
-        .connect(&url, &method, &headers, body, move |frame| {
+        .connect_with_redirects(&url, &method, &headers, body, follow_redirects, move |frame| {
             let _ = on_frame.send(frame);
         })
         .await

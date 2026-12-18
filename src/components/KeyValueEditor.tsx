@@ -7,6 +7,7 @@ interface KeyValueEditorProps {
   keyPlaceholder: string;
   valuePlaceholder: string;
   addLabel: string;
+  removeLabel?: string;
 }
 
 export function KeyValueEditor({
@@ -15,6 +16,7 @@ export function KeyValueEditor({
   keyPlaceholder,
   valuePlaceholder,
   addLabel,
+  removeLabel = "Remove row",
 }: KeyValueEditorProps) {
   const updateRow = (index: number, patch: Partial<KeyValueItem>) => {
     const next = items.map((item, idx) => (idx === index ? { ...item, ...patch } : item));
@@ -56,7 +58,7 @@ export function KeyValueEditor({
               type="button"
               onClick={() => removeRow(idx)}
               className="p-1.5 text-slate-500 hover:text-rose-400 cursor-pointer"
-              aria-label="Remove row"
+              aria-label={removeLabel}
             >
               <Trash2 className="w-3.5 h-3.5" />
             </button>

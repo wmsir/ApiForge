@@ -56,3 +56,7 @@
     StrCpy $R9 "vi"
   WriteRegStr HKCU "Software\FWPT\ApiForge" "InstallLocale" "$R9"
 !macroend
+
+!macro NSIS_HOOK_POSTUNINSTALL
+  DeleteRegValue HKCU "Software\FWPT\ApiForge" "InstallLocale"
+!macroend

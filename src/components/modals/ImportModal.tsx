@@ -1,5 +1,5 @@
 import { X } from "lucide-react";
-import { useState } from "react";
+import { useId, useState } from "react";
 import type { I18nDict } from "../../i18n";
 
 interface ImportModalProps {
@@ -10,6 +10,7 @@ interface ImportModalProps {
 }
 
 export function ImportModal({ dict, onImportCurl, onImportSpec, onClose }: ImportModalProps) {
+  const titleId = useId();
   const [raw, setRaw] = useState("");
   const [busy, setBusy] = useState(false);
 
@@ -28,11 +29,26 @@ export function ImportModal({ dict, onImportCurl, onImportSpec, onClose }: Impor
     <div
       className="fixed inset-0 z-50 flex items-center justify-center p-4"
       style={{ backgroundColor: "var(--af-backdrop)" }}
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
     >
-      <div className="w-full max-w-2xl rounded-xl border border-slate-700 bg-slate-900 shadow-2xl overflow-hidden">
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby={titleId}
+        className="w-full max-w-2xl rounded-xl border border-slate-700 bg-slate-900 shadow-2xl overflow-hidden"
+      >
         <div className="px-4 py-3 border-b border-slate-800 flex items-center justify-between">
-          <h3 className="text-sm font-semibold text-slate-100">{dict.importTitle}</h3>
-          <button type="button" onClick={onClose} className="p-1 text-slate-400 cursor-pointer">
+          <h3 id={titleId} className="text-sm font-semibold text-slate-100">
+            {dict.importTitle}
+          </h3>
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label={dict.close}
+            className="p-1 text-slate-400 hover:text-slate-100 cursor-pointer"
+          >
             <X className="w-4 h-4" />
           </button>
         </div>
@@ -43,6 +59,7 @@ export function ImportModal({ dict, onImportCurl, onImportSpec, onClose }: Impor
             onChange={(e) => setRaw(e.target.value)}
             rows={12}
             placeholder={dict.importPlaceholder}
+            aria-label={dict.importTitle}
             className="w-full p-3 text-xs font-mono rounded-lg border border-slate-700 bg-slate-950 text-slate-100 outline-none focus:border-indigo-500"
           />
           <div className="flex justify-end gap-2">

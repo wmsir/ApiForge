@@ -1,5 +1,5 @@
 import { Check, Copy, Download, FileOutput, ShieldCheck, X } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import type { I18nDict } from "../../i18n";
 import * as api from "../../services/tauriBridge";
 import type { CollectionFile, ExportFormat, ExportSpecResult } from "../../types/api";
@@ -19,6 +19,7 @@ export function ExportModal({
   onNotify,
   onClose,
 }: ExportModalProps) {
+  const titleId = useId();
   const [collectionId, setCollectionId] = useState(
     initialCollectionId || collections[0]?.id || ""
   );
@@ -79,16 +80,27 @@ export function ExportModal({
     <div
       className="fixed inset-0 z-50 flex items-center justify-center p-4"
       style={{ backgroundColor: "var(--af-backdrop)" }}
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
     >
-      <div className="w-full max-w-3xl rounded-xl border border-slate-700 bg-slate-900 shadow-2xl overflow-hidden flex flex-col max-h-[85vh]">
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby={titleId}
+        className="w-full max-w-3xl rounded-xl border border-slate-700 bg-slate-900 shadow-2xl overflow-hidden flex flex-col max-h-[85vh]"
+      >
         <div className="px-4 py-3 border-b border-slate-800 flex items-center justify-between">
           <div className="flex items-center gap-2">
             <FileOutput className="w-4 h-4 text-indigo-400" />
-            <h3 className="text-sm font-semibold text-slate-100">{dict.exportTitle}</h3>
+            <h3 id={titleId} className="text-sm font-semibold text-slate-100">
+              {dict.exportTitle}
+            </h3>
           </div>
           <button
             type="button"
             onClick={onClose}
+            aria-label={dict.close}
             className="p-1 text-slate-400 hover:text-slate-100 cursor-pointer"
           >
             <X className="w-4 h-4" />
@@ -98,6 +110,7 @@ export function ExportModal({
         <div className="px-4 py-3 border-b border-slate-800 space-y-2.5">
           <div className="flex items-center justify-between gap-2 flex-wrap">
             <select
+              aria-label={dict.runnerSelectCollection}
               value={collectionId}
               onChange={(e) => setCollectionId(e.target.value)}
               className="h-8 px-2.5 text-xs rounded-md border border-slate-700 bg-slate-950 text-slate-100 outline-none"
@@ -149,7 +162,7 @@ export function ExportModal({
 
         <div className="flex-1 overflow-auto bg-slate-950 p-4">
           {loading ? (
-            <div className="text-xs text-slate-400">Generating...</div>
+            <div className="text-xs text-slate-400">{dict.generating}</div>
           ) : error ? (
             <div className="text-xs font-mono text-rose-400">{error}</div>
           ) : (

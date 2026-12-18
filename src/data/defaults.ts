@@ -8,16 +8,21 @@ import type {
 
 export const DEFAULT_SETTINGS: AppSettings = {
   theme: "light",
-  locale: "zh-CN",
+  locale: "en",
   workspacePath: "./apiforge-workspace",
   defaultTimeoutMs: 15000,
   followRedirects: true,
   proxyPort: 8899,
   mockPort: 9099,
   proxyExcludeHosts: ["fwpt.cn", "*.local"],
+  autoCheckUpdates: true,
+  telemetryEnabled: true,
 };
 
-export function createEmptyRequest(name = "New Request"): HttpRequestSpec {
+export function createEmptyRequest(
+  name = "New Request",
+  defaults?: { defaultTimeoutMs?: number; followRedirects?: boolean }
+): HttpRequestSpec {
   return {
     id: `req-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
     name,
@@ -29,8 +34,8 @@ export function createEmptyRequest(name = "New Request"): HttpRequestSpec {
     body: { mode: "none" },
     assertions: [],
     extractors: [],
-    timeoutMs: 15000,
-    followRedirects: true,
+    timeoutMs: defaults?.defaultTimeoutMs ?? 15000,
+    followRedirects: defaults?.followRedirects ?? true,
   };
 }
 

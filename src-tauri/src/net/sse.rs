@@ -29,7 +29,23 @@ impl SseManager {
     where
         F: Fn(StreamFrame) + Send + Sync + 'static,
     {
-        let client = shared_client(true)?;
+        self.connect_with_redirects(url, method, headers, body, true, on_frame)
+            .await
+    }
+
+    pub async fn connect_with_redirects<F>(
+        self: &Arc<Self>,
+        url: &str,
+        method: &str,
+        headers: &[KeyValueItem],
+        body: Option<String>,
+        follow_redirects: bool,
+        on_frame: F,
+    ) -> Result<String, ApiForgeError>
+    where
+        F: Fn(StreamFrame) + Send + Sync + 'static,
+    {
+        let client = shared_client(follow_redirects)?;
 
         let http_method = reqwest::Method::from_bytes(method.trim().to_ascii_uppercase().as_bytes())
             .unwrap_or(reqwest::Method::GET);

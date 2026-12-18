@@ -28,17 +28,23 @@ function getApiForgeDeviceMeta(): { deviceId: string; deviceName: string; platfo
   return { deviceId, deviceName: `ApiForge (${platform})-${deviceId.slice(-6)}`, platform };
 }
 
-export async function resolveOnlineLicenseKey(keyText: string): Promise<string> {
+export async function resolveOnlineLicenseKey(
+  keyText: string,
+  appVersion?: string
+): Promise<string> {
   const trimmed = keyText.trim();
   if (!/^(AF|FWP|FWPT)-[A-Z0-9-]{8,}$/i.test(trimmed) || trimmed.toUpperCase().startsWith("AF1-")) {
     return trimmed;
   }
   const dev = getApiForgeDeviceMeta();
+  const resolvedVersion =
+    appVersion?.trim() || (typeof __APP_VERSION__ !== "undefined" ? __APP_VERSION__ : "0.2.1");
   const resp = await fetch(`${FWPT_LICENSE_API}/activate`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
       appKey: "apiforge",
+      appVersion: resolvedVersion,
       licenseCode: trimmed,
       deviceId: dev.deviceId,
       deviceName: dev.deviceName,

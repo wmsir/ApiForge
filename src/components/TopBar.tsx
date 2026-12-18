@@ -13,7 +13,7 @@ import {
   ShieldCheck,
   Sun,
 } from "lucide-react";
-import type { I18nDict } from "../i18n";
+import { SUPPORTED_LOCALES, type I18nDict } from "../i18n";
 import type {
   EnvironmentsFile,
   LicenseStatus,
@@ -71,14 +71,13 @@ export function TopBar({
     onThemeChange(next);
   };
 
+  const themeLabel =
+    theme === "light" ? dict.themeLight : theme === "eyecare" ? dict.themeEyecare : dict.themeDark;
+
   return (
     <header className="h-12 shrink-0 border-b border-slate-800 bg-slate-900 px-3 flex items-center justify-between gap-2 select-none">
       <div className="flex items-center gap-2.5 min-w-0">
-        <img
-          src="./app-icon.png"
-          alt="ApiForge"
-          className="w-7 h-7 rounded-lg shadow-xs shrink-0"
-        />
+        <img src="./app-icon.png" alt="ApiForge" className="w-7 h-7 rounded-lg shadow-xs shrink-0" />
         <div className="flex items-baseline gap-1.5 shrink-0">
           <span className="font-semibold text-sm tracking-tight text-slate-100">
             {dict.appName}
@@ -100,6 +99,7 @@ export function TopBar({
             <button
               key={m.id}
               type="button"
+              aria-current={active ? "page" : undefined}
               onClick={() => onModeChange(m.id)}
               className={`px-2.5 py-1 rounded-md text-xs font-medium flex items-center gap-1.5 transition-colors whitespace-nowrap cursor-pointer ${
                 active
@@ -135,7 +135,8 @@ export function TopBar({
             type="button"
             onClick={onOpenEnvModal}
             title={dict.environments}
-            className="px-2 py-1 border-l border-slate-700 text-slate-400 hover:text-indigo-400 hover:bg-slate-800 text-xs cursor-pointer"
+            aria-label={dict.environments}
+            className="px-2 py-1 border-s border-slate-700 text-slate-400 hover:text-indigo-400 hover:bg-slate-800 text-xs cursor-pointer"
           >
             {"{{}}"}
           </button>
@@ -144,13 +145,8 @@ export function TopBar({
         <button
           type="button"
           onClick={cycleTheme}
-          title={
-            theme === "light"
-              ? dict.themeLight
-              : theme === "eyecare"
-                ? dict.themeEyecare
-                : dict.themeDark
-          }
+          title={themeLabel}
+          aria-label={themeLabel}
           className="h-7 px-2 rounded-md border border-slate-700 bg-slate-950 text-slate-300 hover:text-indigo-400 flex items-center gap-1 text-xs cursor-pointer"
         >
           {theme === "light" ? (
@@ -160,24 +156,25 @@ export function TopBar({
           ) : (
             <Moon className="w-3.5 h-3.5" />
           )}
-          <span className="hidden 2xl:inline">
-            {theme === "light"
-              ? dict.themeLight
-              : theme === "eyecare"
-                ? dict.themeEyecare
-                : dict.themeDark}
-          </span>
+          <span className="hidden 2xl:inline">{themeLabel}</span>
         </button>
 
-        <button
-          type="button"
-          onClick={() => onLocaleChange(locale === "zh-CN" ? "en" : "zh-CN")}
-          title="Switch Language"
-          className="h-7 px-2 rounded-md border border-slate-700 bg-slate-950 text-slate-300 hover:text-indigo-400 flex items-center gap-1 text-xs cursor-pointer"
-        >
-          <Languages className="w-3.5 h-3.5" />
-          <span>{locale === "zh-CN" ? "EN" : "中文"}</span>
-        </button>
+        <div className="h-7 px-1.5 rounded-md border border-slate-700 bg-slate-950 text-slate-300 flex items-center gap-1">
+          <Languages className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+          <select
+            aria-label={dict.languageLabel}
+            title={dict.languageLabel}
+            value={locale}
+            onChange={(e) => onLocaleChange(e.target.value as Locale)}
+            className="bg-transparent text-xs text-slate-200 outline-none cursor-pointer max-w-28"
+          >
+            {SUPPORTED_LOCALES.map((loc) => (
+              <option key={loc.code} value={loc.code} className="bg-slate-900 text-slate-100">
+                {loc.nativeName}
+              </option>
+            ))}
+          </select>
+        </div>
 
         <button
           type="button"
@@ -196,6 +193,7 @@ export function TopBar({
           type="button"
           onClick={onOpenSettings}
           title={dict.settings}
+          aria-label={dict.settings}
           className="h-7 w-7 rounded-md border border-slate-700 bg-slate-950 text-slate-400 hover:text-slate-100 flex items-center justify-center cursor-pointer"
         >
           <Settings className="w-3.5 h-3.5" />

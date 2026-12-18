@@ -154,11 +154,42 @@ pub fn save_exported_spec(file_path: String, content: String) -> Result<String, 
         return Err(ApiForgeError::InvalidInput("file path is empty".into()));
     }
     let path = PathBuf::from(trimmed);
-    if let Some(parent) = path.parent() {
-        if !parent.as_os_str().is_empty() {
-            std::fs::create_dir_all(parent)?;
-        }
-    }
-    std::fs::write(&path, content.as_bytes())?;
+    crate::license::write_atomic_path(&path, content.as_bytes())?;
     Ok(path.to_string_lossy().to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn save_exported_spec_writes_atomically_without_tmp_leftovers() {
+        let dir = tempfile::tempdir().expect("tmp");
+        let target = dir.path().join("nested").join("collection.openapi.yaml");
+        let out = save_exported_spec(
+            target.to_string_lossy().to_string(),
+            "openapi: 3.0.3\n".to_string(),
+        )
+        .expect("first write");
+        assert_eq!(PathBuf::from(out), target);
+        assert_eq!(
+            std::fs::read_to_string(&target).expect("read"),
+            "openapi: 3.0.3\n"
+        );
+
+        save_exported_spec(
+            target.to_string_lossy().to_string(),
+            "openapi: 3.0.3\ninfo:\n  title: Updated\n".to_string(),
+        )
+        .expect("overwrite");
+        assert!(std::fs::read_to_string(&target)
+            .expect("read2")
+            .contains("Updated"));
+
+        let entries: Vec<_> = std::fs::read_dir(target.parent().expect("parent"))
+            .expect("readdir")
+            .filter_map(|e| e.ok())
+            .collect();
+        assert_eq!(entries.len(), 1, "no leftover .tmp files expected");
+    }
 }

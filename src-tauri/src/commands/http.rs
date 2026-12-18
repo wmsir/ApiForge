@@ -6,11 +6,44 @@ use crate::models::{
     HttpResponseData,
 };
 use crate::net::http_client::execute_http_request;
-use crate::net::redact::now_ms;
+use crate::net::redact::{now_ms, redact_request_for_history, redact_url_query};
+use crate::settings::AppSettings;
 use crate::state::AppState;
+use crate::workspace::env::redact_secrets_in_text;
 use crate::workspace::yaml_store;
 
 pub const RUNNER_PROGRESS_EVENT: &str = "apiforge://runner-progress";
+
+pub fn apply_runtime_http_settings(spec: &mut HttpRequestSpec, settings: &AppSettings) {
+    spec.timeout_ms = settings.default_timeout_ms;
+    spec.follow_redirects = settings.follow_redirects;
+}
+
+pub async fn execute_and_record_history(
+    state: &AppState,
+    request: HttpRequestSpec,
+    env_variables: Vec<EnvVariable>,
+) -> Result<HttpResponseData, ApiForgeError> {
+    let settings = state.settings.get();
+    let mut effective_request = request.clone();
+    apply_runtime_http_settings(&mut effective_request, &settings);
+
+    let response = execute_http_request(&effective_request, &env_variables).await?;
+    let safe_url = redact_url_query(&redact_secrets_in_text(&response.final_url, &env_variables));
+    let safe_request = redact_request_for_history(&effective_request, &env_variables);
+
+    state.push_history(HistoryEntry {
+        id: uuid::Uuid::new_v4().to_string(),
+        timestamp_ms: now_ms(),
+        method: effective_request.method,
+        url: safe_url,
+        status: response.status,
+        duration_ms: response.duration_ms,
+        size_bytes: response.size_bytes,
+        request: safe_request,
+    });
+    Ok(response)
+}
 
 #[tauri::command]
 pub async fn send_http_request(
@@ -18,18 +51,7 @@ pub async fn send_http_request(
     request: HttpRequestSpec,
     env_variables: Vec<EnvVariable>,
 ) -> Result<HttpResponseData, ApiForgeError> {
-    let response = execute_http_request(&request, &env_variables).await?;
-    state.push_history(HistoryEntry {
-        id: uuid::Uuid::new_v4().to_string(),
-        timestamp_ms: now_ms(),
-        method: request.method.clone(),
-        url: response.final_url.clone(),
-        status: response.status,
-        duration_ms: response.duration_ms,
-        size_bytes: response.size_bytes,
-        request,
-    });
-    Ok(response)
+    execute_and_record_history(&state, request, env_variables).await
 }
 
 #[tauri::command]
@@ -52,6 +74,11 @@ pub async fn run_collection(
             request.collection_name = col.name;
         }
         request.requests = col.requests;
+    }
+
+    let settings = state.settings.get();
+    for spec in &mut request.requests {
+        apply_runtime_http_settings(spec, &settings);
     }
 
     if request.env_variables.is_empty() {
@@ -96,3 +123,7 @@ pub async fn run_collection(
 pub fn cancel_collection_run(state: State<'_, AppState>, run_id: Option<String>) -> bool {
     state.runner.cancel(run_id.as_deref())
 }
+
+#[cfg(test)]
+#[path = "http_tests.rs"]
+mod tests;

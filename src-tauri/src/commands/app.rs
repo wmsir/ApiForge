@@ -15,6 +15,28 @@ pub struct AppInfo {
     pub workspace_path: String,
 }
 
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RuntimeInfo {
+    pub os: &'static str,
+    pub arch: &'static str,
+    pub version: &'static str,
+    pub channel: &'static str,
+    pub telemetry_opt_out: bool,
+}
+
+fn is_telemetry_env_opted_out() -> bool {
+    for key in ["APIFORGE_TELEMETRY_OPT_OUT", "FWPT_TELEMETRY_OPT_OUT"] {
+        if let Ok(val) = std::env::var(key) {
+            let v = val.trim().to_ascii_lowercase();
+            if matches!(v.as_str(), "1" | "true" | "yes" | "on") {
+                return true;
+            }
+        }
+    }
+    false
+}
+
 #[tauri::command]
 pub fn get_app_info(state: State<'_, AppState>) -> AppInfo {
     AppInfo {
@@ -23,6 +45,47 @@ pub fn get_app_info(state: State<'_, AppState>) -> AppInfo {
         identifier: "cn.fwpt.apiforge".to_string(),
         workspace_path: state.workspace_root().to_string_lossy().to_string(),
     }
+}
+
+#[tauri::command]
+pub fn get_runtime_info() -> RuntimeInfo {
+    RuntimeInfo {
+        os: std::env::consts::OS,
+        arch: std::env::consts::ARCH,
+        version: env!("CARGO_PKG_VERSION"),
+        channel: "direct",
+        telemetry_opt_out: is_telemetry_env_opted_out(),
+    }
+}
+
+/// Returns the installer-chosen BCP-47 locale (Windows HKCU\Software\FWPT\ApiForge\InstallLocale),
+/// POSIX locale environment variables, or OS locale via `sys-locale` (essential for macOS Finder launches).
+#[tauri::command]
+pub fn get_initial_locale() -> Option<String> {
+    #[cfg(target_os = "windows")]
+    {
+        use winreg::enums::HKEY_CURRENT_USER;
+        use winreg::RegKey;
+        if let Ok(key) = RegKey::predef(HKEY_CURRENT_USER).open_subkey(r"Software\FWPT\ApiForge") {
+            if let Ok(val) = key.get_value::<String, _>("InstallLocale") {
+                let trimmed = val.trim();
+                if !trimmed.is_empty() {
+                    return Some(trimmed.to_string());
+                }
+            }
+        }
+    }
+    for var in ["LC_ALL", "LC_MESSAGES", "LANG"] {
+        if let Ok(val) = std::env::var(var) {
+            let trimmed = val.trim();
+            if !trimmed.is_empty() && trimmed != "C" && trimmed != "POSIX" {
+                return Some(trimmed.split('.').next().unwrap_or(trimmed).replace('_', "-"));
+            }
+        }
+    }
+    sys_locale::get_locale()
+        .map(|s| s.trim().replace('_', "-"))
+        .filter(|s| !s.is_empty() && s != "C" && s != "POSIX")
 }
 
 #[tauri::command]

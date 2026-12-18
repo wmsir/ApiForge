@@ -1,10 +1,11 @@
 import { Download, RefreshCw, X } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import type { I18nDict } from "../../i18n";
 import { extractErrorMessage } from "../../services/tauriBridge";
 import type { AppInfo, AppSettings } from "../../types/api";
 import {
   checkForAppUpdate,
+  closeUpdateHandle,
   installAppUpdate,
   updaterSupported,
   type AppUpdateHandle,
@@ -42,10 +43,13 @@ export function SettingsModal({
   onSave,
   onClose,
 }: SettingsModalProps) {
+  const titleId = useId();
   const initialHosts = settings.proxyExcludeHosts ?? ["fwpt.cn", "*.local"];
   const [draft, setDraft] = useState<AppSettings>({
     ...settings,
     proxyExcludeHosts: initialHosts,
+    autoCheckUpdates: settings.autoCheckUpdates ?? true,
+    telemetryEnabled: settings.telemetryEnabled ?? true,
   });
   const [excludeText, setExcludeText] = useState(initialHosts.join("\n"));
 
@@ -54,6 +58,24 @@ export function SettingsModal({
   const [pendingUpdate, setPendingUpdate] = useState<AppUpdateHandle | null>(null);
   const [downloadPercent, setDownloadPercent] = useState<number | null>(null);
   const [updateError, setUpdateError] = useState<string | null>(null);
+  const pendingRef = useRef<AppUpdateHandle | null>(null);
+
+  useEffect(() => {
+    return () => {
+      const handle = pendingRef.current;
+      pendingRef.current = null;
+      void closeUpdateHandle(handle);
+    };
+  }, []);
+
+  const replacePendingUpdate = (next: AppUpdateHandle | null) => {
+    const prev = pendingRef.current;
+    pendingRef.current = next;
+    setPendingUpdate(next);
+    if (prev && prev !== next) {
+      void closeUpdateHandle(prev);
+    }
+  };
 
   const handleCheckUpdate = async () => {
     if (!canUpdate || updatePhase === "checking" || updatePhase === "downloading") return;
@@ -62,10 +84,10 @@ export function SettingsModal({
     try {
       const update = await checkForAppUpdate();
       if (update) {
-        setPendingUpdate(update);
+        replacePendingUpdate(update);
         setUpdatePhase("available");
       } else {
-        setPendingUpdate(null);
+        replacePendingUpdate(null);
         setUpdatePhase("up_to_date");
       }
     } catch (err: unknown) {
@@ -96,16 +118,31 @@ export function SettingsModal({
     <div
       className="fixed inset-0 z-50 flex items-center justify-center p-4"
       style={{ backgroundColor: "var(--af-backdrop)" }}
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
     >
-      <div className="w-full max-w-md rounded-xl border border-slate-700 bg-slate-900 shadow-2xl overflow-hidden">
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby={titleId}
+        className="w-full max-w-md rounded-xl border border-slate-700 bg-slate-900 shadow-2xl overflow-hidden"
+      >
         <div className="px-4 py-3 border-b border-slate-800 flex items-center justify-between">
-          <h3 className="text-sm font-semibold text-slate-100">{dict.settingsTitle}</h3>
-          <button type="button" onClick={onClose} className="p-1 text-slate-400 cursor-pointer">
+          <h3 id={titleId} className="text-sm font-semibold text-slate-100">
+            {dict.settingsTitle}
+          </h3>
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label={dict.close}
+            className="p-1 text-slate-400 hover:text-slate-100 cursor-pointer"
+          >
             <X className="w-4 h-4" />
           </button>
         </div>
 
-        <div className="p-4 space-y-3 text-xs">
+        <div className="p-4 space-y-3 text-xs max-h-[80vh] overflow-y-auto">
           <label className="block space-y-1">
             <span className="text-slate-400">{dict.defaultTimeout}</span>
             <input
@@ -130,6 +167,29 @@ export function SettingsModal({
             <span>{dict.followRedirects}</span>
           </label>
 
+          <label className="flex items-center gap-2 text-slate-200 cursor-pointer">
+            <input
+              type="checkbox"
+              checked={draft.autoCheckUpdates}
+              onChange={(e) => setDraft({ ...draft, autoCheckUpdates: e.target.checked })}
+              className="accent-indigo-500"
+            />
+            <span>{dict.autoCheckUpdates}</span>
+          </label>
+
+          <div className="space-y-1">
+            <label className="flex items-center gap-2 text-slate-200 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={draft.telemetryEnabled}
+                onChange={(e) => setDraft({ ...draft, telemetryEnabled: e.target.checked })}
+                className="accent-indigo-500"
+              />
+              <span>{dict.telemetryToggle}</span>
+            </label>
+            <p className="text-[11px] text-slate-500 ps-5">{dict.telemetryHint}</p>
+          </div>
+
           <label className="block space-y-1">
             <span className="text-slate-400">{dict.proxyExcludeHosts}</span>
             <textarea
@@ -149,7 +209,7 @@ export function SettingsModal({
                   {appInfo?.name ?? "ApiForge"} v{appInfo?.version ?? fallbackVersion} (
                   {appInfo?.identifier ?? "cn.fwpt.apiforge"})
                 </div>
-                <div>Pure Rustls · Local-First Git YAML · Offline Ed25519</div>
+                <div>{dict.aboutTagline}</div>
               </div>
               <button
                 type="button"

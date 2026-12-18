@@ -1,6 +1,6 @@
 import { ListChecks, Play, Square } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
-import type { I18nDict } from "../../i18n";
+import type { I18nDict, Locale } from "../../i18n";
 import * as api from "../../services/tauriBridge";
 import type {
   CollectionFile,
@@ -14,6 +14,7 @@ import { RunnerResultsPanel } from "./RunnerResultsPanel";
 
 interface RunnerWorkbenchProps {
   dict: I18nDict;
+  locale: Locale;
   collections: CollectionFile[];
   activeCollectionId: string;
   envVariables: EnvVariable[];
@@ -23,6 +24,7 @@ interface RunnerWorkbenchProps {
 
 export function RunnerWorkbench({
   dict,
+  locale,
   collections,
   activeCollectionId,
   envVariables,
@@ -280,6 +282,7 @@ export function RunnerWorkbench({
 
         <RunnerResultsPanel
           dict={dict}
+          locale={locale}
           running={running}
           progress={progress}
           report={report}

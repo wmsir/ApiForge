@@ -1,7 +1,7 @@
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { Play, RotateCcw, Search, Square, Trash2 } from "lucide-react";
 import { useDeferredValue, useMemo, useRef, useState } from "react";
-import type { I18nDict } from "../../i18n";
+import type { I18nDict, Locale } from "../../i18n";
 import {
   extractErrorMessage,
   proxyClearEntries,
@@ -15,6 +15,7 @@ import { ProGateBanner } from "../ProGateBanner";
 
 interface ProxyWorkbenchProps {
   dict: I18nDict;
+  locale: Locale;
   isPro: boolean;
   status: ProxyStatus;
   entries: ProxyTrafficEntry[];
@@ -27,6 +28,7 @@ interface ProxyWorkbenchProps {
 
 export function ProxyWorkbench({
   dict,
+  locale,
   isPro,
   status,
   entries,
@@ -156,7 +158,7 @@ export function ProxyWorkbench({
         <div ref={listRef} className="overflow-y-auto p-2 bg-slate-950/30">
           {filtered.length === 0 ? (
             <div className="h-full flex items-center justify-center text-xs text-slate-500">
-              0 captured requests
+              {dict.proxyEmpty}
             </div>
           ) : (
             <div
@@ -200,7 +202,7 @@ export function ProxyWorkbench({
                     </span>
                     <span className="font-mono truncate flex-1">{entry.url}</span>
                     <span className="font-mono text-[10px] text-slate-500 shrink-0">
-                      {formatMs(entry.durationMs)}
+                      {formatMs(entry.durationMs, locale)}
                     </span>
                   </button>
                 );
@@ -218,8 +220,8 @@ export function ProxyWorkbench({
                     {selected.method} {selected.url}
                   </div>
                   <div className="text-[11px] font-mono text-slate-400">
-                    HTTP {selected.status} · {formatMs(selected.durationMs)} ·{" "}
-                    {formatBytes(selected.sizeBytes)}
+                    HTTP {selected.status} · {formatMs(selected.durationMs, locale)} ·{" "}
+                    {formatBytes(selected.sizeBytes, locale)}
                   </div>
                 </div>
                 <button
@@ -233,7 +235,9 @@ export function ProxyWorkbench({
               </div>
 
               <div className="space-y-1">
-                <div className="text-[11px] font-semibold text-slate-400">Request Headers</div>
+                <div className="text-[11px] font-semibold text-slate-400">
+                  {dict.proxyRequestHeaders}
+                </div>
                 <div className="p-2 rounded border border-slate-800 bg-slate-950 font-mono text-[11px] space-y-0.5 max-h-36 overflow-auto">
                   {selected.requestHeaders.map((h, i) => (
                     <div key={i}>
@@ -245,15 +249,17 @@ export function ProxyWorkbench({
               </div>
 
               <div className="space-y-1">
-                <div className="text-[11px] font-semibold text-slate-400">Response Body Preview</div>
+                <div className="text-[11px] font-semibold text-slate-400">
+                  {dict.proxyResponsePreview}
+                </div>
                 <pre className="p-2 rounded border border-slate-800 bg-slate-950 font-mono text-[11px] text-slate-200 whitespace-pre-wrap break-all max-h-60 overflow-auto">
-                  {selected.responseBodyPreview || "(empty)"}
+                  {selected.responseBodyPreview || dict.emptyValue}
                 </pre>
               </div>
             </>
           ) : (
             <div className="h-full flex items-center justify-center text-xs text-slate-500">
-              Select a captured entry to inspect
+              {dict.proxySelectHint}
             </div>
           )}
         </div>

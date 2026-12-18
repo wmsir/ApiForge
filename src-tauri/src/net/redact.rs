@@ -1,6 +1,7 @@
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use crate::models::KeyValueItem;
+use crate::models::{AuthConfig, BodyConfig, EnvVariable, HttpRequestSpec, KeyValueItem};
+use crate::workspace::env::redact_secrets_in_text;
 
 pub const REDACTED_VALUE: &str = "[REDACTED]";
 
@@ -10,12 +11,48 @@ const SENSITIVE_HEADERS: &[&str] = &[
     "cookie",
     "set-cookie",
     "x-api-key",
+    "api-key",
+    "apikey",
     "x-auth-token",
+    "x-access-token",
+    "x-refresh-token",
+    "x-csrf-token",
+    "x-xsrf-token",
+    "x-session-token",
+    "x-secret-key",
+    "x-client-secret",
+];
+
+const SENSITIVE_QUERY_PARAMS: &[&str] = &[
+    "token",
+    "access_token",
+    "refresh_token",
+    "id_token",
+    "api_key",
+    "apikey",
+    "api-key",
+    "x-api-key",
+    "key",
+    "secret",
+    "client_secret",
+    "password",
+    "passwd",
+    "pwd",
+    "auth",
+    "sig",
+    "signature",
+    "session",
+    "session_id",
 ];
 
 pub fn is_sensitive_header(name: &str) -> bool {
     let lower = name.trim().to_ascii_lowercase();
     SENSITIVE_HEADERS.iter().any(|s| *s == lower)
+}
+
+pub fn is_sensitive_query_param(name: &str) -> bool {
+    let lower = name.trim().to_ascii_lowercase();
+    SENSITIVE_QUERY_PARAMS.iter().any(|s| *s == lower)
 }
 
 pub fn redact_header_value(name: &str, value: &str) -> String {
@@ -35,6 +72,171 @@ pub fn redact_headers(headers: Vec<KeyValueItem>) -> Vec<KeyValueItem> {
             enabled: h.enabled,
         })
         .collect()
+}
+
+pub fn redact_query_params(params: Vec<KeyValueItem>) -> Vec<KeyValueItem> {
+    params
+        .into_iter()
+        .map(|p| KeyValueItem {
+            value: if is_sensitive_query_param(&p.key) && !p.value.is_empty() {
+                REDACTED_VALUE.to_string()
+            } else {
+                p.value
+            },
+            key: p.key,
+            enabled: p.enabled,
+        })
+        .collect()
+}
+
+fn redact_raw_query_segment(query: &str) -> String {
+    query
+        .split('&')
+        .map(|pair| {
+            if let Some((raw_k, raw_v)) = pair.split_once('=') {
+                let decoded_k = url::form_urlencoded::parse(raw_k.as_bytes())
+                    .next()
+                    .map(|(k, _)| k.into_owned())
+                    .unwrap_or_else(|| raw_k.to_string());
+                if is_sensitive_query_param(&decoded_k) && !raw_v.is_empty() {
+                    format!("{raw_k}={REDACTED_VALUE}")
+                } else {
+                    pair.to_string()
+                }
+            } else {
+                pair.to_string()
+            }
+        })
+        .collect::<Vec<_>>()
+        .join("&")
+}
+
+/// Redacts sensitive query parameters and URL userinfo passwords while preserving non-sensitive params.
+pub fn redact_url_query(raw_url: &str) -> String {
+    if let Ok(mut parsed) = url::Url::parse(raw_url) {
+        if parsed.password().is_some() {
+            let _ = parsed.set_password(Some(REDACTED_VALUE));
+        }
+        if let Some(q) = parsed.query() {
+            let redacted_q = redact_raw_query_segment(q);
+            parsed.set_query(Some(&redacted_q));
+        }
+        return parsed.to_string();
+    }
+
+    let Some((before_q, after_q)) = raw_url.split_once('?') else {
+        return raw_url.to_string();
+    };
+    if let Some((query_part, frag)) = after_q.split_once('#') {
+        format!("{before_q}?{}#{frag}", redact_raw_query_segment(query_part))
+    } else {
+        format!("{before_q}?{}", redact_raw_query_segment(after_q))
+    }
+}
+
+/// Produces a sanitized copy of `HttpRequestSpec` safe to store in Request History.
+pub fn redact_request_for_history(
+    request: &HttpRequestSpec,
+    env_vars: &[EnvVariable],
+) -> HttpRequestSpec {
+    let url = redact_url_query(&redact_secrets_in_text(&request.url, env_vars));
+    let params = redact_query_params(
+        request
+            .params
+            .iter()
+            .map(|p| KeyValueItem {
+                key: p.key.clone(),
+                value: redact_secrets_in_text(&p.value, env_vars),
+                enabled: p.enabled,
+            })
+            .collect(),
+    );
+    let headers = redact_headers(
+        request
+            .headers
+            .iter()
+            .map(|h| KeyValueItem {
+                key: h.key.clone(),
+                value: redact_secrets_in_text(&h.value, env_vars),
+                enabled: h.enabled,
+            })
+            .collect(),
+    );
+    let auth = match &request.auth {
+        AuthConfig::None => AuthConfig::None,
+        AuthConfig::Bearer { token } => AuthConfig::Bearer {
+            token: if token.is_empty() {
+                String::new()
+            } else {
+                REDACTED_VALUE.to_string()
+            },
+        },
+        AuthConfig::Basic { username, password } => AuthConfig::Basic {
+            username: username.clone(),
+            password: if password.is_empty() {
+                String::new()
+            } else {
+                REDACTED_VALUE.to_string()
+            },
+        },
+        AuthConfig::ApiKey {
+            key,
+            value,
+            in_location,
+        } => AuthConfig::ApiKey {
+            key: key.clone(),
+            value: if value.is_empty() {
+                String::new()
+            } else {
+                REDACTED_VALUE.to_string()
+            },
+            in_location: in_location.clone(),
+        },
+    };
+    let body = match &request.body {
+        BodyConfig::None => BodyConfig::None,
+        BodyConfig::Json { content } => BodyConfig::Json {
+            content: redact_secrets_in_text(content, env_vars),
+        },
+        BodyConfig::Raw {
+            content,
+            content_type,
+        } => BodyConfig::Raw {
+            content: redact_secrets_in_text(content, env_vars),
+            content_type: content_type.clone(),
+        },
+        BodyConfig::Form { fields } => BodyConfig::Form {
+            fields: redact_query_params(
+                fields
+                    .iter()
+                    .map(|f| KeyValueItem {
+                        key: f.key.clone(),
+                        value: redact_secrets_in_text(&f.value, env_vars),
+                        enabled: f.enabled,
+                    })
+                    .collect(),
+            ),
+        },
+        BodyConfig::Graphql { query, variables } => BodyConfig::Graphql {
+            query: redact_secrets_in_text(query, env_vars),
+            variables: redact_secrets_in_text(variables, env_vars),
+        },
+    };
+
+    HttpRequestSpec {
+        id: request.id.clone(),
+        name: request.name.clone(),
+        method: request.method.clone(),
+        url,
+        params,
+        headers,
+        auth,
+        body,
+        assertions: request.assertions.clone(),
+        extractors: request.extractors.clone(),
+        timeout_ms: request.timeout_ms,
+        follow_redirects: request.follow_redirects,
+    }
 }
 
 pub fn sanitize_header_name(name: &str) -> String {
@@ -87,32 +289,5 @@ pub fn encode_basic_auth(username: &str, password: &str) -> String {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn redacts_sensitive_headers_only() {
-        let headers = vec![
-            KeyValueItem { key: "Authorization".into(), value: "Bearer topsecret".into(), enabled: true },
-            KeyValueItem { key: "Set-Cookie".into(), value: "sid=12345".into(), enabled: true },
-            KeyValueItem { key: "X-Api-Key".into(), value: "k-abc".into(), enabled: true },
-            KeyValueItem { key: "Content-Type".into(), value: "application/json".into(), enabled: true },
-        ];
-        let redacted = redact_headers(headers);
-        assert_eq!(redacted[0].value, REDACTED_VALUE);
-        assert_eq!(redacted[1].value, REDACTED_VALUE);
-        assert_eq!(redacted[2].value, REDACTED_VALUE);
-        assert_eq!(redacted[3].value, "application/json");
-    }
-
-    #[test]
-    fn encodes_basic_auth_header() {
-        assert_eq!(encode_basic_auth("Aladdin", "open sesame"), "Basic QWxhZGRpbjpvcGVuIHNlc2FtZQ==");
-    }
-
-    #[test]
-    fn strips_crlf_from_headers() {
-        assert_eq!(sanitize_header_name(" X-Test:\r\nEvil "), "X-TestEvil");
-        assert_eq!(sanitize_header_value("ok\r\nSet-Cookie: bad=1"), "okSet-Cookie: bad=1");
-    }
-}
+#[path = "redact_tests.rs"]
+mod tests;

@@ -1,9 +1,10 @@
+import type { Locale } from "../i18n";
 import type { ExtractedVarResult, ResponseExtractor } from "./runner";
 
 export * from "./runner";
+export type { Locale };
 
 export type ThemeMode = "light" | "eyecare" | "dark";
-export type Locale = "zh-CN" | "en";
 export type WorkbenchMode = "http" | "runner" | "stream" | "proxy" | "mock" | "benchmark";
 
 export interface KeyValueItem {
@@ -225,6 +226,8 @@ export interface AppSettings {
   proxyPort: number;
   mockPort: number;
   proxyExcludeHosts: string[];
+  autoCheckUpdates: boolean;
+  telemetryEnabled: boolean;
 }
 
 export interface AppInfo {
@@ -232,4 +235,12 @@ export interface AppInfo {
   version: string;
   identifier: string;
   workspacePath: string;
+}
+
+export interface RuntimeInfo {
+  os: string;
+  arch: string;
+  version: string;
+  channel: string;
+  telemetryOptOut: boolean;
 }

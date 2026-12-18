@@ -96,10 +96,12 @@ pub fn mock_update_rules(
 #[tauri::command]
 pub async fn run_benchmark(
     state: State<'_, AppState>,
-    config: BenchmarkConfig,
+    mut config: BenchmarkConfig,
     on_progress: Channel<BenchmarkProgress>,
 ) -> Result<BenchmarkReport, ApiForgeError> {
     state.license.require_pro(&["run_benchmark"])?;
+    let settings = state.settings.get();
+    crate::commands::http::apply_runtime_http_settings(&mut config.request, &settings);
     state
         .benchmark
         .run(config, move |progress| {

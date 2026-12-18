@@ -13,7 +13,7 @@
     "windows": [
       {
         "label": "main",
-        "title": "ApiForge — 棱镜接口",
+        "title": "ApiForge",
         "width": 1360,
         "height": 860,
         "minWidth": 1024,
@@ -60,15 +60,34 @@
         "installerIcon": "./icons/icon.ico",
         "displayLanguageSelector": true,
         "languages": [
+          "English",
           "SimpChinese",
-          "English"
+          "TradChinese",
+          "German",
+          "Japanese",
+          "Hindi",
+          "French",
+          "Russian",
+          "Italian",
+          "PortugueseBR",
+          "Portuguese",
+          "Korean",
+          "Spanish",
+          "Turkish",
+          "Indonesian",
+          "Dutch",
+          "Arabic",
+          "Vietnamese"
         ],
         "sidebarImage": "./nsis/sidebar.bmp",
         "headerImage": "./nsis/header.bmp",
         "installerHooks": "./windows/hooks.nsh",
         "customLanguageFiles": {
+          "English": "./nsis/English.nsh",
           "SimpChinese": "./nsis/SimpChinese.nsh",
-          "English": "./nsis/English.nsh"
+          "TradChinese": "./nsis/TradChinese.nsh",
+          "Hindi": "./nsis/Hindi.nsh",
+          "Indonesian": "./nsis/Indonesian.nsh"
         }
       },
       "allowDowngrades": true

@@ -1,10 +1,11 @@
 import { AlertTriangle, Maximize2 } from "lucide-react";
 import { useMemo } from "react";
-import type { I18nDict } from "../../i18n";
+import type { I18nDict, Locale } from "../../i18n";
 import { formatBytes, MAX_DISPLAY_CHARS, truncateForDisplay } from "../../utils/format";
 
 interface ResponseBodyViewProps {
   dict: I18nDict;
+  locale: Locale;
   text: string;
   showFull: boolean;
   onShowFull: () => void;
@@ -15,11 +16,12 @@ interface ResponseBodyViewProps {
 
 export function ResponseBodyView({
   dict,
+  locale,
   text,
   showFull,
   onShowFull,
   backendTruncated = false,
-  emptyPlaceholder = "(empty)",
+  emptyPlaceholder,
   textClassName = "text-slate-200",
 }: ResponseBodyViewProps) {
   const sliced = useMemo(() => {
@@ -43,7 +45,7 @@ export function ResponseBodyView({
           <div className="flex items-center gap-1.5 min-w-0">
             <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
             <span>
-              {dict.bodyLargeGuardHint} ({formatBytes(sliced.totalChars)})
+              {dict.bodyLargeGuardHint} ({formatBytes(sliced.totalChars, locale)})
             </span>
           </div>
           <button
@@ -60,7 +62,7 @@ export function ResponseBodyView({
       <pre
         className={`flex-1 overflow-auto p-3 text-xs font-mono leading-relaxed whitespace-pre-wrap break-all ${textClassName}`}
       >
-        {sliced.text || emptyPlaceholder}
+        {sliced.text || emptyPlaceholder || dict.emptyValue}
       </pre>
     </div>
   );

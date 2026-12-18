@@ -10,7 +10,7 @@ import {
   XCircle,
 } from "lucide-react";
 import { useDeferredValue, useEffect, useMemo, useState } from "react";
-import type { I18nDict } from "../../i18n";
+import type { I18nDict, Locale } from "../../i18n";
 import type { ExtractedVarResult, HttpResponseData } from "../../types/api";
 import {
   filterLines,
@@ -26,6 +26,7 @@ import { ResponseDiffView, type PinnedBaseline } from "./ResponseDiffView";
 
 interface ResponsePanelProps {
   dict: I18nDict;
+  locale: Locale;
   response: HttpResponseData | null;
   error: string | null;
   loading: boolean;
@@ -41,6 +42,7 @@ interface ResponsePanelProps {
 
 export function ResponsePanel({
   dict,
+  locale,
   response,
   error,
   loading,
@@ -158,10 +160,10 @@ export function ResponsePanel({
             {response.status} {response.statusText}
           </span>
           <span className="px-2 py-0.5 rounded bg-slate-800 text-slate-200">
-            {formatMs(response.durationMs)}
+            {formatMs(response.durationMs, locale)}
           </span>
           <span className="px-2 py-0.5 rounded bg-slate-800 text-slate-200">
-            {formatBytes(response.sizeBytes)}
+            {formatBytes(response.sizeBytes, locale)}
           </span>
         </div>
       </div>
@@ -181,7 +183,7 @@ export function ResponsePanel({
                 }`}
               >
                 {ex.targetVar || ex.name} ={" "}
-                {ex.matched ? (ex.secret ? SECRET_MASK : ex.value) : "(miss)"}
+                {ex.matched ? (ex.secret ? SECRET_MASK : ex.value) : dict.extractMiss}
               </span>
             ))}
           </div>
@@ -251,6 +253,7 @@ export function ResponsePanel({
           </div>
           <ResponseBodyView
             dict={dict}
+            locale={locale}
             text={displayedPretty}
             showFull={showFullBody}
             onShowFull={() => setShowFullBody(true)}
@@ -283,7 +286,7 @@ export function ResponsePanel({
       {tab === "assertions" && (
         <div className="flex-1 overflow-auto p-3 space-y-1.5">
           {response.assertions.length === 0 ? (
-            <div className="text-xs text-slate-500 text-center py-6">No assertions configured</div>
+            <div className="text-xs text-slate-500 text-center py-6">{dict.noAssertionsConfigured}</div>
           ) : (
             response.assertions.map((a) => (
               <div
@@ -303,7 +306,8 @@ export function ResponsePanel({
                   <span className="font-mono font-semibold">{a.kind}</span>
                   {a.target && <span className="font-mono text-slate-300">[{a.target}]</span>}
                   <span className="text-slate-400 truncate">
-                    expected: {a.expected || "(exists)"} · actual: {a.actual}
+                    {dict.assertionExpected}: {a.expected || dict.assertionExists} ·{" "}
+                    {dict.assertionActual}: {a.actual}
                   </span>
                 </div>
                 <span className="font-mono font-bold text-[11px]">
@@ -318,6 +322,7 @@ export function ResponsePanel({
       {tab === "diff" && (
         <ResponseDiffView
           dict={dict}
+          locale={locale}
           baseline={baseline}
           currentFormatted={jsonInfo.formatted}
           currentStatus={response.status}
@@ -330,6 +335,7 @@ export function ResponsePanel({
       {tab === "raw" && (
         <ResponseBodyView
           dict={dict}
+          locale={locale}
           text={response.body}
           showFull={showFullBody}
           onShowFull={() => setShowFullBody(true)}

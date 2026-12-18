@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import type { PinnedBaseline } from "../components/http/ResponseDiffView";
 import {
   createEmptyRequest,
   DEFAULT_COLLECTIONS,
@@ -6,9 +7,8 @@ import {
   DEFAULT_MOCK_RULES,
   DEFAULT_SETTINGS,
 } from "../data/defaults";
-import { createBatchQueue, prependBounded } from "../utils/batchQueue";
+import { fmt, formatTimeLocale, type I18nDict, type Locale } from "../i18n";
 import * as api from "../services/tauriBridge";
-import type { PinnedBaseline } from "../components/http/ResponseDiffView";
 import type {
   AppInfo,
   AppSettings,
@@ -24,11 +24,33 @@ import type {
   ProxyTrafficEntry,
   WorkbenchMode,
 } from "../types/api";
+import { createBatchQueue, prependBounded } from "../utils/batchQueue";
+import {
+  buildReplayRequestSpec,
+  mergeExtractedIntoEnvironments,
+  normalizeAppSettings,
+} from "./workbenchHelpers";
 
-export function useWorkbenchState() {
+const FREE_LICENSE: LicenseStatus = {
+  state: "free",
+  edition: null,
+  licenseId: null,
+  issuedAt: null,
+  expiresAt: null,
+  seats: null,
+  devKeyBuild: true,
+};
+
+export function useWorkbenchState(dict: I18nDict, locale: Locale) {
+  const dictRef = useRef(dict);
+  const localeRef = useRef(locale);
+  dictRef.current = dict;
+  localeRef.current = locale;
+
   const [mode, setMode] = useState<WorkbenchMode>("http");
   const [appInfo, setAppInfo] = useState<AppInfo | null>(null);
   const [settings, setSettings] = useState<AppSettings>(DEFAULT_SETTINGS);
+  const [settingsLoaded, setSettingsLoaded] = useState(false);
   const [workspacePath, setWorkspacePath] = useState("./apiforge-workspace");
   const [collections, setCollections] = useState<CollectionFile[]>(DEFAULT_COLLECTIONS);
   const [environments, setEnvironments] = useState<EnvironmentsFile>(DEFAULT_ENVIRONMENTS);
@@ -42,15 +64,7 @@ export function useWorkbenchState() {
   const [httpError, setHttpError] = useState<string | null>(null);
   const [httpLoading, setHttpLoading] = useState(false);
   const [history, setHistory] = useState<HistoryEntry[]>([]);
-  const [license, setLicense] = useState<LicenseStatus>({
-    state: "free",
-    edition: null,
-    licenseId: null,
-    issuedAt: null,
-    expiresAt: null,
-    seats: null,
-    devKeyBuild: true,
-  });
+  const [license, setLicense] = useState<LicenseStatus>(FREE_LICENSE);
   const [proxyStat, setProxyStat] = useState<ProxyStatus>({
     running: false,
     port: 8899,
@@ -66,10 +80,10 @@ export function useWorkbenchState() {
   const [baseline, setBaseline] = useState<PinnedBaseline | null>(null);
   const [autoApplyExtractors, setAutoApplyExtractors] = useState(false);
 
-  const notify = (msg: string) => {
+  const notify = useCallback((msg: string) => {
     setToast(msg);
     setTimeout(() => setToast((cur) => (cur === msg ? null : cur)), 3200);
-  };
+  }, []);
 
   useEffect(() => {
     let disposed = false;
@@ -105,7 +119,8 @@ export function useWorkbenchState() {
         ]);
         if (disposed) return;
         setAppInfo(info);
-        setSettings(cfg);
+        setSettings(normalizeAppSettings(cfg));
+        setSettingsLoaded(true);
         setWorkspacePath(snap.workspacePath);
         setCollections(snap.collections);
         setEnvironments(snap.environments);
@@ -128,7 +143,10 @@ export function useWorkbenchState() {
           unlistenMock = offMock;
         }
       } catch (err) {
-        if (!disposed) notify(api.extractErrorMessage(err));
+        if (!disposed) {
+          setSettingsLoaded(true);
+          notify(api.extractErrorMessage(err));
+        }
       }
     };
     void boot();
@@ -139,7 +157,7 @@ export function useWorkbenchState() {
       unlistenProxy?.();
       unlistenMock?.();
     };
-  }, []);
+  }, [notify]);
 
   const activeProfile = useMemo(
     () =>
@@ -152,31 +170,27 @@ export function useWorkbenchState() {
   const activeEnvVars = useMemo(() => activeProfile?.variables ?? [], [activeProfile]);
   const activeEnvName = activeProfile?.name ?? "Default";
 
+  const resetActiveFromCollections = (nextCols: CollectionFile[], cfg: AppSettings) => {
+    const firstCol = nextCols[0];
+    setActiveCollectionId(firstCol?.id ?? "");
+    setActiveRequest(firstCol?.requests[0] ?? createEmptyRequest(dictRef.current.newRequest, cfg));
+    setResponse(null);
+    setHttpError(null);
+    setBaseline(null);
+  };
+
   const applyExtractedVars = async (extracted: ExtractedVarResult[]) => {
     const matched = extracted.filter((e) => e.matched && e.value !== null && e.targetVar.trim());
     if (!activeProfile || matched.length === 0) return;
-    const nextVars = structuredClone(activeProfile.variables);
-    for (const item of matched) {
-      const key = item.targetVar.trim();
-      const val = item.value ?? "";
-      const existing = nextVars.find((v) => v.key.trim() === key);
-      if (existing) {
-        existing.value = val;
-        existing.enabled = true;
-        if (item.secret) existing.secret = true;
-      } else {
-        nextVars.push({ key, value: val, secret: item.secret, enabled: true });
-      }
-    }
-    const nextEnvs: EnvironmentsFile = {
-      ...environments,
-      profiles: environments.profiles.map((p) =>
-        p.id === activeProfile.id ? { ...p, variables: nextVars } : p
-      ),
-    };
+    const nextEnvs = mergeExtractedIntoEnvironments(environments, activeProfile.id, matched);
     const saved = await api.saveEnvironments(nextEnvs);
     setEnvironments(saved);
-    notify(`Applied ${matched.length} extracted var(s) → ${activeProfile.name}`);
+    notify(
+      fmt(dictRef.current.toastAppliedExtracted, {
+        count: matched.length,
+        env: activeProfile.name,
+      })
+    );
   };
 
   const refreshEnvironments = async () => {
@@ -191,7 +205,7 @@ export function useWorkbenchState() {
       statusText: response.statusText,
       finalUrl: response.finalUrl,
       envName: activeEnvName,
-      pinnedAt: new Date().toLocaleTimeString(),
+      pinnedAt: formatTimeLocale(Date.now(), localeRef.current),
     });
   };
 
@@ -199,7 +213,12 @@ export function useWorkbenchState() {
     setHttpLoading(true);
     setHttpError(null);
     try {
-      const res = await api.sendHttpRequest(activeRequest, activeEnvVars);
+      const effectiveReq: HttpRequestSpec = {
+        ...activeRequest,
+        timeoutMs: settings.defaultTimeoutMs,
+        followRedirects: settings.followRedirects,
+      };
+      const res = await api.sendHttpRequest(effectiveReq, activeEnvVars);
       setResponse(res);
       setHistory(await api.listHistory());
       if (autoApplyExtractors && res.extractedVars && res.extractedVars.length > 0) {
@@ -225,7 +244,7 @@ export function useWorkbenchState() {
     try {
       const saved = await api.saveCollection(updatedCol);
       setCollections((prev) => prev.map((c) => (c.id === saved.id ? saved : c)));
-      notify(`Saved ${saved.fileName}`);
+      notify(fmt(dictRef.current.toastSavedFile, { file: saved.fileName }));
     } catch (err) {
       notify(api.extractErrorMessage(err));
     }
@@ -238,7 +257,7 @@ export function useWorkbenchState() {
         name,
         fileName: "",
         description: "",
-        requests: [createEmptyRequest("Sample Request")],
+        requests: [createEmptyRequest(dictRef.current.sampleRequestName, settings)],
       });
       setCollections((prev) => [...prev, created]);
       setActiveCollectionId(created.id);
@@ -249,21 +268,36 @@ export function useWorkbenchState() {
   };
 
   const createRequest = async (colId: string) => {
-    const col = collections.find((c) => c.id === colId);
+    const col = collections.find((c) => c.id === colId) ?? collections[0];
     if (!col) return;
-    const req = createEmptyRequest();
-    const saved = await api.saveCollection({ ...col, requests: [...col.requests, req] });
-    setCollections((prev) => prev.map((c) => (c.id === saved.id ? saved : c)));
-    setActiveCollectionId(saved.id);
-    setActiveRequest(req);
-    setMode("http");
+    const prevCollections = collections;
+    const prevColId = activeCollectionId;
+    const prevRequest = activeRequest;
+    const req = createEmptyRequest(dictRef.current.newRequest, settings);
+    try {
+      const saved = await api.saveCollection({ ...col, requests: [...col.requests, req] });
+      setCollections((prev) => prev.map((c) => (c.id === saved.id ? saved : c)));
+      setActiveCollectionId(saved.id);
+      setActiveRequest(req);
+      setMode("http");
+    } catch (err) {
+      setCollections(prevCollections);
+      setActiveCollectionId(prevColId);
+      setActiveRequest(prevRequest);
+      notify(api.extractErrorMessage(err));
+    }
   };
 
   const trashCollection = async (fileName: string) => {
     try {
+      const target = collections.find((c) => c.fileName === fileName);
       await api.trashCollection(fileName);
-      setCollections((prev) => prev.filter((c) => c.fileName !== fileName));
-      notify(`Moved ${fileName} to OS Trash`);
+      const remaining = collections.filter((c) => c.fileName !== fileName);
+      setCollections(remaining);
+      if (target && target.id === activeCollectionId) {
+        resetActiveFromCollections(remaining, settings);
+      }
+      notify(fmt(dictRef.current.toastTrashedFile, { file: fileName }));
     } catch (err) {
       notify(api.extractErrorMessage(err));
     }
@@ -277,33 +311,29 @@ export function useWorkbenchState() {
       setWorkspacePath(snap.workspacePath);
       setCollections(snap.collections);
       setEnvironments(snap.environments);
+      resetActiveFromCollections(snap.collections, settings);
     } catch (err) {
       notify(api.extractErrorMessage(err));
     }
   };
 
+  const saveSettingsAndSync = async (next: AppSettings) => {
+    const saved = normalizeAppSettings(await api.saveSettings(next));
+    setSettings(saved);
+    setActiveRequest((cur) => ({
+      ...cur,
+      timeoutMs: saved.defaultTimeoutMs,
+      followRedirects: saved.followRedirects,
+    }));
+  };
+
   const replayProxyEntry = (entry: ProxyTrafficEntry) => {
-    setActiveRequest({
-      id: `replay-${Date.now()}`,
-      name: `Replay ${entry.method}`,
-      method: entry.method,
-      url: entry.url,
-      params: [],
-      headers: entry.requestHeaders.filter((h) => h.value !== "[REDACTED]"),
-      auth: { type: "none" },
-      body: entry.requestBodyPreview
-        ? { mode: "raw", content: entry.requestBodyPreview, content_type: "application/json" }
-        : { mode: "none" },
-      assertions: [],
-      extractors: [],
-      timeoutMs: settings.defaultTimeoutMs,
-      followRedirects: settings.followRedirects,
-    });
+    setActiveRequest(buildReplayRequestSpec(entry, dictRef.current.replayPrefix, settings));
     setMode("http");
   };
 
   return {
-    mode, setMode, appInfo, settings, setSettings, workspacePath,
+    mode, setMode, appInfo, settings, settingsLoaded, saveSettingsAndSync, workspacePath,
     collections, setCollections, environments, setEnvironments,
     activeEnvVars, activeEnvName, activeCollectionId, setActiveCollectionId,
     activeRequest, setActiveRequest, response, httpError, httpLoading,

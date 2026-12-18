@@ -78,7 +78,7 @@ export function AuthEditor({ dict, request, onChange }: EditorProps) {
                 auth: { type: "basic", username: e.target.value, password: auth.password },
               })
             }
-            placeholder="Username"
+            placeholder={dict.authUsername}
             className="px-3 py-1.5 text-xs font-mono rounded-md border border-slate-700 bg-slate-950 text-slate-100 outline-none"
           />
           <input
@@ -90,7 +90,7 @@ export function AuthEditor({ dict, request, onChange }: EditorProps) {
                 auth: { type: "basic", username: auth.username, password: e.target.value },
               })
             }
-            placeholder="Password"
+            placeholder={dict.authPassword}
             className="px-3 py-1.5 text-xs font-mono rounded-md border border-slate-700 bg-slate-950 text-slate-100 outline-none"
           />
         </div>
@@ -145,8 +145,8 @@ export function AuthEditor({ dict, request, onChange }: EditorProps) {
             }
             className="px-2 py-1.5 text-xs rounded-md border border-slate-700 bg-slate-950 text-slate-100 outline-none"
           >
-            <option value="header">Header</option>
-            <option value="query">Query</option>
+            <option value="header">{dict.locationHeader}</option>
+            <option value="query">{dict.locationQuery}</option>
           </select>
         </div>
       )}
@@ -235,6 +235,7 @@ export function BodyEditor({ dict, request, onChange }: EditorProps) {
           keyPlaceholder={dict.keyLabel}
           valuePlaceholder={dict.valueLabel}
           addLabel={dict.addRow}
+          removeLabel={dict.removeRow}
         />
       )}
     </div>
@@ -298,7 +299,7 @@ export function AssertionsEditor({ dict, request, onChange }: EditorProps) {
                 ),
               })
             }
-            placeholder="field / header"
+            placeholder={dict.assertionTargetPlaceholder}
             className="flex-1 px-2 py-1.5 text-xs font-mono rounded border border-slate-700 bg-slate-950 text-slate-100"
           />
           <input
@@ -311,7 +312,7 @@ export function AssertionsEditor({ dict, request, onChange }: EditorProps) {
                 ),
               })
             }
-            placeholder="expected"
+            placeholder={dict.assertionExpectedPlaceholder}
             className="flex-1 px-2 py-1.5 text-xs font-mono rounded border border-slate-700 bg-slate-950 text-slate-100"
           />
           <button
@@ -322,6 +323,7 @@ export function AssertionsEditor({ dict, request, onChange }: EditorProps) {
                 assertions: request.assertions.filter((_, i) => i !== idx),
               })
             }
+            aria-label={dict.removeRow}
             className="p-1.5 text-slate-500 hover:text-rose-400 cursor-pointer"
           >
             <Trash2 className="w-3.5 h-3.5" />
