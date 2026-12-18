@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -54,9 +54,11 @@ impl CollectionRunner {
         let selected: Vec<HttpRequestSpec> = if req.selected_request_ids.is_empty() {
             req.requests
         } else {
+            let allowed: HashSet<&str> =
+                req.selected_request_ids.iter().map(String::as_str).collect();
             req.requests
                 .into_iter()
-                .filter(|r| req.selected_request_ids.iter().any(|id| id == &r.id))
+                .filter(|r| allowed.contains(r.id.as_str()))
                 .collect()
         };
         if selected.is_empty() {
@@ -87,8 +89,6 @@ impl CollectionRunner {
                 break;
             }
             let step_started = Instant::now();
-            let resolved_url_preview =
-                redact_secrets_in_text(&interpolate_text(&step_spec.url, &run_vars), &run_vars);
 
             let step_result = match execute_http_request(step_spec, &run_vars).await {
                 Ok(resp) => {
@@ -137,22 +137,28 @@ impl CollectionRunner {
                         response_preview: safe_preview,
                     }
                 }
-                Err(err) => CollectionRunStepResult {
-                    step_index: idx,
-                    request_id: step_spec.id.clone(),
-                    request_name: step_spec.name.clone(),
-                    method: step_spec.method.clone(),
-                    resolved_url: resolved_url_preview,
-                    status: None,
-                    status_text: String::new(),
-                    duration_ms: step_started.elapsed().as_millis() as u64,
-                    size_bytes: 0,
-                    passed: false,
-                    error: Some(redact_secrets_in_text(&err.to_string(), &run_vars)),
-                    assertions: Vec::new(),
-                    extracted_vars: Vec::new(),
-                    response_preview: String::new(),
-                },
+                Err(err) => {
+                    let resolved_url_preview = redact_secrets_in_text(
+                        &interpolate_text(&step_spec.url, &run_vars),
+                        &run_vars,
+                    );
+                    CollectionRunStepResult {
+                        step_index: idx,
+                        request_id: step_spec.id.clone(),
+                        request_name: step_spec.name.clone(),
+                        method: step_spec.method.clone(),
+                        resolved_url: resolved_url_preview,
+                        status: None,
+                        status_text: String::new(),
+                        duration_ms: step_started.elapsed().as_millis() as u64,
+                        size_bytes: 0,
+                        passed: false,
+                        error: Some(redact_secrets_in_text(&err.to_string(), &run_vars)),
+                        assertions: Vec::new(),
+                        extracted_vars: Vec::new(),
+                        response_preview: String::new(),
+                    }
+                }
             };
 
             on_progress(CollectionRunProgress {

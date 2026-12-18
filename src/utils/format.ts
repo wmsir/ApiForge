@@ -1,12 +1,45 @@
-export function formatJsonSafe(raw: string): { formatted: string; isJson: boolean } {
+export const MAX_DISPLAY_CHARS = 250_000;
+
+export interface ParsedJsonFormatResult {
+  formatted: string;
+  parsed: unknown;
+  isJson: boolean;
+}
+
+export function parseAndFormatJson(raw: string): ParsedJsonFormatResult {
   const trimmed = raw.trim();
-  if (!trimmed) return { formatted: "", isJson: false };
+  if (!trimmed) return { formatted: "", parsed: null, isJson: false };
   try {
     const parsed: unknown = JSON.parse(trimmed);
-    return { formatted: JSON.stringify(parsed, null, 2), isJson: true };
+    return { formatted: JSON.stringify(parsed, null, 2), parsed, isJson: true };
   } catch {
-    return { formatted: raw, isJson: false };
+    return { formatted: raw, parsed: null, isJson: false };
   }
+}
+
+export function formatJsonSafe(raw: string): { formatted: string; isJson: boolean } {
+  const { formatted, isJson } = parseAndFormatJson(raw);
+  return { formatted, isJson };
+}
+
+export interface DisplaySliceResult {
+  text: string;
+  truncated: boolean;
+  totalChars: number;
+}
+
+export function truncateForDisplay(
+  text: string,
+  maxChars = MAX_DISPLAY_CHARS
+): DisplaySliceResult {
+  if (text.length <= maxChars) {
+    return { text, truncated: false, totalChars: text.length };
+  }
+  return {
+    text: text.slice(0, maxChars),
+    truncated: true,
+    totalChars: text.length,
+  };
 }
 
 export function filterLines(text: string, query: string): string {

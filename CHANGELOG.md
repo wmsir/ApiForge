@@ -2,6 +2,16 @@
 
 All notable changes to **ApiForge (棱镜接口)** will be documented in this file.
 
+## [0.2.1] - 2026-12-18
+
+### Performance & Memory Safety
+- **Pooled Shared Rustls HTTP Clients**: Replaced per-request `reqwest::Client` construction across HTTP requests, Collection Runner, Load Benchmark, Capture Proxy, and SSE with `OnceLock`-cached pooled clients (`pool_max_idle_per_host(32)`, `pool_idle_timeout(60s)`) and per-request `.timeout(...)` on `RequestBuilder`, eliminating repeated ~140-cert WebPKI parsing and enabling real TCP/TLS/HTTP2 Keep-Alive reuse.
+- **Streaming Response Body Cap (20 MiB) & Streaming Capture Proxy**: HTTP responses now stream via `response.chunk().await` with a hard 20 MiB memory cap (`truncated: true` banner on overflow) and zero-copy `String::from_utf8` decoding; local capture proxy now streams large (>64 KiB) upstream responses straight to downstream sockets in constant memory while capping capture previews at 8 KiB.
+- **High-QPS Load Benchmark Optimizations**: Pre-resolves and pre-prepares static requests (without `{{$...}}` tokens) once before launching workers, merges latency samples and status histograms under a single `Mutex<BenchmarkStats>` with zero-allocation common status keys, and drains response bodies via streaming chunks without full-body allocations.
+- **ReDoS Hardening & Lazy Single-Pass JSON Evaluation**: Hardened regex extractors with `RegexBuilder` (`1 MiB` compiled & DFA size limits) and switched assertions + extractors to lazy single-pass JSON parsing (skipping `serde_json::from_str` entirely when no JSON rule is active and sharing one parsed `Value` when both are active).
+- **SSE O(N) Byte-Safe Stream Framing & Fast YAML Workspace Checks**: Rewrote SSE chunk parsing to O(N) cursor-based `Vec<u8>` framing (eliminating O(N²) `drain` shifts, fixing multi-byte UTF-8 splits across TCP packets, and capping buffers at 2 MiB); eliminated redundant full-YAML workspace parses in `ensure_workspace_dir` and `refreshEnvironments`.
+- **60fps Frontend Rendering & Large Response Guard**: Added RAF-coalesced batching (`createBatchQueue`) for WebSocket/SSE frames, proxy traffic events, mock hit counters, and runner progress ticks; eliminated double `JSON.parse` in `ResponsePanel` via `parseAndFormatJson`; added `useDeferredValue` filtering and a 250 KB large-response preview guard (+ 4,000-line diff guard) with 1-click "Show Full".
+
 ## [0.2.0] - 2026-12-18
 
 ### Added

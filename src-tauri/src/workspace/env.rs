@@ -220,79 +220,59 @@ pub fn interpolate_request(req: &HttpRequestSpec, vars: &[EnvVariable]) -> HttpR
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn interpolates_variables_and_preserves_unknown() {
-        let vars = vec![
-            EnvVariable {
-                key: "baseUrl".into(),
-                value: "https://api.example.com".into(),
-                secret: false,
-                enabled: true,
-            },
-            EnvVariable {
-                key: "token".into(),
-                value: "sk-live-9999".into(),
-                secret: true,
-                enabled: true,
-            },
-            EnvVariable {
-                key: "disabledVar".into(),
-                value: "nope".into(),
-                secret: false,
-                enabled: false,
-            },
-        ];
-        assert_eq!(
-            interpolate_text("{{ baseUrl }}/v1/users?k={{unknown}}&d={{disabledVar}}", &vars),
-            "https://api.example.com/v1/users?k={{unknown}}&d={{disabledVar}}"
-        );
-        let leaked = "Authorization: Bearer sk-live-9999";
-        assert_eq!(
-            redact_secrets_in_text(leaked, &vars),
-            format!("Authorization: Bearer {SECRET_MASK}")
-        );
-        let exported = redact_env_for_export(&vars);
-        assert_eq!(exported[1].value, SECRET_MASK);
-        assert_eq!(exported[0].value, "https://api.example.com");
+/// Returns `true` if `input` contains a dynamic built-in `{{$...}}` placeholder.
+pub fn text_has_dynamic_var(input: &str) -> bool {
+    let mut rest = input;
+    while let Some(start) = rest.find("{{") {
+        let after_open = &rest[start + 2..];
+        let Some(end) = after_open.find("}}") else {
+            break;
+        };
+        if after_open[..end].trim().starts_with('$') {
+            return true;
+        }
+        rest = &after_open[end + 2..];
     }
+    false
+}
 
-    #[test]
-    fn resolves_all_dynamic_builtin_variables_freshly() {
-        let u1 = interpolate_text("{{$uuid}}", &[]);
-        let u2 = interpolate_text("{{$guid}}", &[]);
-        assert_eq!(u1.len(), 36);
-        assert_eq!(u2.len(), 36);
-        assert_ne!(u1, u2);
-
-        let ts: u64 = interpolate_text("{{$timestamp}}", &[]).parse().expect("ts");
-        let ts_ms: u128 = interpolate_text("{{$timestampMs}}", &[]).parse().expect("ts_ms");
-        assert!(ts > 1_700_000_000);
-        assert!(ts_ms >= u128::from(ts) * 1000);
-
-        let iso = interpolate_text("{{$isoTimestamp}}", &[]);
-        assert_eq!(iso.len(), 20);
-        assert!(iso.ends_with('Z'));
-        assert_eq!(&iso[10..11], "T");
-
-        let rint: u32 = interpolate_text("{{$randomInt}}", &[]).parse().expect("rint");
-        assert!((1000..=999_999).contains(&rint));
-
-        let rstr = interpolate_text("{{$randomString}}", &[]);
-        assert_eq!(rstr.len(), 12);
-        assert!(rstr.chars().all(|c| c.is_ascii_alphanumeric()));
-
-        let rhex = interpolate_text("{{$randomHex}}", &[]);
-        assert_eq!(rhex.len(), 16);
-        assert!(rhex.chars().all(|c| matches!(c, '0'..='9' | 'a'..='f')));
-
-        let email = interpolate_text("{{$randomEmail}}", &[]);
-        assert!(email.starts_with("user_"));
-        assert!(email.ends_with("@example.test"));
-
-        assert_eq!(interpolate_text("{{$unknownToken}}", &[]), "{{$unknownToken}}");
+/// Returns `true` if any active field of `req` references a dynamic `{{$...}}` variable.
+pub fn request_has_dynamic_vars(req: &HttpRequestSpec) -> bool {
+    let kv_dynamic = |items: &[KeyValueItem]| {
+        items
+            .iter()
+            .filter(|i| i.enabled)
+            .any(|i| text_has_dynamic_var(&i.key) || text_has_dynamic_var(&i.value))
+    };
+    if text_has_dynamic_var(&req.url) || kv_dynamic(&req.params) || kv_dynamic(&req.headers) {
+        return true;
+    }
+    let auth_dyn = match &req.auth {
+        AuthConfig::None => false,
+        AuthConfig::Bearer { token } => text_has_dynamic_var(token),
+        AuthConfig::Basic { username, password } => {
+            text_has_dynamic_var(username) || text_has_dynamic_var(password)
+        }
+        AuthConfig::ApiKey { key, value, .. } => {
+            text_has_dynamic_var(key) || text_has_dynamic_var(value)
+        }
+    };
+    if auth_dyn {
+        return true;
+    }
+    match &req.body {
+        BodyConfig::None => false,
+        BodyConfig::Json { content } => text_has_dynamic_var(content),
+        BodyConfig::Raw { content, content_type } => {
+            text_has_dynamic_var(content) || text_has_dynamic_var(content_type)
+        }
+        BodyConfig::Form { fields } => kv_dynamic(fields),
+        BodyConfig::Graphql { query, variables } => {
+            text_has_dynamic_var(query) || text_has_dynamic_var(variables)
+        }
     }
 }
+
+#[cfg(test)]
+#[path = "env_tests.rs"]
+mod tests;

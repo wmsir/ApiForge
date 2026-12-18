@@ -1,8 +1,10 @@
-import { CheckCircle2, Pin, Trash2 } from "lucide-react";
-import { useMemo } from "react";
+import { CheckCircle2, Maximize2, Pin, Trash2 } from "lucide-react";
+import { useEffect, useMemo, useState } from "react";
 import type { I18nDict } from "../../i18n";
 import { statusBadgeClass } from "../../utils/format";
 import { computeLineDiff } from "../../utils/textDiff";
+
+const MAX_DIFF_LINES = 4000;
 
 export interface PinnedBaseline {
   bodyFormatted: string;
@@ -32,10 +34,23 @@ export function ResponseDiffView({
   onPinBaseline,
   onClearBaseline,
 }: ResponseDiffViewProps) {
+  const [showAllLines, setShowAllLines] = useState(false);
+
+  useEffect(() => {
+    setShowAllLines(false);
+  }, [baseline, currentFormatted]);
+
   const diff = useMemo(() => {
     if (!baseline) return null;
     return computeLineDiff(baseline.bodyFormatted, currentFormatted);
   }, [baseline, currentFormatted]);
+
+  const visibleLines = useMemo(() => {
+    if (!diff) return [];
+    return showAllLines || diff.lines.length <= MAX_DIFF_LINES
+      ? diff.lines
+      : diff.lines.slice(0, MAX_DIFF_LINES);
+  }, [diff, showAllLines]);
 
   if (!baseline || !diff) {
     return (
@@ -94,28 +109,45 @@ export function ResponseDiffView({
           <span>{dict.diffIdentical}</span>
         </div>
       ) : (
-        <div className="flex-1 overflow-auto font-mono text-xs leading-relaxed">
-          {diff.lines.map((line, idx) => {
-            const rowCls =
-              line.type === "added"
-                ? "bg-emerald-950/60 text-emerald-300"
-                : line.type === "removed"
-                  ? "bg-rose-950/60 text-rose-300"
-                  : "text-slate-300";
-            const sign = line.type === "added" ? "+" : line.type === "removed" ? "-" : " ";
-            return (
-              <div key={idx} className={`flex px-2 py-0.5 ${rowCls}`}>
-                <span className="w-8 shrink-0 text-right pr-2 text-slate-500 select-none">
-                  {line.oldLineNum ?? ""}
-                </span>
-                <span className="w-8 shrink-0 text-right pr-2 text-slate-500 select-none">
-                  {line.newLineNum ?? ""}
-                </span>
-                <span className="w-4 shrink-0 font-bold select-none">{sign}</span>
-                <span className="whitespace-pre-wrap break-all flex-1">{line.text}</span>
-              </div>
-            );
-          })}
+        <div className="flex-1 flex flex-col min-h-0">
+          {!showAllLines && diff.lines.length > MAX_DIFF_LINES && (
+            <div className="px-3 py-1.5 border-b border-amber-500/30 bg-amber-950/50 text-amber-300 text-[11px] flex items-center justify-between gap-2">
+              <span>
+                {MAX_DIFF_LINES} / {diff.lines.length} lines
+              </span>
+              <button
+                type="button"
+                onClick={() => setShowAllLines(true)}
+                className="px-2 py-0.5 rounded border border-amber-400/50 bg-amber-900/60 hover:bg-amber-800/80 text-amber-100 font-medium inline-flex items-center gap-1 cursor-pointer"
+              >
+                <Maximize2 className="w-3 h-3" />
+                <span>{dict.showFullBody}</span>
+              </button>
+            </div>
+          )}
+          <div className="flex-1 overflow-auto font-mono text-xs leading-relaxed">
+            {visibleLines.map((line, idx) => {
+              const rowCls =
+                line.type === "added"
+                  ? "bg-emerald-950/60 text-emerald-300"
+                  : line.type === "removed"
+                    ? "bg-rose-950/60 text-rose-300"
+                    : "text-slate-300";
+              const sign = line.type === "added" ? "+" : line.type === "removed" ? "-" : " ";
+              return (
+                <div key={idx} className={`flex px-2 py-0.5 ${rowCls}`}>
+                  <span className="w-8 shrink-0 text-right pr-2 text-slate-500 select-none">
+                    {line.oldLineNum ?? ""}
+                  </span>
+                  <span className="w-8 shrink-0 text-right pr-2 text-slate-500 select-none">
+                    {line.newLineNum ?? ""}
+                  </span>
+                  <span className="w-4 shrink-0 font-bold select-none">{sign}</span>
+                  <span className="whitespace-pre-wrap break-all flex-1">{line.text}</span>
+                </div>
+              );
+            })}
+          </div>
         </div>
       )}
     </div>

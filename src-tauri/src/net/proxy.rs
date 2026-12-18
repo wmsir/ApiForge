@@ -9,16 +9,20 @@ use tokio::sync::watch;
 
 use crate::error::ApiForgeError;
 use crate::models::{KeyValueItem, ProxyStatus, ProxyTrafficEntry};
+use crate::net::http_client::shared_no_proxy_client;
 use crate::net::proxy_http::{
     extract_request_host, read_http_request, ParsedHttpRequest, ReadHttpOutcome,
 };
-use crate::net::proxy_tunnel::{handle_connect_tunnel, write_simple_response, ProxyContext};
+use crate::net::proxy_tunnel::{
+    handle_connect_tunnel, stream_upstream_response, write_simple_response, ProxyContext,
+    MAX_PREVIEW_BYTES,
+};
 use crate::net::redact::{
     now_ms, redact_header_value, sanitize_header_name, sanitize_header_value,
 };
 use crate::settings::default_proxy_exclude_hosts;
 
-const MAX_PREVIEW_BYTES: usize = 8 * 1024;
+const PROXY_UPSTREAM_TIMEOUT: Duration = Duration::from_secs(30);
 
 struct RunningProxy {
     port: u16,
@@ -104,11 +108,7 @@ impl ProxyService {
             .map_err(|e| ApiForgeError::Server(format!("proxy bind 127.0.0.1:{port} failed: {e}")))?;
         let actual_port = listener.local_addr().map(|a| a.port()).unwrap_or(port);
 
-        let client = reqwest::Client::builder()
-            .timeout(Duration::from_secs(30))
-            .no_proxy()
-            .build()
-            .map_err(|e| ApiForgeError::Server(e.to_string()))?;
+        let client = shared_no_proxy_client()?.clone();
 
         let (shutdown_tx, mut shutdown_rx) = watch::channel(false);
         let ctx = Arc::new(ProxyContext {
@@ -233,56 +233,34 @@ async fn handle_http_forward(
     let upstream = ctx
         .client
         .request(method, &full_url)
+        .timeout(PROXY_UPSTREAM_TIMEOUT)
         .headers(forward_headers)
         .body(req.body.clone())
         .send()
         .await;
 
-    let (status_code, status_reason, resp_headers_raw, resp_body) = match upstream {
-        Ok(res) => {
-            let st = res.status();
-            let hdrs: Vec<(String, String)> = res
-                .headers()
-                .iter()
-                .map(|(k, v)| (k.as_str().to_string(), v.to_str().unwrap_or("").to_string()))
-                .collect();
-            let body_bytes = res.bytes().await.unwrap_or_default().to_vec();
-            (st.as_u16(), st.canonical_reason().unwrap_or("OK").to_string(), hdrs, body_bytes)
-        }
+    let (status_code, redacted_resp_headers, preview_bytes_buf, size_bytes) = match upstream {
+        Ok(res) => stream_upstream_response(&mut stream, &req.method, res).await,
         Err(err) => {
             let msg = format!("ApiForge Proxy Upstream Error: {err}").into_bytes();
-            (502, "Bad Gateway".to_string(), vec![("content-type".into(), "text/plain".into())], msg)
+            let hdrs = vec![KeyValueItem {
+                key: "content-type".into(),
+                value: "text/plain".into(),
+                enabled: true,
+            }];
+            let wire = format!(
+                "HTTP/1.1 502 Bad Gateway\r\ncontent-type: text/plain\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                msg.len()
+            );
+            let _ = stream.write_all(wire.as_bytes()).await;
+            let _ = stream.write_all(&msg).await;
+            let _ = stream.flush().await;
+            let len = msg.len();
+            (502, hdrs, msg, len)
         }
     };
 
     let duration_ms = started.elapsed().as_millis() as u64;
-    let safe_reason = sanitize_header_value(&status_reason);
-    let mut wire = format!("HTTP/1.1 {status_code} {safe_reason}\r\n");
-    let mut redacted_resp_headers = Vec::new();
-    for (raw_k, raw_v) in &resp_headers_raw {
-        let k = sanitize_header_name(raw_k);
-        let v = sanitize_header_value(raw_v);
-        if k.is_empty() {
-            continue;
-        }
-        redacted_resp_headers.push(KeyValueItem {
-            key: k.clone(),
-            value: redact_header_value(&k, &v),
-            enabled: true,
-        });
-        let lower = k.to_ascii_lowercase();
-        if matches!(
-            lower.as_str(),
-            "transfer-encoding" | "connection" | "content-length" | "content-encoding"
-        ) {
-            continue;
-        }
-        wire.push_str(&format!("{k}: {v}\r\n"));
-    }
-    wire.push_str(&format!("Content-Length: {}\r\nConnection: close\r\n\r\n", resp_body.len()));
-    let _ = stream.write_all(wire.as_bytes()).await;
-    let _ = stream.write_all(&resp_body).await;
-    let _ = stream.flush().await;
 
     if !excluded {
         ctx.record(ProxyTrafficEntry {
@@ -295,8 +273,8 @@ async fn handle_http_forward(
             request_headers: redacted_req_headers,
             response_headers: redacted_resp_headers,
             request_body_preview: preview_bytes(&req.body),
-            response_body_preview: preview_bytes(&resp_body),
-            size_bytes: resp_body.len(),
+            response_body_preview: preview_bytes(&preview_bytes_buf),
+            size_bytes,
         });
     }
 }

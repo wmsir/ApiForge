@@ -137,6 +137,8 @@ pub struct HttpResponseData {
     pub assertions: Vec<AssertionResult>,
     #[serde(default)]
     pub extracted_vars: Vec<ExtractedVarResult>,
+    #[serde(default)]
+    pub truncated: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

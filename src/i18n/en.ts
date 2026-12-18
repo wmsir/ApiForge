@@ -193,4 +193,7 @@ export const enUS: I18nDict = {
   exportCopy: "Copy Spec",
   exportSaveFile: "Save File",
   exportSaved: "Saved file",
+  bodyLargeGuardHint: "Large response preview (first 250 KB shown to keep UI responsive)",
+  showFullBody: "Show Full",
+  bodyStreamTruncated: "Response exceeded 20 MiB memory cap and was safely truncated",
 };

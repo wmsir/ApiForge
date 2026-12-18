@@ -1,6 +1,6 @@
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { Play, RotateCcw, Search, Square, Trash2 } from "lucide-react";
-import { useMemo, useRef, useState } from "react";
+import { useDeferredValue, useMemo, useRef, useState } from "react";
 import type { I18nDict } from "../../i18n";
 import {
   extractErrorMessage,
@@ -38,10 +38,11 @@ export function ProxyWorkbench({
 }: ProxyWorkbenchProps) {
   const [port, setPort] = useState(status.port || 8899);
   const [filter, setFilter] = useState("");
+  const deferredFilter = useDeferredValue(filter);
   const [selectedId, setSelectedId] = useState<string | null>(null);
 
   const filtered = useMemo(() => {
-    const q = filter.trim().toLowerCase();
+    const q = deferredFilter.trim().toLowerCase();
     if (!q) return entries;
     return entries.filter(
       (e) =>
@@ -49,7 +50,7 @@ export function ProxyWorkbench({
         e.method.toLowerCase().includes(q) ||
         String(e.status).includes(q)
     );
-  }, [entries, filter]);
+  }, [entries, deferredFilter]);
 
   const selected = useMemo(
     () => entries.find((e) => e.id === selectedId) ?? filtered[0] ?? null,

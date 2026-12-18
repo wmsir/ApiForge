@@ -7,7 +7,10 @@ use tokio::sync::watch;
 
 use crate::error::ApiForgeError;
 use crate::models::{KeyValueItem, StreamFrame};
+use crate::net::http_client::shared_client;
 use crate::net::redact::now_ms;
+
+const MAX_SSE_BUFFER_BYTES: usize = 2 * 1024 * 1024;
 
 #[derive(Default)]
 pub struct SseManager {
@@ -26,10 +29,7 @@ impl SseManager {
     where
         F: Fn(StreamFrame) + Send + Sync + 'static,
     {
-        let client = reqwest::Client::builder()
-            .user_agent(concat!("ApiForge-SSE/", env!("CARGO_PKG_VERSION")))
-            .build()
-            .map_err(|e| ApiForgeError::Stream(e.to_string()))?;
+        let client = shared_client(true)?;
 
         let http_method = reqwest::Method::from_bytes(method.trim().to_ascii_uppercase().as_bytes())
             .unwrap_or(reqwest::Method::GET);
@@ -82,10 +82,11 @@ impl SseManager {
         let mgr = Arc::clone(self);
         tokio::spawn(async move {
             let mut stream = response.bytes_stream();
-            let mut buffer = String::new();
+            let mut buffer: Vec<u8> = Vec::with_capacity(4096);
             let mut event_name = String::from("message");
             let mut event_id = String::new();
             let mut data_lines: Vec<String> = Vec::new();
+            let mut pending_data_bytes = 0usize;
 
             loop {
                 tokio::select! {
@@ -97,10 +98,25 @@ impl SseManager {
                     chunk = stream.next() => {
                         match chunk {
                             Some(Ok(bytes)) => {
-                                buffer.push_str(&String::from_utf8_lossy(&bytes));
-                                while let Some(nl) = buffer.find('\n') {
-                                    let line = buffer[..nl].trim_end_matches('\r').to_string();
-                                    buffer.drain(..=nl);
+                                if buffer.len().saturating_add(bytes.len()) > MAX_SSE_BUFFER_BYTES {
+                                    emit_sys_frame(
+                                        &callback,
+                                        &sid,
+                                        "error",
+                                        "SSE line buffer exceeded 2 MiB safety limit".into(),
+                                    );
+                                    break;
+                                }
+                                buffer.extend_from_slice(&bytes);
+                                let mut cursor = 0usize;
+                                let mut overflow = false;
+                                while let Some(rel) = buffer[cursor..].iter().position(|&b| b == b'\n') {
+                                    let nl = cursor + rel;
+                                    let raw_line = &buffer[cursor..nl];
+                                    let trimmed = raw_line.strip_suffix(b"\r").unwrap_or(raw_line);
+                                    let line = String::from_utf8_lossy(trimmed);
+                                    cursor = nl + 1;
+
                                     if line.is_empty() {
                                         if !data_lines.is_empty() {
                                             let ev_label = if event_id.is_empty() {
@@ -118,6 +134,7 @@ impl SseManager {
                                                 timestamp_ms: now_ms(),
                                             });
                                             data_lines.clear();
+                                            pending_data_bytes = 0;
                                             event_name = "message".into();
                                         }
                                     } else if let Some(rest) = line.strip_prefix("event:") {
@@ -125,20 +142,31 @@ impl SseManager {
                                     } else if let Some(rest) = line.strip_prefix("id:") {
                                         event_id = rest.trim().to_string();
                                     } else if let Some(rest) = line.strip_prefix("data:") {
-                                        data_lines.push(rest.strip_prefix(' ').unwrap_or(rest).to_string());
+                                        let piece = rest.strip_prefix(' ').unwrap_or(rest);
+                                        pending_data_bytes = pending_data_bytes.saturating_add(piece.len());
+                                        if pending_data_bytes > MAX_SSE_BUFFER_BYTES {
+                                            emit_sys_frame(
+                                                &callback,
+                                                &sid,
+                                                "error",
+                                                "SSE event payload exceeded 2 MiB safety limit".into(),
+                                            );
+                                            overflow = true;
+                                            break;
+                                        }
+                                        data_lines.push(piece.to_string());
                                     }
+                                }
+                                if cursor > 0 {
+                                    buffer.drain(..cursor);
+                                }
+                                if overflow {
+                                    data_lines.clear();
+                                    break;
                                 }
                             }
                             Some(Err(err)) => {
-                                callback(StreamFrame {
-                                    id: uuid::Uuid::new_v4().to_string(),
-                                    session_id: sid.clone(),
-                                    protocol: "sse".into(),
-                                    direction: "sys".into(),
-                                    event_type: "error".into(),
-                                    payload: err.to_string(),
-                                    timestamp_ms: now_ms(),
-                                });
+                                emit_sys_frame(&callback, &sid, "error", err.to_string());
                                 break;
                             }
                             None => break,
@@ -161,15 +189,7 @@ impl SseManager {
             if let Ok(mut map) = mgr.sessions.lock() {
                 map.remove(&sid);
             }
-            callback(StreamFrame {
-                id: uuid::Uuid::new_v4().to_string(),
-                session_id: sid,
-                protocol: "sse".into(),
-                direction: "sys".into(),
-                event_type: "disconnected".into(),
-                payload: "SSE stream closed".into(),
-                timestamp_ms: now_ms(),
-            });
+            emit_sys_frame(&callback, &sid, "disconnected", "SSE stream closed".into());
         });
 
         Ok(session_id)
@@ -190,4 +210,21 @@ impl SseManager {
             }
         }
     }
+}
+
+fn emit_sys_frame<F: Fn(StreamFrame)>(
+    callback: &Arc<F>,
+    sid: &str,
+    event_type: &str,
+    payload: String,
+) {
+    callback(StreamFrame {
+        id: uuid::Uuid::new_v4().to_string(),
+        session_id: sid.to_string(),
+        protocol: "sse".into(),
+        direction: "sys".into(),
+        event_type: event_type.into(),
+        payload,
+        timestamp_ms: now_ms(),
+    });
 }

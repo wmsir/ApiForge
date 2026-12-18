@@ -1,3 +1,4 @@
+use std::borrow::Cow;
 use std::collections::{BTreeMap, HashMap};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
@@ -6,8 +7,48 @@ use std::time::Instant;
 use tokio::sync::Semaphore;
 
 use crate::error::ApiForgeError;
-use crate::models::{BenchmarkConfig, BenchmarkProgress, BenchmarkReport};
-use crate::net::http_client::{build_client, build_request};
+use crate::models::{BenchmarkConfig, BenchmarkProgress, BenchmarkReport, EnvVariable, HttpRequestSpec};
+use crate::net::http_client::{
+    build_request, prepare_request, shared_client, PreparedHttpRequest, MAX_RESPONSE_BODY_BYTES,
+};
+use crate::workspace::env::{interpolate_request, request_has_dynamic_vars};
+
+struct BenchmarkStats {
+    latencies: Vec<f64>,
+    histogram: BTreeMap<String, usize>,
+}
+
+enum PreparedTarget {
+    Static(PreparedHttpRequest),
+    Dynamic {
+        spec: HttpRequestSpec,
+        env_vars: Vec<EnvVariable>,
+    },
+}
+
+impl PreparedTarget {
+    fn from_config(
+        client: &reqwest::Client,
+        spec: HttpRequestSpec,
+        env_vars: Vec<EnvVariable>,
+    ) -> Result<Self, ApiForgeError> {
+        if request_has_dynamic_vars(&spec) {
+            let _ = build_request(client, &spec, &env_vars)?;
+            Ok(Self::Dynamic { spec, env_vars })
+        } else {
+            let resolved = interpolate_request(&spec, &env_vars);
+            let prepared = prepare_request(&resolved)?;
+            Ok(Self::Static(prepared))
+        }
+    }
+
+    fn build(&self, client: &reqwest::Client) -> Result<reqwest::RequestBuilder, ApiForgeError> {
+        match self {
+            Self::Static(prepared) => Ok(prepared.to_builder(client)),
+            Self::Dynamic { spec, env_vars } => build_request(client, spec, env_vars),
+        }
+    }
+}
 
 #[derive(Default)]
 pub struct BenchmarkManager {
@@ -43,9 +84,12 @@ impl BenchmarkManager {
     {
         let concurrency = config.concurrency.clamp(1, 64);
         let total = config.total_requests.clamp(1, 2000);
-        let client = build_client(config.request.timeout_ms, config.request.follow_redirects)?;
-        // Validate URL & request syntax upfront before launching workers.
-        let _ = build_request(&client, &config.request, &config.env_variables)?;
+        let client = shared_client(config.request.follow_redirects)?.clone();
+        let target = Arc::new(PreparedTarget::from_config(
+            &client,
+            config.request,
+            config.env_variables,
+        )?);
 
         let run_id = uuid::Uuid::new_v4().to_string();
         let cancel_flag = Arc::new(AtomicBool::new(false));
@@ -57,10 +101,10 @@ impl BenchmarkManager {
         let completed = Arc::new(AtomicUsize::new(0));
         let succeeded = Arc::new(AtomicUsize::new(0));
         let failed = Arc::new(AtomicUsize::new(0));
-        let latencies = Arc::new(Mutex::new(Vec::<f64>::with_capacity(total)));
-        let histogram = Arc::new(Mutex::new(BTreeMap::<String, usize>::new()));
-        let spec = Arc::new(config.request);
-        let env_vars = Arc::new(config.env_variables);
+        let stats = Arc::new(Mutex::new(BenchmarkStats {
+            latencies: Vec::with_capacity(total),
+            histogram: BTreeMap::new(),
+        }));
         let callback = Arc::new(on_progress);
         let started = Instant::now();
         let emit_every = (total / 25).max(1);
@@ -80,23 +124,21 @@ impl BenchmarkManager {
                 break;
             }
             let c = client.clone();
-            let s = Arc::clone(&spec);
-            let ev = Arc::clone(&env_vars);
+            let tgt = Arc::clone(&target);
             let comp = Arc::clone(&completed);
             let succ = Arc::clone(&succeeded);
             let fail = Arc::clone(&failed);
-            let lats = Arc::clone(&latencies);
-            let hist = Arc::clone(&histogram);
+            let st_lock = Arc::clone(&stats);
             let cb = Arc::clone(&callback);
             let rid = run_id.clone();
 
             handles.push(tokio::spawn(async move {
                 let req_start = Instant::now();
-                let outcome = match build_request(&c, &s, &ev) {
+                let outcome = match tgt.build(&c) {
                     Ok(builder) => match builder.send().await {
                         Ok(resp) => {
                             let code = resp.status().as_u16();
-                            let _ = resp.bytes().await;
+                            drain_response_stream(resp).await;
                             Ok(code)
                         }
                         Err(_) => Err("NETWORK_ERR"),
@@ -106,25 +148,27 @@ impl BenchmarkManager {
                 let ms = req_start.elapsed().as_secs_f64() * 1000.0;
                 drop(permit);
 
-                if let Ok(mut l) = lats.lock() {
-                    l.push(ms);
-                }
-                match outcome {
+                let hist_key: Cow<'static, str> = match outcome {
                     Ok(code) => {
                         if (200..400).contains(&code) {
                             succ.fetch_add(1, Ordering::Relaxed);
                         } else {
                             fail.fetch_add(1, Ordering::Relaxed);
                         }
-                        if let Ok(mut h) = hist.lock() {
-                            *h.entry(code.to_string()).or_insert(0) += 1;
-                        }
+                        status_code_key(code)
                     }
                     Err(tag) => {
                         fail.fetch_add(1, Ordering::Relaxed);
-                        if let Ok(mut h) = hist.lock() {
-                            *h.entry(tag.to_string()).or_insert(0) += 1;
-                        }
+                        Cow::Borrowed(tag)
+                    }
+                };
+
+                if let Ok(mut guard) = st_lock.lock() {
+                    guard.latencies.push(ms);
+                    if let Some(count) = guard.histogram.get_mut(hist_key.as_ref()) {
+                        *count += 1;
+                    } else {
+                        guard.histogram.insert(hist_key.into_owned(), 1);
                     }
                 }
 
@@ -158,10 +202,15 @@ impl BenchmarkManager {
         let fail = failed.load(Ordering::SeqCst);
         let secs = (elapsed_ms as f64 / 1000.0).max(0.001);
 
-        let mut sorted = latencies.lock().map(|l| l.clone()).unwrap_or_default();
+        let (mut sorted, status_histogram) = match stats.lock() {
+            Ok(mut guard) => (
+                std::mem::take(&mut guard.latencies),
+                std::mem::take(&mut guard.histogram),
+            ),
+            Err(_) => (Vec::new(), BTreeMap::new()),
+        };
         sorted.sort_by(|a, b| a.total_cmp(b));
-        let stats = compute_latency_stats(&sorted);
-        let status_histogram = histogram.lock().map(|h| h.clone()).unwrap_or_default();
+        let latency_stats = compute_latency_stats(&sorted);
 
         Ok(BenchmarkReport {
             run_id,
@@ -172,14 +221,45 @@ impl BenchmarkManager {
             failed: fail,
             elapsed_ms,
             qps: round2(done as f64 / secs),
-            min_ms: stats.min,
-            avg_ms: stats.avg,
-            p50_ms: stats.p50,
-            p95_ms: stats.p95,
-            p99_ms: stats.p99,
-            max_ms: stats.max,
+            min_ms: latency_stats.min,
+            avg_ms: latency_stats.avg,
+            p50_ms: latency_stats.p50,
+            p95_ms: latency_stats.p95,
+            p99_ms: latency_stats.p99,
+            max_ms: latency_stats.max,
             status_histogram,
         })
+    }
+}
+
+async fn drain_response_stream(mut resp: reqwest::Response) {
+    let mut drained = 0usize;
+    while let Ok(Some(chunk)) = resp.chunk().await {
+        drained = drained.saturating_add(chunk.len());
+        if drained >= MAX_RESPONSE_BODY_BYTES {
+            break;
+        }
+    }
+}
+
+fn status_code_key(code: u16) -> Cow<'static, str> {
+    match code {
+        200 => Cow::Borrowed("200"),
+        201 => Cow::Borrowed("201"),
+        204 => Cow::Borrowed("204"),
+        301 => Cow::Borrowed("301"),
+        302 => Cow::Borrowed("302"),
+        304 => Cow::Borrowed("304"),
+        400 => Cow::Borrowed("400"),
+        401 => Cow::Borrowed("401"),
+        403 => Cow::Borrowed("403"),
+        404 => Cow::Borrowed("404"),
+        429 => Cow::Borrowed("429"),
+        500 => Cow::Borrowed("500"),
+        502 => Cow::Borrowed("502"),
+        503 => Cow::Borrowed("503"),
+        504 => Cow::Borrowed("504"),
+        other => Cow::Owned(other.to_string()),
     }
 }
 
@@ -221,18 +301,5 @@ fn round2(val: f64) -> f64 {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn computes_exact_percentiles() {
-        let data: Vec<f64> = (1..=100).map(|v| v as f64).collect();
-        let stats = compute_latency_stats(&data);
-        assert_eq!(stats.min, 1.0);
-        assert_eq!(stats.max, 100.0);
-        assert_eq!(stats.avg, 50.5);
-        assert_eq!(stats.p50, 51.0);
-        assert_eq!(stats.p95, 95.0);
-        assert_eq!(stats.p99, 99.0);
-    }
-}
+#[path = "benchmark_tests.rs"]
+mod tests;

@@ -44,7 +44,7 @@ export async function getAppInfo(): Promise<AppInfo> {
   if (!isTauriRuntime()) {
     return {
       name: "ApiForge",
-      version: typeof __APP_VERSION__ !== "undefined" ? __APP_VERSION__ : "0.2.0",
+      version: typeof __APP_VERSION__ !== "undefined" ? __APP_VERSION__ : "0.2.1",
       identifier: "cn.fwpt.apiforge",
       workspacePath: "./apiforge-preview-workspace",
     };
@@ -84,6 +84,11 @@ export async function trashCollection(fileName: string): Promise<void> {
     return;
   }
   return invoke<void>("trash_collection", { fileName });
+}
+
+export async function loadEnvironments(): Promise<EnvironmentsFile> {
+  if (!isTauriRuntime()) return fb.previewSnapshot().environments;
+  return invoke<EnvironmentsFile>("load_environments");
 }
 
 export async function saveEnvironments(environments: EnvironmentsFile): Promise<EnvironmentsFile> {

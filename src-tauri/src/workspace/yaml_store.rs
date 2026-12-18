@@ -10,14 +10,31 @@ use crate::models::{
 const COLLECTIONS_DIR: &str = "collections";
 const ENVIRONMENTS_FILE: &str = "environments.yaml";
 
+fn has_any_collection_file(dir: &Path) -> Result<bool, ApiForgeError> {
+    if !dir.exists() {
+        return Ok(false);
+    }
+    for entry in std::fs::read_dir(dir)? {
+        let path = entry?.path();
+        if !path.is_file() {
+            continue;
+        }
+        let ext = path.extension().and_then(|e| e.to_str()).unwrap_or("");
+        if ext.eq_ignore_ascii_case("yaml") || ext.eq_ignore_ascii_case("yml") {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
 pub fn ensure_workspace_dir(root: &Path) -> Result<(), ApiForgeError> {
-    std::fs::create_dir_all(root.join(COLLECTIONS_DIR))?;
+    let collections_dir = root.join(COLLECTIONS_DIR);
+    std::fs::create_dir_all(&collections_dir)?;
     let env_path = root.join(ENVIRONMENTS_FILE);
     if !env_path.exists() {
         save_environments(root, &default_environments())?;
     }
-    let existing = list_collections(root)?;
-    if existing.is_empty() {
+    if !has_any_collection_file(&collections_dir)? {
         save_collection(root, &default_collection())?;
     }
     Ok(())
@@ -83,7 +100,7 @@ pub fn list_collections(root: &Path) -> Result<Vec<CollectionFile>, ApiForgeErro
         col.file_name = entry.file_name().to_string_lossy().to_string();
         items.push(col);
     }
-    items.sort_by_key(|a| a.name.to_lowercase());
+    items.sort_by_cached_key(|a| a.name.to_lowercase());
     Ok(items)
 }
 

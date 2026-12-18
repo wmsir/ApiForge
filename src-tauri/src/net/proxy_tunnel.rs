@@ -11,6 +11,8 @@ use crate::net::redact::{now_ms, redact_header_value, sanitize_header_name, sani
 
 const MAX_BUFFER: usize = 500;
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
+pub(crate) const MAX_PREVIEW_BYTES: usize = 8 * 1024;
+const PROXY_BUFFERED_LIMIT: usize = 64 * 1024;
 
 pub(crate) struct ProxyContext {
     pub client: reqwest::Client,
@@ -170,4 +172,96 @@ fn record_connect_error(
         response_body_preview: message,
         size_bytes: 0,
     });
+}
+
+pub(crate) async fn stream_upstream_response(
+    stream: &mut TcpStream,
+    req_method: &str,
+    mut res: reqwest::Response,
+) -> (u16, Vec<KeyValueItem>, Vec<u8>, usize) {
+    let st = res.status();
+    let status_code = st.as_u16();
+    let safe_reason = sanitize_header_value(st.canonical_reason().unwrap_or("OK"));
+    let mut wire = format!("HTTP/1.1 {status_code} {safe_reason}\r\n");
+    let mut redacted_resp_headers = Vec::with_capacity(res.headers().len());
+
+    for (raw_k, raw_v) in res.headers() {
+        let k = sanitize_header_name(raw_k.as_str());
+        let v = sanitize_header_value(raw_v.to_str().unwrap_or(""));
+        if k.is_empty() {
+            continue;
+        }
+        redacted_resp_headers.push(KeyValueItem {
+            key: k.clone(),
+            value: redact_header_value(&k, &v),
+            enabled: true,
+        });
+        let lower = k.to_ascii_lowercase();
+        if matches!(
+            lower.as_str(),
+            "transfer-encoding" | "connection" | "content-length" | "content-encoding"
+        ) {
+            continue;
+        }
+        wire.push_str(&format!("{k}: {v}\r\n"));
+    }
+
+    let bodyless = req_method.eq_ignore_ascii_case("HEAD")
+        || status_code == 204
+        || status_code == 304
+        || (100..200).contains(&status_code);
+    if bodyless {
+        wire.push_str("Connection: close\r\n\r\n");
+        let _ = stream.write_all(wire.as_bytes()).await;
+        let _ = stream.flush().await;
+        return (status_code, redacted_resp_headers, Vec::new(), 0);
+    }
+
+    let mut preview_buf = Vec::new();
+    let mut buffered = Vec::new();
+    let mut streaming = false;
+    let mut total_bytes = 0usize;
+
+    while let Ok(Some(chunk)) = res.chunk().await {
+        total_bytes = total_bytes.saturating_add(chunk.len());
+        if preview_buf.len() < MAX_PREVIEW_BYTES {
+            let need = MAX_PREVIEW_BYTES - preview_buf.len();
+            preview_buf.extend_from_slice(&chunk[..chunk.len().min(need)]);
+        }
+        if !streaming {
+            if buffered.len().saturating_add(chunk.len()) <= PROXY_BUFFERED_LIMIT {
+                buffered.extend_from_slice(&chunk);
+            } else {
+                streaming = true;
+                wire.push_str("Connection: close\r\n\r\n");
+                if stream.write_all(wire.as_bytes()).await.is_err() {
+                    break;
+                }
+                if !buffered.is_empty() && stream.write_all(&buffered).await.is_err() {
+                    break;
+                }
+                buffered.clear();
+                buffered.shrink_to_fit();
+                if stream.write_all(&chunk).await.is_err() {
+                    break;
+                }
+            }
+        } else if stream.write_all(&chunk).await.is_err() {
+            break;
+        }
+    }
+
+    if !streaming {
+        wire.push_str(&format!(
+            "Content-Length: {}\r\nConnection: close\r\n\r\n",
+            buffered.len()
+        ));
+        let _ = stream.write_all(wire.as_bytes()).await;
+        if !buffered.is_empty() {
+            let _ = stream.write_all(&buffered).await;
+        }
+    }
+    let _ = stream.flush().await;
+
+    (status_code, redacted_resp_headers, preview_buf, total_bytes)
 }

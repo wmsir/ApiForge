@@ -193,4 +193,7 @@ export const zhCN: I18nDict = {
   exportCopy: "复制内容",
   exportSaveFile: "保存为文件",
   exportSaved: "已保存文件",
+  bodyLargeGuardHint: "大响应体渲染保护（当前仅预览前 250 KB，保障界面流畅）",
+  showFullBody: "显示全部",
+  bodyStreamTruncated: "响应超过 20 MiB 内存保护上限，已安全截断",
 };

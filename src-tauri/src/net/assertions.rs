@@ -9,12 +9,29 @@ pub fn evaluate_assertions(
     headers: &[KeyValueItem],
     body: &str,
 ) -> Vec<AssertionResult> {
-    let parsed_json: Option<Value> = serde_json::from_str(body).ok();
+    let needs_json = rules
+        .iter()
+        .any(|r| r.enabled && r.kind == AssertionKind::JsonFieldEquals);
+    let parsed_json: Option<Value> = if needs_json {
+        serde_json::from_str(body).ok()
+    } else {
+        None
+    };
+    evaluate_assertions_with_json(rules, status, duration_ms, headers, body, parsed_json.as_ref())
+}
 
+pub fn evaluate_assertions_with_json(
+    rules: &[AssertionRule],
+    status: u16,
+    duration_ms: u64,
+    headers: &[KeyValueItem],
+    body: &str,
+    parsed_json: Option<&Value>,
+) -> Vec<AssertionResult> {
     rules
         .iter()
         .filter(|r| r.enabled)
-        .map(|rule| evaluate_single(rule, status, duration_ms, headers, body, parsed_json.as_ref()))
+        .map(|rule| evaluate_single(rule, status, duration_ms, headers, body, parsed_json))
         .collect()
 }
 

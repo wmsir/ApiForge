@@ -9,18 +9,19 @@ import {
   Sparkles,
   XCircle,
 } from "lucide-react";
-import { useMemo, useState } from "react";
+import { useDeferredValue, useEffect, useMemo, useState } from "react";
 import type { I18nDict } from "../../i18n";
 import type { ExtractedVarResult, HttpResponseData } from "../../types/api";
 import {
   filterLines,
   formatBytes,
-  formatJsonSafe,
   formatMs,
+  parseAndFormatJson,
   statusBadgeClass,
 } from "../../utils/format";
 import { SECRET_MASK } from "../../utils/interpolation";
 import { evaluateJsonPath, suggestVarNameFromPath } from "../../utils/jsonPath";
+import { ResponseBodyView } from "./ResponseBodyView";
 import { ResponseDiffView, type PinnedBaseline } from "./ResponseDiffView";
 
 interface ResponsePanelProps {
@@ -55,30 +56,29 @@ export function ResponsePanel({
   const [tab, setTab] = useState<"pretty" | "headers" | "assertions" | "diff" | "raw">("pretty");
   const [search, setSearch] = useState("");
   const [jsonPath, setJsonPath] = useState("");
+  const [showFullBody, setShowFullBody] = useState(false);
 
-  const formatted = useMemo(() => {
-    if (!response) return { formatted: "", isJson: false };
-    return formatJsonSafe(response.body);
+  const deferredSearch = useDeferredValue(search);
+  const deferredJsonPath = useDeferredValue(jsonPath);
+
+  useEffect(() => {
+    setShowFullBody(false);
   }, [response]);
 
-  const parsedJson = useMemo<unknown>(() => {
-    if (!response || !formatted.isJson) return null;
-    try {
-      return JSON.parse(response.body) as unknown;
-    } catch {
-      return null;
-    }
-  }, [response, formatted.isJson]);
+  const jsonInfo = useMemo(() => {
+    if (!response) return { formatted: "", parsed: null, isJson: false };
+    return parseAndFormatJson(response.body);
+  }, [response]);
 
   const jpResult = useMemo(() => {
-    if (!formatted.isJson || !jsonPath.trim()) return null;
-    return evaluateJsonPath(parsedJson, jsonPath);
-  }, [formatted.isJson, parsedJson, jsonPath]);
+    if (!jsonInfo.isJson || !deferredJsonPath.trim()) return null;
+    return evaluateJsonPath(jsonInfo.parsed, deferredJsonPath);
+  }, [jsonInfo.isJson, jsonInfo.parsed, deferredJsonPath]);
 
   const displayedPretty = useMemo(() => {
-    const source = jpResult && jpResult.ok ? jpResult.formatted : formatted.formatted;
-    return filterLines(source, search);
-  }, [jpResult, formatted.formatted, search]);
+    const source = jpResult && jpResult.ok ? jpResult.formatted : jsonInfo.formatted;
+    return filterLines(source, deferredSearch);
+  }, [jpResult, jsonInfo.formatted, deferredSearch]);
 
   if (loading) {
     return (
@@ -144,7 +144,7 @@ export function ResponsePanel({
         <div className="flex items-center gap-1.5 text-xs font-mono flex-wrap">
           <button
             type="button"
-            onClick={() => onPinBaseline(formatted.formatted)}
+            onClick={() => onPinBaseline(jsonInfo.formatted)}
             className={`px-2 py-0.5 rounded border text-[11px] font-sans flex items-center gap-1 cursor-pointer ${
               baseline
                 ? "border-emerald-500/40 bg-emerald-950/60 text-emerald-400"
@@ -210,7 +210,7 @@ export function ResponsePanel({
 
       {tab === "pretty" && (
         <div className="flex-1 flex flex-col min-h-0">
-          {formatted.isJson && (
+          {jsonInfo.isJson && (
             <div className="px-3 py-1.5 border-b border-slate-800/80 bg-slate-900/50 flex items-center gap-2">
               <Filter className="w-3.5 h-3.5 text-indigo-400 shrink-0" />
               <input
@@ -220,24 +220,14 @@ export function ResponsePanel({
                 className="flex-1 bg-transparent text-xs font-mono text-slate-200 outline-none"
               />
               {jpResult && (
-                <span
-                  className={`text-[10px] font-mono px-1.5 py-0.5 rounded shrink-0 ${
-                    jpResult.ok
-                      ? "bg-emerald-950 text-emerald-400"
-                      : "bg-rose-950 text-rose-400"
-                  }`}
-                >
-                  {jpResult.ok
-                    ? `${jpResult.matches.length} ${dict.jsonPathMatches}`
-                    : dict.jsonPathInvalid}
+                <span className={`text-[10px] font-mono px-1.5 py-0.5 rounded shrink-0 ${jpResult.ok ? "bg-emerald-950 text-emerald-400" : "bg-rose-950 text-rose-400"}`}>
+                  {jpResult.ok ? `${jpResult.matches.length} ${dict.jsonPathMatches}` : dict.jsonPathInvalid}
                 </span>
               )}
               {jsonPath.trim().length > 0 && jpResult?.ok && (
                 <button
                   type="button"
-                  onClick={() =>
-                    onAddExtractor(jsonPath.trim(), suggestVarNameFromPath(jsonPath.trim()))
-                  }
+                  onClick={() => onAddExtractor(jsonPath.trim(), suggestVarNameFromPath(jsonPath.trim()))}
                   className="px-2 py-0.5 rounded border border-indigo-500/40 bg-indigo-950 text-indigo-300 hover:bg-indigo-500 hover:text-white text-[11px] flex items-center gap-1 shrink-0 cursor-pointer"
                 >
                   <Plus className="w-3 h-3" />
@@ -255,15 +245,17 @@ export function ResponsePanel({
               placeholder={dict.searchBody}
               className="flex-1 bg-transparent text-xs text-slate-200 outline-none"
             />
-            {formatted.isJson && (
-              <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-indigo-950 text-indigo-400">
-                JSON
-              </span>
+            {jsonInfo.isJson && (
+              <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-indigo-950 text-indigo-400">JSON</span>
             )}
           </div>
-          <pre className="flex-1 overflow-auto p-3 text-xs font-mono text-slate-200 leading-relaxed whitespace-pre-wrap break-all">
-            {displayedPretty || "(empty)"}
-          </pre>
+          <ResponseBodyView
+            dict={dict}
+            text={displayedPretty}
+            showFull={showFullBody}
+            onShowFull={() => setShowFullBody(true)}
+            backendTruncated={Boolean(response.truncated)}
+          />
         </div>
       )}
 
@@ -327,18 +319,23 @@ export function ResponsePanel({
         <ResponseDiffView
           dict={dict}
           baseline={baseline}
-          currentFormatted={formatted.formatted}
+          currentFormatted={jsonInfo.formatted}
           currentStatus={response.status}
           currentEnvName={currentEnvName}
-          onPinBaseline={() => onPinBaseline(formatted.formatted)}
+          onPinBaseline={() => onPinBaseline(jsonInfo.formatted)}
           onClearBaseline={onClearBaseline}
         />
       )}
 
       {tab === "raw" && (
-        <pre className="flex-1 overflow-auto p-3 text-xs font-mono text-slate-300 whitespace-pre-wrap break-all">
-          {response.body}
-        </pre>
+        <ResponseBodyView
+          dict={dict}
+          text={response.body}
+          showFull={showFullBody}
+          onShowFull={() => setShowFullBody(true)}
+          backendTruncated={Boolean(response.truncated)}
+          textClassName="text-slate-300"
+        />
       )}
     </div>
   );

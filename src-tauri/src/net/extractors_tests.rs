@@ -57,3 +57,24 @@ fn extracts_jsonpath_header_and_regex_values() {
     assert!(!results[6].matched);
     assert!(results[6].error.is_some());
 }
+
+#[test]
+fn rejects_pathological_regex_exceeding_size_limit() {
+    let rules = vec![ResponseExtractor {
+        id: "re-dos".into(),
+        enabled: true,
+        name: "Huge Repetition".into(),
+        source: ExtractorSource::Regex,
+        expression: "(a{1000}){1000}".into(),
+        target_var: "boom".into(),
+        secret: false,
+    }];
+    let results = evaluate_extractors(&rules, &[], "aaaaaaa");
+    assert_eq!(results.len(), 1);
+    assert!(!results[0].matched);
+    let err = results[0].error.as_deref().unwrap_or("");
+    assert!(
+        err.contains("invalid regex") && err.to_lowercase().contains("limit"),
+        "expected regex size limit rejection, got: {err}"
+    );
+}

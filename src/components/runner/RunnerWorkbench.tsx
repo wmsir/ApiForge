@@ -8,6 +8,7 @@ import type {
   CollectionRunReport,
   EnvVariable,
 } from "../../types/api";
+import { createBatchQueue } from "../../utils/batchQueue";
 import { methodBadgeClass } from "../../utils/format";
 import { RunnerResultsPanel } from "./RunnerResultsPanel";
 
@@ -45,6 +46,8 @@ export function RunnerWorkbench({
   const [report, setReport] = useState<CollectionRunReport | null>(null);
   const [reportFormat, setReportFormat] = useState<"markdown" | "junit">("markdown");
 
+  const checkedSet = useMemo(() => new Set(checkedIds), [checkedIds]);
+
   useEffect(() => {
     if (collection) {
       setCheckedIds(collection.requests.map((r) => r.id));
@@ -52,11 +55,19 @@ export function RunnerWorkbench({
   }, [collection?.id]);
 
   useEffect(() => {
+    let active = true;
     let unlisten: (() => void) | null = null;
-    void api.subscribeRunnerProgress((p) => setProgress(p)).then((u) => {
-      unlisten = u;
+    const progressQueue = createBatchQueue<CollectionRunProgress>((batch) => {
+      const latest = batch[batch.length - 1];
+      if (latest) setProgress(latest);
+    });
+    void api.subscribeRunnerProgress((p) => progressQueue.push(p)).then((u) => {
+      if (active) unlisten = u;
+      else u();
     });
     return () => {
+      active = false;
+      progressQueue.dispose();
       unlisten?.();
     };
   }, []);
@@ -221,7 +232,7 @@ export function RunnerWorkbench({
 
           <div className="flex-1 overflow-y-auto p-2.5 space-y-1.5">
             {(collection?.requests ?? []).map((req, idx) => {
-              const checked = checkedIds.includes(req.id);
+              const checked = checkedSet.has(req.id);
               const exCount = (req.extractors ?? []).filter((e) => e.enabled).length;
               const asCount = req.assertions.filter((a) => a.enabled).length;
               return (

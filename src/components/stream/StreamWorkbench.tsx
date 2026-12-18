@@ -1,6 +1,6 @@
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { ArrowDownLeft, ArrowUpRight, Info, Plug, Send, Trash2, Unplug } from "lucide-react";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { I18nDict } from "../../i18n";
 import {
   extractErrorMessage,
@@ -11,8 +11,11 @@ import {
   wsSend,
 } from "../../services/tauriBridge";
 import type { EnvVariable, KeyValueItem, StreamFrame } from "../../types/api";
+import { type BatchQueue, createBatchQueue, prependBounded } from "../../utils/batchQueue";
 import { interpolateTemplate } from "../../utils/interpolation";
 import { KeyValueEditor } from "../KeyValueEditor";
+
+const MAX_STREAM_FRAMES = 2000;
 
 interface StreamWorkbenchProps {
   dict: I18nDict;
@@ -32,6 +35,19 @@ export function StreamWorkbench({ dict, envVariables, onNotify }: StreamWorkbenc
   const [showHeaders, setShowHeaders] = useState(false);
 
   const listRef = useRef<HTMLDivElement>(null);
+  const frameQueueRef = useRef<BatchQueue<StreamFrame> | null>(null);
+
+  useEffect(() => {
+    const queue = createBatchQueue<StreamFrame>((batch) => {
+      setFrames((prev) => prependBounded(prev, batch, MAX_STREAM_FRAMES));
+    });
+    frameQueueRef.current = queue;
+    return () => {
+      queue.dispose();
+      frameQueueRef.current = null;
+    };
+  }, []);
+
   const virtualizer = useVirtualizer({
     count: frames.length,
     getScrollElement: () => listRef.current,
@@ -53,7 +69,7 @@ export function StreamWorkbench({ dict, envVariables, onNotify }: StreamWorkbenc
       value: interpolateTemplate(h.value, envVariables),
     }));
     const onFrame = (frame: StreamFrame) => {
-      setFrames((prev) => [frame, ...prev].slice(0, 2000));
+      frameQueueRef.current?.push(frame);
       if (frame.eventType === "disconnected") {
         setSessionId(null);
       }
@@ -165,7 +181,10 @@ export function StreamWorkbench({ dict, envVariables, onNotify }: StreamWorkbenc
           </button>
           <button
             type="button"
-            onClick={() => setFrames([])}
+            onClick={() => {
+              frameQueueRef.current?.clear();
+              setFrames([]);
+            }}
             className="h-9 px-2.5 rounded-lg border border-slate-700 bg-slate-950 text-slate-300 hover:text-rose-400 flex items-center gap-1 text-xs cursor-pointer"
           >
             <Trash2 className="w-3.5 h-3.5" />

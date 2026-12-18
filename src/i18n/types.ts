@@ -196,4 +196,8 @@ export interface I18nDict {
   exportCopy: string;
   exportSaveFile: string;
   exportSaved: string;
+  // v0.2.1 Performance & Memory Safety
+  bodyLargeGuardHint: string;
+  showFullBody: string;
+  bodyStreamTruncated: string;
 }

@@ -6,6 +6,7 @@ import {
   DEFAULT_MOCK_RULES,
   DEFAULT_SETTINGS,
 } from "../data/defaults";
+import { createBatchQueue, prependBounded } from "../utils/batchQueue";
 import * as api from "../services/tauriBridge";
 import type { PinnedBaseline } from "../components/http/ResponseDiffView";
 import type {
@@ -71,8 +72,25 @@ export function useWorkbenchState() {
   };
 
   useEffect(() => {
+    let disposed = false;
     let unlistenProxy: (() => void) | null = null;
     let unlistenMock: (() => void) | null = null;
+
+    const proxyQueue = createBatchQueue<ProxyTrafficEntry>((batch) => {
+      setProxyEntries((prev) => prependBounded(prev, batch, 500));
+      setProxyStat((s) => ({ ...s, capturedCount: s.capturedCount + batch.length }));
+    });
+    const mockHitQueue = createBatchQueue<{ ruleId: string; hitCount: number }>((batch) => {
+      const latest = new Map<string, number>();
+      for (const hit of batch) latest.set(hit.ruleId, hit.hitCount);
+      setMockStat((s) => ({
+        ...s,
+        rules: s.rules.map((r) => {
+          const hitCount = latest.get(r.id);
+          return hitCount !== undefined ? { ...r, hitCount } : r;
+        }),
+      }));
+    });
 
     const boot = async () => {
       try {
@@ -85,6 +103,7 @@ export function useWorkbenchState() {
           api.mockStatus(),
           api.listHistory(),
         ]);
+        if (disposed) return;
         setAppInfo(info);
         setSettings(cfg);
         setWorkspacePath(snap.workspacePath);
@@ -99,22 +118,24 @@ export function useWorkbenchState() {
           setActiveCollectionId(firstCol.id);
           if (firstCol.requests[0]) setActiveRequest(firstCol.requests[0]);
         }
-        unlistenProxy = await api.subscribeProxyEntries((entry) => {
-          setProxyEntries((prev) => [entry, ...prev].slice(0, 500));
-          setProxyStat((s) => ({ ...s, capturedCount: s.capturedCount + 1 }));
-        });
-        unlistenMock = await api.subscribeMockHits(({ ruleId, hitCount }) => {
-          setMockStat((s) => ({
-            ...s,
-            rules: s.rules.map((r) => (r.id === ruleId ? { ...r, hitCount } : r)),
-          }));
-        });
+        const offProxy = await api.subscribeProxyEntries((entry) => proxyQueue.push(entry));
+        const offMock = await api.subscribeMockHits((hit) => mockHitQueue.push(hit));
+        if (disposed) {
+          offProxy();
+          offMock();
+        } else {
+          unlistenProxy = offProxy;
+          unlistenMock = offMock;
+        }
       } catch (err) {
-        notify(api.extractErrorMessage(err));
+        if (!disposed) notify(api.extractErrorMessage(err));
       }
     };
     void boot();
     return () => {
+      disposed = true;
+      proxyQueue.dispose();
+      mockHitQueue.dispose();
       unlistenProxy?.();
       unlistenMock?.();
     };
@@ -159,8 +180,7 @@ export function useWorkbenchState() {
   };
 
   const refreshEnvironments = async () => {
-    const snap = await api.initWorkspace();
-    setEnvironments(snap.environments);
+    setEnvironments(await api.loadEnvironments());
   };
 
   const pinBaseline = (formattedBody: string) => {
@@ -283,50 +303,15 @@ export function useWorkbenchState() {
   };
 
   return {
-    mode,
-    setMode,
-    appInfo,
-    settings,
-    setSettings,
-    workspacePath,
-    collections,
-    setCollections,
-    environments,
-    setEnvironments,
-    activeEnvVars,
-    activeEnvName,
-    activeCollectionId,
-    setActiveCollectionId,
-    activeRequest,
-    setActiveRequest,
-    response,
-    httpError,
-    httpLoading,
-    baseline,
-    pinBaseline,
-    clearBaseline: () => setBaseline(null),
-    autoApplyExtractors,
-    setAutoApplyExtractors,
-    applyExtractedVars,
-    refreshEnvironments,
-    history,
-    setHistory,
-    license,
-    setLicense,
-    proxyStat,
-    setProxyStat,
-    proxyEntries,
-    setProxyEntries,
-    mockStat,
-    setMockStat,
-    toast,
-    notify,
-    sendHttp,
-    saveActiveRequest,
-    createCollection,
-    createRequest,
-    trashCollection,
-    chooseWorkspace,
-    replayProxyEntry,
+    mode, setMode, appInfo, settings, setSettings, workspacePath,
+    collections, setCollections, environments, setEnvironments,
+    activeEnvVars, activeEnvName, activeCollectionId, setActiveCollectionId,
+    activeRequest, setActiveRequest, response, httpError, httpLoading,
+    baseline, pinBaseline, clearBaseline: () => setBaseline(null),
+    autoApplyExtractors, setAutoApplyExtractors, applyExtractedVars, refreshEnvironments,
+    history, setHistory, license, setLicense, proxyStat, setProxyStat,
+    proxyEntries, setProxyEntries, mockStat, setMockStat, toast, notify,
+    sendHttp, saveActiveRequest, createCollection, createRequest,
+    trashCollection, chooseWorkspace, replayProxyEntry,
   };
 }

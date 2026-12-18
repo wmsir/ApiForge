@@ -1,7 +1,10 @@
-use regex::Regex;
+use regex::RegexBuilder;
 use serde_json::Value;
 
 use crate::models::{ExtractedVarResult, ExtractorSource, KeyValueItem, ResponseExtractor};
+
+const REGEX_SIZE_LIMIT: usize = 1 << 20;
+const REGEX_DFA_SIZE_LIMIT: usize = 1 << 20;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum PathToken {
@@ -227,11 +230,27 @@ pub fn evaluate_extractors(
     raw_headers: &[KeyValueItem],
     body: &str,
 ) -> Vec<ExtractedVarResult> {
-    let parsed_json: Option<Value> = serde_json::from_str(body).ok();
+    let needs_json = extractors.iter().any(|e| {
+        e.enabled && e.source == ExtractorSource::JsonPath && !e.expression.trim().is_empty()
+    });
+    let parsed_json: Option<Value> = if needs_json {
+        serde_json::from_str(body).ok()
+    } else {
+        None
+    };
+    evaluate_extractors_with_json(extractors, raw_headers, body, parsed_json.as_ref())
+}
+
+pub fn evaluate_extractors_with_json(
+    extractors: &[ResponseExtractor],
+    raw_headers: &[KeyValueItem],
+    body: &str,
+    parsed_json: Option<&Value>,
+) -> Vec<ExtractedVarResult> {
     extractors
         .iter()
         .filter(|e| e.enabled && !e.expression.trim().is_empty())
-        .map(|ext| evaluate_one(ext, raw_headers, body, parsed_json.as_ref()))
+        .map(|ext| evaluate_one(ext, raw_headers, body, parsed_json))
         .collect()
 }
 
@@ -262,7 +281,11 @@ fn evaluate_one(
                 .map(|h| h.value.clone());
             (found, None)
         }
-        ExtractorSource::Regex => match Regex::new(&ext.expression) {
+        ExtractorSource::Regex => match RegexBuilder::new(&ext.expression)
+            .size_limit(REGEX_SIZE_LIMIT)
+            .dfa_size_limit(REGEX_DFA_SIZE_LIMIT)
+            .build()
+        {
             Err(e) => (None, Some(format!("invalid regex: {e}"))),
             Ok(re) => {
                 let found = re.captures(body).and_then(|caps| {

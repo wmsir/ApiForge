@@ -75,6 +75,7 @@ export interface HttpResponseData {
   finalUrl: string;
   assertions: AssertionResult[];
   extractedVars?: ExtractedVarResult[];
+  truncated?: boolean;
 }
 
 export interface CollectionFile {
