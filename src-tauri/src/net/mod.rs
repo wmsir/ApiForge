@@ -3,6 +3,8 @@ pub mod benchmark;
 pub mod http_client;
 pub mod mock_server;
 pub mod proxy;
+pub mod proxy_http;
+mod proxy_tunnel;
 pub mod redact;
 pub mod sse;
 pub mod websocket;

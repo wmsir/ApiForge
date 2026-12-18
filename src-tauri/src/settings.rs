@@ -8,6 +8,10 @@ use crate::license::write_atomic;
 
 const SETTINGS_FILE: &str = "settings.json";
 
+pub fn default_proxy_exclude_hosts() -> Vec<String> {
+    vec!["fwpt.cn".to_string(), "*.local".to_string()]
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AppSettings {
@@ -18,6 +22,8 @@ pub struct AppSettings {
     pub follow_redirects: bool,
     pub proxy_port: u16,
     pub mock_port: u16,
+    #[serde(default = "default_proxy_exclude_hosts")]
+    pub proxy_exclude_hosts: Vec<String>,
 }
 
 impl Default for AppSettings {
@@ -30,6 +36,7 @@ impl Default for AppSettings {
             follow_redirects: true,
             proxy_port: 8899,
             mock_port: 9099,
+            proxy_exclude_hosts: default_proxy_exclude_hosts(),
         }
     }
 }

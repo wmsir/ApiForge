@@ -2,6 +2,20 @@
 
 All notable changes to **ApiForge (棱镜接口)** will be documented in this file.
 
+## [0.1.1] - 2026-12-17
+
+### Added
+- **Transparent HTTPS `CONNECT` Tunneling**: Local capture proxy now validates `host:port`, opens upstream TCP connections with a 10s timeout, replies `200 Connection Established`, relays traffic bidirectionally, and logs tunnel duration & transferred bytes.
+- **Proxy Host Exclusion / Bypass List (`proxyExcludeHosts`)**: Configurable exact and wildcard (`*.domain`) host bypass list (defaults to `fwpt.cn`, `*.local`) editable in Settings; excluded hosts are forwarded/tunneled cleanly without polluting capture logs.
+- **In-App Signed Auto-Updater**: Added `src/utils/updater.ts` and a Settings update checker with download progress bar and automatic relaunch via `@tauri-apps/plugin-updater` and `@tauri-apps/plugin-process`.
+- **Mock Server Auto-CORS Preflight**: Automatically serves `204 No Content` with permissive CORS headers for `OPTIONS` preflight requests (unless an explicit `OPTIONS` rule matches the path) and injects `Access-Control-Allow-Origin: *` on matched responses unless already specified.
+
+### Fixed & Hardened
+- **HTTP Capture Proxy Safety**: Added `Transfer-Encoding: chunked` request body decoding, strict `413 Payload Too Large` rejection for bodies exceeding 4 MiB (instead of silent truncation), and CRLF (`\r`/`\n`) header sanitization on the wire to prevent header injection / response splitting.
+- **Mock Server Safety**: Replaced string-interpolated 404 JSON with `serde_json::json!` (safe for special characters in paths) and sanitized `\r`/`\n` in custom mock header keys and values.
+- **Dynamic User-Agent**: Replaced hardcoded `0.1.0` User-Agent strings in HTTP and SSE clients with `env!("CARGO_PKG_VERSION")`.
+- **Clippy & CI**: Resolved all `cargo clippy --all-targets -- -D warnings` lints across assertions, benchmark, cURL parser, and YAML store, and streamlined `.github/workflows/ci.yml` to Linux Ubuntu 22.04 + Windows x64.
+
 ## [0.1.0] - 2026-12-17
 
 ### Added

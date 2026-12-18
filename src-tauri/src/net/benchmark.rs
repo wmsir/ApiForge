@@ -129,7 +129,7 @@ impl BenchmarkManager {
                 }
 
                 let done = comp.fetch_add(1, Ordering::SeqCst) + 1;
-                if done == total || done % emit_every == 0 {
+                if done == total || done.is_multiple_of(emit_every) {
                     let elapsed_ms = started.elapsed().as_millis() as u64;
                     let secs = (elapsed_ms as f64 / 1000.0).max(0.001);
                     cb(BenchmarkProgress {

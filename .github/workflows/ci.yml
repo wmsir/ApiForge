@@ -20,9 +20,6 @@ jobs:
           - label: Windows x64
             os: windows-latest
             run_clippy: false
-          - label: macOS ARM64
-            os: macos-latest
-            run_clippy: false
     steps:
       - name: Checkout
         uses: actions/checkout@v4

@@ -23,7 +23,7 @@ pub fn build_client(timeout_ms: u64, follow_redirects: bool) -> Result<Client, A
     Client::builder()
         .timeout(Duration::from_millis(clamped_timeout))
         .redirect(policy)
-        .user_agent("ApiForge/0.1.0")
+        .user_agent(concat!("ApiForge/", env!("CARGO_PKG_VERSION")))
         .build()
         .map_err(|e| ApiForgeError::Http(format!("failed to create HTTP client: {e}")))
 }

@@ -116,6 +116,16 @@ export interface I18nDict {
   settingsTitle: string;
   defaultTimeout: string;
   followRedirects: string;
+  proxyExcludeHosts: string;
+  proxyExcludeHostsHint: string;
+  checkForUpdates: string;
+  checkingUpdates: string;
+  updateUpToDate: string;
+  updateAvailable: string;
+  updateInstall: string;
+  updateDownloading: string;
+  updateDesktopOnly: string;
+  updateFailed: string;
   resolvedPreview: string;
   deleteConfirm: string;
 }

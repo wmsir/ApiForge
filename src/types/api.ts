@@ -217,6 +217,7 @@ export interface AppSettings {
   followRedirects: boolean;
   proxyPort: number;
   mockPort: number;
+  proxyExcludeHosts: string[];
 }
 
 export interface AppInfo {

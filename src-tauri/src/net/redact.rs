@@ -37,6 +37,21 @@ pub fn redact_headers(headers: Vec<KeyValueItem>) -> Vec<KeyValueItem> {
         .collect()
 }
 
+pub fn sanitize_header_name(name: &str) -> String {
+    name.chars()
+        .filter(|&c| !matches!(c, '\r' | '\n' | '\0' | ':'))
+        .collect::<String>()
+        .trim()
+        .to_string()
+}
+
+pub fn sanitize_header_value(value: &str) -> String {
+    value
+        .chars()
+        .filter(|&c| !matches!(c, '\r' | '\n' | '\0'))
+        .collect()
+}
+
 pub fn now_ms() -> u64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -93,5 +108,11 @@ mod tests {
     #[test]
     fn encodes_basic_auth_header() {
         assert_eq!(encode_basic_auth("Aladdin", "open sesame"), "Basic QWxhZGRpbjpvcGVuIHNlc2FtZQ==");
+    }
+
+    #[test]
+    fn strips_crlf_from_headers() {
+        assert_eq!(sanitize_header_name(" X-Test:\r\nEvil "), "X-TestEvil");
+        assert_eq!(sanitize_header_value("ok\r\nSet-Cookie: bad=1"), "okSet-Cookie: bad=1");
     }
 }

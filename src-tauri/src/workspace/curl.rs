@@ -203,7 +203,7 @@ pub fn parse_curl(command: &str) -> Result<HttpRequestSpec, ApiForgeError> {
 
     Ok(HttpRequestSpec {
         id: uuid::Uuid::new_v4().to_string(),
-        name: format!("{final_method} {}", clean_url.split('/').last().unwrap_or("Imported")),
+        name: format!("{final_method} {}", clean_url.split('/').next_back().unwrap_or("Imported")),
         method: final_method,
         url: clean_url,
         params,

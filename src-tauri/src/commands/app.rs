@@ -53,5 +53,7 @@ pub fn save_settings(
     state: State<'_, AppState>,
     settings: AppSettings,
 ) -> Result<AppSettings, ApiForgeError> {
-    state.settings.save(settings)
+    let saved = state.settings.save(settings)?;
+    state.proxy.set_exclude_hosts(saved.proxy_exclude_hosts.clone());
+    Ok(saved)
 }

@@ -7,6 +7,7 @@ use tokio::sync::watch;
 
 use crate::error::ApiForgeError;
 use crate::models::{KeyValueItem, MockRule, MockServerStatus};
+use crate::net::redact::{sanitize_header_name, sanitize_header_value};
 
 struct RunningMock {
     port: u16,
@@ -28,6 +29,7 @@ impl Default for MockService {
 }
 
 pub fn default_mock_rules() -> Vec<MockRule> {
+    let version = env!("CARGO_PKG_VERSION");
     vec![
         MockRule {
             id: "mock-health".into(),
@@ -42,7 +44,9 @@ pub fn default_mock_rules() -> Vec<MockRule> {
                 value: "application/json".into(),
                 enabled: true,
             }],
-            body: r#"{"status":"ok","service":"apiforge-mock","version":"0.1.0"}"#.into(),
+            body: format!(
+                r#"{{"status":"ok","service":"apiforge-mock","version":"{version}"}}"#
+            ),
             enabled: true,
             hit_count: 0,
         },
@@ -147,6 +151,14 @@ impl MockService {
     }
 }
 
+fn path_matches(rule: &MockRule, path: &str) -> bool {
+    if rule.match_prefix {
+        path.starts_with(&rule.path)
+    } else {
+        path == rule.path
+    }
+}
+
 async fn handle_mock_conn(
     mut stream: TcpStream,
     rules: Arc<Mutex<Vec<MockRule>>>,
@@ -164,21 +176,21 @@ async fn handle_mock_conn(
     let raw_target = parts.next().unwrap_or("/");
     let path = raw_target.split('?').next().unwrap_or(raw_target);
 
+    let is_options = method == "OPTIONS";
     let matched = {
         let mut guard = rules.lock().map_err(|_| ApiForgeError::Server("rules lock".into()))?;
         let mut found: Option<(MockRule, u64)> = None;
         for rule in guard.iter_mut() {
-            if !rule.enabled {
+            if !rule.enabled || !path_matches(rule, path) {
                 continue;
             }
-            let method_ok = rule.method.eq_ignore_ascii_case("ANY")
-                || rule.method.eq_ignore_ascii_case(&method);
-            let path_ok = if rule.match_prefix {
-                path.starts_with(&rule.path)
+            let method_ok = if is_options {
+                rule.method.eq_ignore_ascii_case("OPTIONS")
             } else {
-                path == rule.path
+                rule.method.eq_ignore_ascii_case("ANY")
+                    || rule.method.eq_ignore_ascii_case(&method)
             };
-            if method_ok && path_ok {
+            if method_ok {
                 rule.hit_count = rule.hit_count.saturating_add(1);
                 found = Some((rule.clone(), rule.hit_count));
                 break;
@@ -186,6 +198,21 @@ async fn handle_mock_conn(
         }
         found
     };
+
+    if is_options && matched.is_none() {
+        let preflight = concat!(
+            "HTTP/1.1 204 No Content\r\n",
+            "Access-Control-Allow-Origin: *\r\n",
+            "Access-Control-Allow-Methods: GET, POST, PUT, PATCH, DELETE, OPTIONS\r\n",
+            "Access-Control-Allow-Headers: *\r\n",
+            "X-Mock-Engine: ApiForge\r\n",
+            "Content-Length: 0\r\n",
+            "Connection: close\r\n\r\n"
+        );
+        let _ = stream.write_all(preflight.as_bytes()).await;
+        let _ = stream.flush().await;
+        return Ok(());
+    }
 
     match matched {
         Some((rule, hits)) => {
@@ -197,14 +224,26 @@ async fn handle_mock_conn(
             let body_bytes = rule.body.as_bytes();
             let mut resp = format!("HTTP/1.1 {} {reason}\r\n", rule.status);
             let mut has_ct = false;
-            for h in rule.headers.iter().filter(|h| h.enabled && !h.key.trim().is_empty()) {
-                if h.key.eq_ignore_ascii_case("content-type") {
+            let mut has_acao = false;
+            for h in rule.headers.iter().filter(|h| h.enabled) {
+                let key = sanitize_header_name(&h.key);
+                if key.is_empty() || key.eq_ignore_ascii_case("content-length") {
+                    continue;
+                }
+                let val = sanitize_header_value(&h.value);
+                if key.eq_ignore_ascii_case("content-type") {
                     has_ct = true;
                 }
-                resp.push_str(&format!("{}: {}\r\n", h.key.trim(), h.value));
+                if key.eq_ignore_ascii_case("access-control-allow-origin") {
+                    has_acao = true;
+                }
+                resp.push_str(&format!("{key}: {val}\r\n"));
             }
             if !has_ct {
                 resp.push_str("Content-Type: application/json; charset=utf-8\r\n");
+            }
+            if !has_acao {
+                resp.push_str("Access-Control-Allow-Origin: *\r\n");
             }
             resp.push_str("X-Mock-Engine: ApiForge\r\n");
             resp.push_str(&format!(
@@ -216,11 +255,14 @@ async fn handle_mock_conn(
             let _ = stream.flush().await;
         }
         None => {
-            let body = format!(
-                r#"{{"error":"no mock route matched","method":"{method}","path":"{path}"}}"#
-            );
+            let body = serde_json::json!({
+                "error": "no mock route matched",
+                "method": method,
+                "path": path,
+            })
+            .to_string();
             let resp = format!(
-                "HTTP/1.1 404 Not Found\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                "HTTP/1.1 404 Not Found\r\nContent-Type: application/json\r\nAccess-Control-Allow-Origin: *\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
                 body.len()
             );
             let _ = stream.write_all(resp.as_bytes()).await;

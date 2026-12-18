@@ -1,32 +1,60 @@
 use std::collections::VecDeque;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, RwLock};
 use std::time::{Duration, Instant};
 
 use reqwest::header::{HeaderMap, HeaderName, HeaderValue};
-use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::io::AsyncWriteExt;
 use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::watch;
 
 use crate::error::ApiForgeError;
 use crate::models::{KeyValueItem, ProxyStatus, ProxyTrafficEntry};
-use crate::net::redact::{now_ms, redact_header_value};
+use crate::net::proxy_http::{
+    extract_request_host, read_http_request, ParsedHttpRequest, ReadHttpOutcome,
+};
+use crate::net::proxy_tunnel::{handle_connect_tunnel, write_simple_response, ProxyContext};
+use crate::net::redact::{
+    now_ms, redact_header_value, sanitize_header_name, sanitize_header_value,
+};
+use crate::settings::default_proxy_exclude_hosts;
 
-const MAX_BUFFER: usize = 500;
 const MAX_PREVIEW_BYTES: usize = 8 * 1024;
-const MAX_REQ_BYTES: usize = 4 * 1024 * 1024;
 
 struct RunningProxy {
     port: u16,
     shutdown_tx: watch::Sender<bool>,
 }
 
-#[derive(Default)]
 pub struct ProxyService {
     running: Mutex<Option<RunningProxy>>,
     entries: Arc<Mutex<VecDeque<ProxyTrafficEntry>>>,
+    exclude_hosts: Arc<RwLock<Vec<String>>>,
+}
+
+impl Default for ProxyService {
+    fn default() -> Self {
+        Self {
+            running: Mutex::new(None),
+            entries: Arc::new(Mutex::new(VecDeque::new())),
+            exclude_hosts: Arc::new(RwLock::new(default_proxy_exclude_hosts())),
+        }
+    }
 }
 
 impl ProxyService {
+    pub fn set_exclude_hosts(&self, hosts: Vec<String>) {
+        if let Ok(mut guard) = self.exclude_hosts.write() {
+            *guard = hosts;
+        }
+    }
+
+    pub fn exclude_hosts(&self) -> Vec<String> {
+        self.exclude_hosts
+            .read()
+            .map(|g| g.clone())
+            .unwrap_or_default()
+    }
+
     pub fn status(&self) -> ProxyStatus {
         let count = self.entries.lock().map(|q| q.len()).unwrap_or(0);
         if let Ok(guard) = self.running.lock() {
@@ -74,10 +102,7 @@ impl ProxyService {
         let listener = TcpListener::bind(("127.0.0.1", port))
             .await
             .map_err(|e| ApiForgeError::Server(format!("proxy bind 127.0.0.1:{port} failed: {e}")))?;
-        let actual_port = listener
-            .local_addr()
-            .map(|a| a.port())
-            .unwrap_or(port);
+        let actual_port = listener.local_addr().map(|a| a.port()).unwrap_or(port);
 
         let client = reqwest::Client::builder()
             .timeout(Duration::from_secs(30))
@@ -86,8 +111,12 @@ impl ProxyService {
             .map_err(|e| ApiForgeError::Server(e.to_string()))?;
 
         let (shutdown_tx, mut shutdown_rx) = watch::channel(false);
-        let entries = Arc::clone(&self.entries);
-        let callback = Arc::new(on_entry);
+        let ctx = Arc::new(ProxyContext {
+            client,
+            entries: Arc::clone(&self.entries),
+            exclude_hosts: Arc::clone(&self.exclude_hosts),
+            callback: Arc::new(on_entry),
+        });
 
         tokio::spawn(async move {
             loop {
@@ -100,11 +129,9 @@ impl ProxyService {
                     accepted = listener.accept() => {
                         match accepted {
                             Ok((stream, _)) => {
-                                let c = client.clone();
-                                let buf = Arc::clone(&entries);
-                                let cb = Arc::clone(&callback);
+                                let conn_ctx = Arc::clone(&ctx);
                                 tokio::spawn(async move {
-                                    let _ = handle_proxy_conn(stream, c, buf, cb).await;
+                                    let _ = handle_proxy_conn(stream, conn_ctx).await;
                                 });
                             }
                             Err(_) => break,
@@ -124,111 +151,90 @@ impl ProxyService {
     }
 }
 
-async fn read_http_request(stream: &mut TcpStream) -> Option<(String, String, Vec<(String, String)>, Vec<u8>)> {
-    let mut raw = Vec::with_capacity(4096);
-    let mut chunk = [0u8; 4096];
-    let header_end = loop {
-        let n = tokio::time::timeout(Duration::from_secs(10), stream.read(&mut chunk))
-            .await
-            .ok()?
-            .ok()?;
-        if n == 0 {
-            return None;
-        }
-        raw.extend_from_slice(&chunk[..n]);
-        if let Some(pos) = raw.windows(4).position(|w| w == b"\r\n\r\n") {
-            break pos;
-        }
-        if raw.len() > 64 * 1024 {
-            return None;
-        }
-    };
-
-    let head_str = String::from_utf8_lossy(&raw[..header_end]).to_string();
-    let mut lines = head_str.split("\r\n");
-    let req_line = lines.next()?;
-    let mut parts = req_line.split_whitespace();
-    let method = parts.next()?.to_string();
-    let target = parts.next()?.to_string();
-
-    let mut headers = Vec::new();
-    let mut content_length: usize = 0;
-    for line in lines {
-        if let Some((k, v)) = line.split_once(':') {
-            let key = k.trim().to_string();
-            let val = v.trim().to_string();
-            if key.eq_ignore_ascii_case("content-length") {
-                content_length = val.parse::<usize>().unwrap_or(0).min(MAX_REQ_BYTES);
-            }
-            headers.push((key, val));
-        }
-    }
-
-    let mut body = raw[header_end + 4..].to_vec();
-    while body.len() < content_length {
-        let n = tokio::time::timeout(Duration::from_secs(10), stream.read(&mut chunk))
-            .await
-            .ok()?
-            .ok()?;
-        if n == 0 {
-            break;
-        }
-        body.extend_from_slice(&chunk[..n]);
-    }
-    body.truncate(content_length);
-    Some((method, target, headers, body))
-}
-
 async fn handle_proxy_conn(
     mut stream: TcpStream,
-    client: reqwest::Client,
-    entries: Arc<Mutex<VecDeque<ProxyTrafficEntry>>>,
-    callback: Arc<dyn Fn(ProxyTrafficEntry) + Send + Sync>,
+    ctx: Arc<ProxyContext>,
 ) -> Result<(), ApiForgeError> {
-    let Some((method_str, target, req_headers, req_body)) = read_http_request(&mut stream).await else {
-        return Ok(());
+    let req = match read_http_request(&mut stream).await {
+        ReadHttpOutcome::Eof => return Ok(()),
+        ReadHttpOutcome::PayloadTooLarge => {
+            write_simple_response(
+                &mut stream,
+                413,
+                "Payload Too Large",
+                "Request payload exceeds ApiForge 4 MiB proxy limit.",
+            )
+            .await;
+            return Ok(());
+        }
+        ReadHttpOutcome::BadRequest(msg) => {
+            write_simple_response(&mut stream, 400, "Bad Request", msg).await;
+            return Ok(());
+        }
+        ReadHttpOutcome::Request(req) => req,
     };
 
-    if method_str.eq_ignore_ascii_case("CONNECT") {
-        let resp = b"HTTP/1.1 501 Not Implemented\r\nContent-Length: 39\r\nConnection: close\r\n\r\nHTTPS CONNECT tunneling is not enabled.";
-        let _ = stream.write_all(resp).await;
+    if req.method.eq_ignore_ascii_case("CONNECT") {
+        handle_connect_tunnel(stream, req, ctx).await;
         return Ok(());
     }
 
-    let full_url = if target.starts_with("http://") || target.starts_with("https://") {
-        target.clone()
+    handle_http_forward(stream, req, ctx).await;
+    Ok(())
+}
+
+async fn handle_http_forward(
+    mut stream: TcpStream,
+    req: ParsedHttpRequest,
+    ctx: Arc<ProxyContext>,
+) {
+    let full_url = if req.target.starts_with("http://") || req.target.starts_with("https://") {
+        req.target.clone()
     } else {
-        let host = req_headers
+        let host = req
+            .headers
             .iter()
             .find(|(k, _)| k.eq_ignore_ascii_case("host"))
-            .map(|(_, v)| v.as_str())
-            .unwrap_or("127.0.0.1");
-        format!("http://{host}{target}")
+            .map(|(_, v)| sanitize_header_value(v))
+            .unwrap_or_else(|| "127.0.0.1".to_string());
+        format!("http://{host}{}", req.target)
     };
 
-    let method = reqwest::Method::from_bytes(method_str.as_bytes()).unwrap_or(reqwest::Method::GET);
+    let req_host = extract_request_host(&full_url, &req.headers);
+    let excluded = ctx.is_excluded(&req_host);
+
+    let method = reqwest::Method::from_bytes(req.method.as_bytes()).unwrap_or(reqwest::Method::GET);
     let mut forward_headers = HeaderMap::new();
     let mut redacted_req_headers = Vec::new();
-    for (k, v) in &req_headers {
+    for (raw_k, raw_v) in &req.headers {
+        let k = sanitize_header_name(raw_k);
+        let v = sanitize_header_value(raw_v);
+        if k.is_empty() {
+            continue;
+        }
         redacted_req_headers.push(KeyValueItem {
             key: k.clone(),
-            value: redact_header_value(k, v),
+            value: redact_header_value(&k, &v),
             enabled: true,
         });
         let lower = k.to_ascii_lowercase();
-        if matches!(lower.as_str(), "host" | "proxy-connection" | "connection" | "content-length") {
+        if matches!(
+            lower.as_str(),
+            "host" | "proxy-connection" | "connection" | "content-length" | "transfer-encoding"
+        ) {
             continue;
         }
-        if let (Ok(name), Ok(val)) = (HeaderName::from_bytes(k.as_bytes()), HeaderValue::from_str(v)) {
+        if let (Ok(name), Ok(val)) = (HeaderName::from_bytes(k.as_bytes()), HeaderValue::from_str(&v)) {
             forward_headers.append(name, val);
         }
     }
 
     let started = Instant::now();
-    let upstream = client
+    let upstream = ctx
+        .client
         .request(method, &full_url)
         .headers(forward_headers)
-        .body(req_body.clone())
+        .body(req.body.clone())
         .send()
         .await;
 
@@ -250,16 +256,25 @@ async fn handle_proxy_conn(
     };
 
     let duration_ms = started.elapsed().as_millis() as u64;
-    let mut wire = format!("HTTP/1.1 {status_code} {status_reason}\r\n");
+    let safe_reason = sanitize_header_value(&status_reason);
+    let mut wire = format!("HTTP/1.1 {status_code} {safe_reason}\r\n");
     let mut redacted_resp_headers = Vec::new();
-    for (k, v) in &resp_headers_raw {
+    for (raw_k, raw_v) in &resp_headers_raw {
+        let k = sanitize_header_name(raw_k);
+        let v = sanitize_header_value(raw_v);
+        if k.is_empty() {
+            continue;
+        }
         redacted_resp_headers.push(KeyValueItem {
             key: k.clone(),
-            value: redact_header_value(k, v),
+            value: redact_header_value(&k, &v),
             enabled: true,
         });
         let lower = k.to_ascii_lowercase();
-        if matches!(lower.as_str(), "transfer-encoding" | "connection" | "content-length" | "content-encoding") {
+        if matches!(
+            lower.as_str(),
+            "transfer-encoding" | "connection" | "content-length" | "content-encoding"
+        ) {
             continue;
         }
         wire.push_str(&format!("{k}: {v}\r\n"));
@@ -269,30 +284,21 @@ async fn handle_proxy_conn(
     let _ = stream.write_all(&resp_body).await;
     let _ = stream.flush().await;
 
-    let req_preview = preview_bytes(&req_body);
-    let resp_preview = preview_bytes(&resp_body);
-    let entry = ProxyTrafficEntry {
-        id: uuid::Uuid::new_v4().to_string(),
-        timestamp_ms: now_ms(),
-        method: method_str,
-        url: full_url,
-        status: status_code,
-        duration_ms,
-        request_headers: redacted_req_headers,
-        response_headers: redacted_resp_headers,
-        request_body_preview: req_preview,
-        response_body_preview: resp_preview,
-        size_bytes: resp_body.len(),
-    };
-
-    if let Ok(mut q) = entries.lock() {
-        q.push_front(entry.clone());
-        while q.len() > MAX_BUFFER {
-            q.pop_back();
-        }
+    if !excluded {
+        ctx.record(ProxyTrafficEntry {
+            id: uuid::Uuid::new_v4().to_string(),
+            timestamp_ms: now_ms(),
+            method: req.method,
+            url: full_url,
+            status: status_code,
+            duration_ms,
+            request_headers: redacted_req_headers,
+            response_headers: redacted_resp_headers,
+            request_body_preview: preview_bytes(&req.body),
+            response_body_preview: preview_bytes(&resp_body),
+            size_bytes: resp_body.len(),
+        });
     }
-    callback(entry);
-    Ok(())
 }
 
 fn preview_bytes(bytes: &[u8]) -> String {

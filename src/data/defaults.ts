@@ -14,6 +14,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   followRedirects: true,
   proxyPort: 8899,
   mockPort: 9099,
+  proxyExcludeHosts: ["fwpt.cn", "*.local"],
 };
 
 export function createEmptyRequest(name = "New Request"): HttpRequestSpec {
@@ -112,7 +113,7 @@ export const DEFAULT_MOCK_RULES: MockRule[] = [
     status: 200,
     delayMs: 0,
     headers: [{ key: "Content-Type", value: "application/json", enabled: true }],
-    body: '{"status":"ok","service":"apiforge-mock","version":"0.1.0"}',
+    body: '{"status":"ok","service":"apiforge-mock","version":"0.1.1"}',
     enabled: true,
     hitCount: 0,
   },

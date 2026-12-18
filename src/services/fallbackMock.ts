@@ -133,8 +133,8 @@ export function previewLicenseStatus(): LicenseStatus {
 }
 
 export function previewActivateLicense(key: string): LicenseStatus {
-  if (!key.trim().toUpperCase().startsWith("AF1-")) {
-    throw new Error("License key must start with AF1-");
+  if (!/^(AF1|AF|FWP|FWPT)-/i.test(key.trim())) {
+    throw new Error("License key must start with AF-, FWP-, or AF1-");
   }
   memLicense = {
     state: "active",

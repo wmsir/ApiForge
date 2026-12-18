@@ -27,7 +27,7 @@ impl SseManager {
         F: Fn(StreamFrame) + Send + Sync + 'static,
     {
         let client = reqwest::Client::builder()
-            .user_agent("ApiForge-SSE/0.1.0")
+            .user_agent(concat!("ApiForge-SSE/", env!("CARGO_PKG_VERSION")))
             .build()
             .map_err(|e| ApiForgeError::Stream(e.to_string()))?;
 

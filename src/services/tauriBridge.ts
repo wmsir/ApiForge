@@ -25,6 +25,7 @@ import type {
 } from "../types/api";
 import { buildCurlClient, parseCurlClient } from "../utils/curl";
 import * as fb from "./fallbackMock";
+import { releaseOnlineLicense, resolveOnlineLicenseKey } from "./onlineLicense";
 
 export function isTauriRuntime(): boolean {
   return typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
@@ -43,7 +44,7 @@ export async function getAppInfo(): Promise<AppInfo> {
   if (!isTauriRuntime()) {
     return {
       name: "ApiForge",
-      version: typeof __APP_VERSION__ !== "undefined" ? __APP_VERSION__ : "0.1.0",
+      version: typeof __APP_VERSION__ !== "undefined" ? __APP_VERSION__ : "0.1.1",
       identifier: "cn.fwpt.apiforge",
       workspacePath: "./apiforge-preview-workspace",
     };
@@ -146,11 +147,13 @@ export async function getLicenseStatus(): Promise<LicenseStatus> {
 
 export async function activateLicense(keyText: string): Promise<LicenseStatus> {
   if (!isTauriRuntime()) return fb.previewActivateLicense(keyText);
-  return invoke<LicenseStatus>("activate_license", { keyText });
+  const resolvedKey = await resolveOnlineLicenseKey(keyText);
+  return invoke<LicenseStatus>("activate_license", { keyText: resolvedKey });
 }
 
 export async function deactivateLicense(): Promise<LicenseStatus> {
   if (!isTauriRuntime()) return fb.previewDeactivateLicense();
+  await releaseOnlineLicense();
   return invoke<LicenseStatus>("deactivate_license");
 }
 

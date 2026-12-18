@@ -83,7 +83,7 @@ pub fn list_collections(root: &Path) -> Result<Vec<CollectionFile>, ApiForgeErro
         col.file_name = entry.file_name().to_string_lossy().to_string();
         items.push(col);
     }
-    items.sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()));
+    items.sort_by_key(|a| a.name.to_lowercase());
     Ok(items)
 }
 

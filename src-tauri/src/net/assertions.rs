@@ -87,14 +87,11 @@ fn resolve_json_path<'a>(root: &'a Value, path: &str) -> Option<&'a Value> {
     }
     let mut current = root;
     for segment in cleaned.split('.') {
-        if let Some(obj) = current.as_object() {
-            current = obj.get(segment)?;
-        } else if let Some(arr) = current.as_array() {
-            let idx = segment.parse::<usize>().ok()?;
-            current = arr.get(idx)?;
-        } else {
-            return None;
-        }
+        current = match current {
+            Value::Object(obj) => obj.get(segment)?,
+            Value::Array(arr) => arr.get(segment.parse::<usize>().ok()?)?,
+            _ => return None,
+        };
     }
     Some(current)
 }

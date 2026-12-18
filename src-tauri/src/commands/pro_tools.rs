@@ -26,6 +26,7 @@ pub async fn proxy_start(
     port: u16,
 ) -> Result<ProxyStatus, ApiForgeError> {
     state.license.require_pro(&["proxy_start"])?;
+    state.proxy.set_exclude_hosts(state.settings.get().proxy_exclude_hosts);
     let handle = app.clone();
     state
         .proxy

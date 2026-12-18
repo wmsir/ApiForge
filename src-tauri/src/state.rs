@@ -26,11 +26,14 @@ pub struct AppState {
 
 impl AppState {
     pub fn new(config_dir: Option<PathBuf>) -> Self {
+        let settings = SettingsStore::load(config_dir.clone());
+        let proxy = ProxyService::default();
+        proxy.set_exclude_hosts(settings.get().proxy_exclude_hosts);
         Self {
-            license: LicenseManager::load(config_dir.clone()),
-            settings: SettingsStore::load(config_dir),
+            license: LicenseManager::load(config_dir),
+            settings,
             history: Mutex::new(VecDeque::new()),
-            proxy: ProxyService::default(),
+            proxy,
             mock: MockService::default(),
             ws: Arc::new(WebSocketManager::default()),
             sse: Arc::new(SseManager::default()),
