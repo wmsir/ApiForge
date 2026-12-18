@@ -1,0 +1,244 @@
+use serde_json::{json, Map, Value};
+
+use crate::error::ApiForgeError;
+use crate::models::{AuthConfig, BodyConfig, CollectionFile};
+use crate::net::redact::is_sensitive_header;
+
+pub fn export_openapi_30(col: &CollectionFile, mask_secrets: bool) -> Result<String, ApiForgeError> {
+    let mut server_url = String::new();
+    let mut paths = Map::new();
+    let mut security_schemes = Map::new();
+
+    for req in &col.requests {
+        let (origin, path) = split_origin_and_path(&req.url);
+        if server_url.is_empty() && !origin.is_empty() {
+            server_url = origin;
+        }
+        let method_lc = req.method.trim().to_ascii_lowercase();
+        let mut operation = Map::new();
+        operation.insert("summary".into(), Value::String(req.name.clone()));
+
+        let mut parameters = Vec::new();
+        for p in req.params.iter().filter(|p| p.enabled && !p.key.trim().is_empty()) {
+            parameters.push(json!({
+                "name": p.key,
+                "in": "query",
+                "required": false,
+                "schema": { "type": "string" },
+                "example": p.value
+            }));
+        }
+        for h in req.headers.iter().filter(|h| h.enabled && !h.key.trim().is_empty()) {
+            if mask_secrets && is_sensitive_header(&h.key) {
+                continue;
+            }
+            if h.key.eq_ignore_ascii_case("content-type") || h.key.eq_ignore_ascii_case("accept") {
+                continue;
+            }
+            parameters.push(json!({
+                "name": h.key,
+                "in": "header",
+                "required": false,
+                "schema": { "type": "string" },
+                "example": h.value
+            }));
+        }
+        if !parameters.is_empty() {
+            operation.insert("parameters".into(), Value::Array(parameters));
+        }
+
+        register_security(&req.auth, &mut security_schemes, &mut operation);
+
+        if let Some(rb) = build_request_body(&req.body) {
+            operation.insert("requestBody".into(), rb);
+        }
+
+        operation.insert(
+            "responses".into(),
+            json!({
+                "200": { "description": "Successful response" }
+            }),
+        );
+
+        let entry = paths
+            .entry(path)
+            .or_insert_with(|| Value::Object(Map::new()));
+        if let Value::Object(path_obj) = entry {
+            path_obj.insert(method_lc, Value::Object(operation));
+        }
+    }
+
+    if server_url.is_empty() {
+        server_url = "https://api.example.com".to_string();
+    }
+
+    let mut root = Map::new();
+    root.insert("openapi".into(), Value::String("3.0.3".into()));
+    root.insert(
+        "info".into(),
+        json!({
+            "title": col.name,
+            "version": "1.0.0",
+            "description": col.description
+        }),
+    );
+    root.insert("servers".into(), json!([{ "url": server_url }]));
+    root.insert("paths".into(), Value::Object(paths));
+    if !security_schemes.is_empty() {
+        root.insert(
+            "components".into(),
+            json!({ "securitySchemes": Value::Object(security_schemes) }),
+        );
+    }
+
+    Ok(serde_yaml::to_string(&Value::Object(root))?)
+}
+
+fn split_origin_and_path(raw_url: &str) -> (String, String) {
+    let base = raw_url.split('?').next().unwrap_or(raw_url).trim();
+    if let Ok(parsed) = url::Url::parse(base) {
+        let mut origin = format!("{}://{}", parsed.scheme(), parsed.host_str().unwrap_or(""));
+        if let Some(port) = parsed.port() {
+            origin.push_str(&format!(":{port}"));
+        }
+        let path = if parsed.path().is_empty() {
+            "/".to_string()
+        } else {
+            parsed.path().to_string()
+        };
+        return (origin, path);
+    }
+    if let Some(close_idx) = base.find("}}") {
+        let origin = base[..close_idx + 2].to_string();
+        let rest = base[close_idx + 2..].trim();
+        let path = if rest.is_empty() {
+            "/".to_string()
+        } else if rest.starts_with('/') {
+            rest.to_string()
+        } else {
+            format!("/{rest}")
+        };
+        return (origin, path);
+    }
+    let path = if base.starts_with('/') {
+        base.to_string()
+    } else {
+        format!("/{base}")
+    };
+    (String::new(), path)
+}
+
+fn register_security(
+    auth: &AuthConfig,
+    schemes: &mut Map<String, Value>,
+    operation: &mut Map<String, Value>,
+) {
+    match auth {
+        AuthConfig::None => {}
+        AuthConfig::Bearer { .. } => {
+            schemes.insert(
+                "bearerAuth".into(),
+                json!({ "type": "http", "scheme": "bearer" }),
+            );
+            operation.insert("security".into(), json!([{ "bearerAuth": [] }]));
+        }
+        AuthConfig::Basic { .. } => {
+            schemes.insert(
+                "basicAuth".into(),
+                json!({ "type": "http", "scheme": "basic" }),
+            );
+            operation.insert("security".into(), json!([{ "basicAuth": [] }]));
+        }
+        AuthConfig::ApiKey { key, in_location, .. } => {
+            schemes.insert(
+                "apiKeyAuth".into(),
+                json!({ "type": "apiKey", "name": key, "in": in_location }),
+            );
+            operation.insert("security".into(), json!([{ "apiKeyAuth": [] }]));
+        }
+    }
+}
+
+fn build_request_body(body: &BodyConfig) -> Option<Value> {
+    match body {
+        BodyConfig::None => None,
+        BodyConfig::Json { content } => {
+            let media = match serde_json::from_str::<Value>(content) {
+                Ok(parsed) => json!({
+                    "schema": infer_json_schema(&parsed),
+                    "example": parsed
+                }),
+                Err(_) => json!({ "schema": { "type": "object" } }),
+            };
+            Some(json!({ "required": true, "content": { "application/json": media } }))
+        }
+        BodyConfig::Raw { content, content_type } => {
+            let ct = if content_type.trim().is_empty() {
+                "text/plain"
+            } else {
+                content_type.trim()
+            };
+            Some(json!({
+                "required": true,
+                "content": { ct: { "schema": { "type": "string" }, "example": content } }
+            }))
+        }
+        BodyConfig::Form { fields } => {
+            let mut props = Map::new();
+            for f in fields.iter().filter(|f| f.enabled && !f.key.trim().is_empty()) {
+                props.insert(f.key.clone(), json!({ "type": "string", "example": f.value }));
+            }
+            Some(json!({
+                "required": true,
+                "content": {
+                    "application/x-www-form-urlencoded": {
+                        "schema": { "type": "object", "properties": Value::Object(props) }
+                    }
+                }
+            }))
+        }
+        BodyConfig::Graphql { query, .. } => Some(json!({
+            "required": true,
+            "content": {
+                "application/json": {
+                    "schema": {
+                        "type": "object",
+                        "properties": {
+                            "query": { "type": "string", "example": query },
+                            "variables": { "type": "object" }
+                        }
+                    }
+                }
+            }
+        })),
+    }
+}
+
+fn infer_json_schema(val: &Value) -> Value {
+    match val {
+        Value::Null => json!({ "type": "string", "nullable": true }),
+        Value::Bool(_) => json!({ "type": "boolean" }),
+        Value::Number(n) => {
+            if n.is_i64() || n.is_u64() {
+                json!({ "type": "integer" })
+            } else {
+                json!({ "type": "number" })
+            }
+        }
+        Value::String(_) => json!({ "type": "string" }),
+        Value::Array(arr) => {
+            let item_schema = arr
+                .first()
+                .map(infer_json_schema)
+                .unwrap_or_else(|| json!({ "type": "string" }));
+            json!({ "type": "array", "items": item_schema })
+        }
+        Value::Object(map) => {
+            let mut props = Map::new();
+            for (k, v) in map {
+                props.insert(k.clone(), infer_json_schema(v));
+            }
+            json!({ "type": "object", "properties": Value::Object(props) })
+        }
+    }
+}

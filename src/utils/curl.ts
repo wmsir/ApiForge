@@ -167,6 +167,7 @@ export function parseCurlClient(command: string): HttpRequestSpec {
     auth,
     body,
     assertions: [],
+    extractors: [],
     timeoutMs: 15000,
     followRedirects: true,
   };

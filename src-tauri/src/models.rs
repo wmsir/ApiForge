@@ -1,6 +1,8 @@
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
+pub use crate::models_ext::*;
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct KeyValueItem {
@@ -109,6 +111,8 @@ pub struct HttpRequestSpec {
     pub body: BodyConfig,
     #[serde(default)]
     pub assertions: Vec<AssertionRule>,
+    #[serde(default)]
+    pub extractors: Vec<ResponseExtractor>,
     #[serde(default = "default_timeout_ms")]
     pub timeout_ms: u64,
     #[serde(default = "default_true")]
@@ -131,6 +135,8 @@ pub struct HttpResponseData {
     pub content_type: String,
     pub final_url: String,
     pub assertions: Vec<AssertionResult>,
+    #[serde(default)]
+    pub extracted_vars: Vec<ExtractedVarResult>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

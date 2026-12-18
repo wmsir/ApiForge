@@ -10,6 +10,7 @@ use crate::models::{
     AuthConfig, BodyConfig, EnvVariable, HttpRequestSpec, HttpResponseData, KeyValueItem,
 };
 use crate::net::assertions::evaluate_assertions;
+use crate::net::extractors::evaluate_extractors;
 use crate::net::redact::{encode_basic_auth, redact_header_value};
 use crate::workspace::env::interpolate_request;
 
@@ -183,6 +184,7 @@ pub async fn execute_http_request(
     let body = String::from_utf8_lossy(&bytes).to_string();
 
     let assertions = evaluate_assertions(&spec.assertions, status, duration_ms, &raw_headers, &body);
+    let extracted_vars = evaluate_extractors(&spec.extractors, &raw_headers, &body);
 
     Ok(HttpResponseData {
         status,
@@ -194,5 +196,6 @@ pub async fn execute_http_request(
         content_type,
         final_url,
         assertions,
+        extracted_vars,
     })
 }

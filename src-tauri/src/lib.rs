@@ -2,6 +2,7 @@ pub mod commands;
 pub mod error;
 pub mod license;
 pub mod models;
+pub mod models_ext;
 pub mod net;
 pub mod settings;
 pub mod state;
@@ -93,9 +94,13 @@ pub fn run() {
             commands::workspace::parse_curl_command,
             commands::workspace::export_curl_command,
             commands::workspace::import_spec_collection,
+            commands::workspace::export_collection_spec,
+            commands::workspace::save_exported_spec,
             commands::workspace::list_history,
             commands::workspace::clear_history,
             commands::http::send_http_request,
+            commands::http::run_collection,
+            commands::http::cancel_collection_run,
             commands::stream::ws_connect,
             commands::stream::ws_send,
             commands::stream::ws_disconnect,

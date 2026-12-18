@@ -1,10 +1,92 @@
 use std::collections::HashMap;
+use std::time::{SystemTime, UNIX_EPOCH};
 
 use crate::models::{AuthConfig, BodyConfig, EnvVariable, HttpRequestSpec, KeyValueItem};
 
 pub const SECRET_MASK: &str = "••••••••";
 
-/// Interpolates `{{variable}}` placeholders using enabled environment variables.
+/// Formats Unix seconds as an ISO-8601 UTC timestamp (`YYYY-MM-DDTHH:MM:SSZ`).
+fn format_iso_utc(secs: u64) -> String {
+    let days = (secs / 86_400) as i64;
+    let rem = secs % 86_400;
+    let hh = rem / 3600;
+    let mm = (rem % 3600) / 60;
+    let ss = rem % 60;
+
+    let z = days + 719_468;
+    let era = z.div_euclid(146_097);
+    let doe = z - era * 146_097;
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = doy - (153 * mp + 2) / 5 + 1;
+    let m = if mp < 10 { mp + 3 } else { mp - 9 };
+    let y = yoe + era * 400 + i64::from(m <= 2);
+    format!("{y:04}-{m:02}-{d:02}T{hh:02}:{mm:02}:{ss:02}Z")
+}
+
+/// Evaluates built-in dynamic `{{$...}}` tokens freshly on every occurrence.
+pub fn resolve_dynamic_var(key: &str) -> Option<String> {
+    if !key.starts_with('$') {
+        return None;
+    }
+    match key {
+        "$uuid" | "$guid" => Some(uuid::Uuid::new_v4().to_string()),
+        "$timestamp" => {
+            let secs = SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .map(|d| d.as_secs())
+                .unwrap_or(0);
+            Some(secs.to_string())
+        }
+        "$timestampMs" => {
+            let ms = SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .map(|d| d.as_millis())
+                .unwrap_or(0);
+            Some(ms.to_string())
+        }
+        "$isoTimestamp" => {
+            let secs = SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .map(|d| d.as_secs())
+                .unwrap_or(0);
+            Some(format_iso_utc(secs))
+        }
+        "$randomInt" => {
+            let b = *uuid::Uuid::new_v4().as_bytes();
+            let raw = u32::from_le_bytes([b[0], b[1], b[2], b[3]]);
+            let val = 1000 + (raw % 999_000);
+            Some(val.to_string())
+        }
+        "$randomString" => {
+            const ALNUM: &[u8] = b"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
+            let bytes = *uuid::Uuid::new_v4().as_bytes();
+            let s: String = bytes[..12]
+                .iter()
+                .map(|&b| ALNUM[(b as usize) % ALNUM.len()] as char)
+                .collect();
+            Some(s)
+        }
+        "$randomHex" => {
+            let bytes = *uuid::Uuid::new_v4().as_bytes();
+            let hex: String = bytes[..8].iter().map(|b| format!("{b:02x}")).collect();
+            Some(hex)
+        }
+        "$randomEmail" => {
+            const LOWER: &[u8] = b"abcdefghijklmnopqrstuvwxyz0123456789";
+            let bytes = *uuid::Uuid::new_v4().as_bytes();
+            let suffix: String = bytes[..8]
+                .iter()
+                .map(|&b| LOWER[(b as usize) % LOWER.len()] as char)
+                .collect();
+            Some(format!("user_{suffix}@example.test"))
+        }
+        _ => None,
+    }
+}
+
+/// Interpolates `{{variable}}` and dynamic `{{$builtin}}` placeholders.
 pub fn interpolate_text(input: &str, vars: &[EnvVariable]) -> String {
     if !input.contains("{{") {
         return input.to_string();
@@ -22,7 +104,9 @@ pub fn interpolate_text(input: &str, vars: &[EnvVariable]) -> String {
         let after_open = &rest[start + 2..];
         if let Some(end) = after_open.find("}}") {
             let key = after_open[..end].trim();
-            if let Some(val) = map.get(key) {
+            if let Some(dyn_val) = resolve_dynamic_var(key) {
+                out.push_str(&dyn_val);
+            } else if let Some(val) = map.get(key) {
                 out.push_str(val);
             } else {
                 out.push_str("{{");
@@ -130,6 +214,7 @@ pub fn interpolate_request(req: &HttpRequestSpec, vars: &[EnvVariable]) -> HttpR
         auth,
         body,
         assertions: req.assertions.clone(),
+        extractors: req.extractors.clone(),
         timeout_ms: req.timeout_ms,
         follow_redirects: req.follow_redirects,
     }
@@ -173,5 +258,41 @@ mod tests {
         let exported = redact_env_for_export(&vars);
         assert_eq!(exported[1].value, SECRET_MASK);
         assert_eq!(exported[0].value, "https://api.example.com");
+    }
+
+    #[test]
+    fn resolves_all_dynamic_builtin_variables_freshly() {
+        let u1 = interpolate_text("{{$uuid}}", &[]);
+        let u2 = interpolate_text("{{$guid}}", &[]);
+        assert_eq!(u1.len(), 36);
+        assert_eq!(u2.len(), 36);
+        assert_ne!(u1, u2);
+
+        let ts: u64 = interpolate_text("{{$timestamp}}", &[]).parse().expect("ts");
+        let ts_ms: u128 = interpolate_text("{{$timestampMs}}", &[]).parse().expect("ts_ms");
+        assert!(ts > 1_700_000_000);
+        assert!(ts_ms >= u128::from(ts) * 1000);
+
+        let iso = interpolate_text("{{$isoTimestamp}}", &[]);
+        assert_eq!(iso.len(), 20);
+        assert!(iso.ends_with('Z'));
+        assert_eq!(&iso[10..11], "T");
+
+        let rint: u32 = interpolate_text("{{$randomInt}}", &[]).parse().expect("rint");
+        assert!((1000..=999_999).contains(&rint));
+
+        let rstr = interpolate_text("{{$randomString}}", &[]);
+        assert_eq!(rstr.len(), 12);
+        assert!(rstr.chars().all(|c| c.is_ascii_alphanumeric()));
+
+        let rhex = interpolate_text("{{$randomHex}}", &[]);
+        assert_eq!(rhex.len(), 16);
+        assert!(rhex.chars().all(|c| matches!(c, '0'..='9' | 'a'..='f')));
+
+        let email = interpolate_text("{{$randomEmail}}", &[]);
+        assert!(email.starts_with("user_"));
+        assert!(email.ends_with("@example.test"));
+
+        assert_eq!(interpolate_text("{{$unknownToken}}", &[]), "{{$unknownToken}}");
     }
 }

@@ -1,6 +1,10 @@
+import type { ExtractedVarResult, ResponseExtractor } from "./runner";
+
+export * from "./runner";
+
 export type ThemeMode = "light" | "eyecare" | "dark";
 export type Locale = "zh-CN" | "en";
-export type WorkbenchMode = "http" | "stream" | "proxy" | "mock" | "benchmark";
+export type WorkbenchMode = "http" | "runner" | "stream" | "proxy" | "mock" | "benchmark";
 
 export interface KeyValueItem {
   key: string;
@@ -55,6 +59,7 @@ export interface HttpRequestSpec {
   auth: AuthConfig;
   body: BodyConfig;
   assertions: AssertionRule[];
+  extractors?: ResponseExtractor[];
   timeoutMs: number;
   followRedirects: boolean;
 }
@@ -69,6 +74,7 @@ export interface HttpResponseData {
   contentType: string;
   finalUrl: string;
   assertions: AssertionResult[];
+  extractedVars?: ExtractedVarResult[];
 }
 
 export interface CollectionFile {

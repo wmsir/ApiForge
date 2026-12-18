@@ -211,6 +211,7 @@ pub fn parse_curl(command: &str) -> Result<HttpRequestSpec, ApiForgeError> {
         auth,
         body,
         assertions: Vec::new(),
+        extractors: Vec::new(),
         timeout_ms: 15_000,
         follow_redirects,
     })

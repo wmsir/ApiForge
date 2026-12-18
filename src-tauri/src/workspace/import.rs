@@ -101,6 +101,7 @@ fn collect_postman_items(items: &[Value], prefix: &str, out: &mut Vec<HttpReques
             auth,
             body,
             assertions: Vec::new(),
+            extractors: Vec::new(),
             timeout_ms: 15_000,
             follow_redirects: true,
         });
@@ -281,6 +282,7 @@ fn import_openapi_3(root: &Value) -> Result<CollectionFile, ApiForgeError> {
                     auth: AuthConfig::None,
                     body,
                     assertions: Vec::new(),
+                    extractors: Vec::new(),
                     timeout_ms: 15_000,
                     follow_redirects: true,
                 });

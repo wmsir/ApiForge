@@ -4,9 +4,12 @@ use serde::Serialize;
 use tauri::State;
 
 use crate::error::ApiForgeError;
-use crate::models::{CollectionFile, EnvVariable, EnvironmentsFile, HistoryEntry, HttpRequestSpec};
+use crate::models::{
+    CollectionFile, EnvVariable, EnvironmentsFile, ExportFormat, ExportSpecResult, HistoryEntry,
+    HttpRequestSpec,
+};
 use crate::state::AppState;
-use crate::workspace::{curl, import, yaml_store};
+use crate::workspace::{curl, export, import, yaml_store};
 
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -115,4 +118,47 @@ pub fn list_history(state: State<'_, AppState>) -> Vec<HistoryEntry> {
 #[tauri::command]
 pub fn clear_history(state: State<'_, AppState>) {
     state.clear_history();
+}
+
+#[tauri::command]
+pub fn export_collection_spec(
+    state: State<'_, AppState>,
+    collection_id: String,
+    format: ExportFormat,
+    mask_secrets: bool,
+) -> Result<ExportSpecResult, ApiForgeError> {
+    let root = state.workspace_root();
+    yaml_store::ensure_workspace_dir(&root)?;
+    let cols = yaml_store::list_collections(&root)?;
+    let col = cols
+        .into_iter()
+        .find(|c| c.id == collection_id || c.file_name == collection_id)
+        .ok_or_else(|| {
+            ApiForgeError::Workspace(format!("collection not found: {collection_id}"))
+        })?;
+    let env_vars = yaml_store::load_environments(&root)
+        .map(|envs| {
+            envs.profiles
+                .into_iter()
+                .flat_map(|p| p.variables)
+                .collect::<Vec<_>>()
+        })
+        .unwrap_or_default();
+    export::export_collection(&col, &env_vars, format, mask_secrets)
+}
+
+#[tauri::command]
+pub fn save_exported_spec(file_path: String, content: String) -> Result<String, ApiForgeError> {
+    let trimmed = file_path.trim();
+    if trimmed.is_empty() {
+        return Err(ApiForgeError::InvalidInput("file path is empty".into()));
+    }
+    let path = PathBuf::from(trimmed);
+    if let Some(parent) = path.parent() {
+        if !parent.as_os_str().is_empty() {
+            std::fs::create_dir_all(parent)?;
+        }
+    }
+    std::fs::write(&path, content.as_bytes())?;
+    Ok(path.to_string_lossy().to_string())
 }

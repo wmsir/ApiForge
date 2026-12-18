@@ -7,6 +7,7 @@ use crate::models::HistoryEntry;
 use crate::net::benchmark::BenchmarkManager;
 use crate::net::mock_server::MockService;
 use crate::net::proxy::ProxyService;
+use crate::net::runner::CollectionRunner;
 use crate::net::sse::SseManager;
 use crate::net::websocket::WebSocketManager;
 use crate::settings::SettingsStore;
@@ -22,6 +23,7 @@ pub struct AppState {
     pub ws: Arc<WebSocketManager>,
     pub sse: Arc<SseManager>,
     pub benchmark: Arc<BenchmarkManager>,
+    pub runner: Arc<CollectionRunner>,
 }
 
 impl AppState {
@@ -38,6 +40,7 @@ impl AppState {
             ws: Arc::new(WebSocketManager::default()),
             sse: Arc::new(SseManager::default()),
             benchmark: Arc::new(BenchmarkManager::default()),
+            runner: Arc::new(CollectionRunner::default()),
         }
     }
 
@@ -77,5 +80,6 @@ impl AppState {
         self.ws.disconnect_all();
         self.sse.disconnect_all();
         self.benchmark.cancel_all();
+        self.runner.cancel_all();
     }
 }
