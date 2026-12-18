@@ -62,8 +62,16 @@
         "languages": [
           "SimpChinese",
           "English"
-        ]
-      }
+        ],
+        "sidebarImage": "./nsis/sidebar.bmp",
+        "headerImage": "./nsis/header.bmp",
+        "installerHooks": "./windows/hooks.nsh",
+        "customLanguageFiles": {
+          "SimpChinese": "./nsis/SimpChinese.nsh",
+          "English": "./nsis/English.nsh"
+        }
+      },
+      "allowDowngrades": true
     }
   },
   "plugins": {
