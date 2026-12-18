@@ -5,6 +5,7 @@ import {
   Gauge,
   Globe,
   Languages,
+  ListChecks,
   Moon,
   Radio,
   Server,
@@ -57,6 +58,7 @@ export function TopBar({
   const isPro = license.state === "active";
   const modes: { id: WorkbenchMode; label: string; icon: typeof Globe; pro?: boolean }[] = [
     { id: "http", label: dict.modeHttp, icon: Globe },
+    { id: "runner", label: dict.modeRunner, icon: ListChecks },
     { id: "stream", label: dict.modeStream, icon: Radio },
     { id: "proxy", label: dict.modeProxy, icon: Activity, pro: true },
     { id: "mock", label: dict.modeMock, icon: Server, pro: true },

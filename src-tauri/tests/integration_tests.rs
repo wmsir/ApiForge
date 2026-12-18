@@ -129,6 +129,7 @@ async fn localhost_mock_server_http_client_and_assertions_roundtrip() {
                 enabled: true,
             },
         ],
+        extractors: vec![],
         timeout_ms: 5000,
         follow_redirects: true,
     };
@@ -241,6 +242,7 @@ async fn localhost_benchmark_computes_histogram_and_percentiles() {
             auth: AuthConfig::None,
             body: BodyConfig::None,
             assertions: vec![],
+            extractors: vec![],
             timeout_ms: 5000,
             follow_redirects: false,
         },

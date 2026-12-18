@@ -1,16 +1,18 @@
 import { Eye, EyeOff, Plus, Trash2, X } from "lucide-react";
 import { useState } from "react";
 import type { I18nDict } from "../../i18n";
-import type { EnvVariable, EnvironmentsFile } from "../../types/api";
+import type { EnvVariable, EnvironmentsFile, Locale } from "../../types/api";
+import { DynamicVarPopover } from "../http/DynamicVarPopover";
 
 interface EnvModalProps {
   dict: I18nDict;
+  locale: Locale;
   environments: EnvironmentsFile;
   onSave: (next: EnvironmentsFile) => Promise<void>;
   onClose: () => void;
 }
 
-export function EnvModal({ dict, environments, onSave, onClose }: EnvModalProps) {
+export function EnvModal({ dict, locale, environments, onSave, onClose }: EnvModalProps) {
   const [draft, setDraft] = useState<EnvironmentsFile>(() => structuredClone(environments));
   const [tabId, setTabId] = useState<string>(
     environments.activeId || environments.profiles[0]?.id || "dev"
@@ -36,15 +38,18 @@ export function EnvModal({ dict, environments, onSave, onClose }: EnvModalProps)
       style={{ backgroundColor: "var(--af-backdrop)" }}
     >
       <div className="w-full max-w-2xl rounded-xl border border-slate-700 bg-slate-900 shadow-2xl overflow-hidden flex flex-col max-h-[82vh]">
-        <div className="px-4 py-3 border-b border-slate-800 flex items-center justify-between">
+        <div className="px-4 py-3 border-b border-slate-800 flex items-center justify-between gap-2">
           <h3 className="text-sm font-semibold text-slate-100">{dict.envTitle}</h3>
-          <button
-            type="button"
-            onClick={onClose}
-            className="p-1 text-slate-400 hover:text-slate-100 cursor-pointer"
-          >
-            <X className="w-4 h-4" />
-          </button>
+          <div className="flex items-center gap-2">
+            <DynamicVarPopover dict={dict} locale={locale} />
+            <button
+              type="button"
+              onClick={onClose}
+              className="p-1 text-slate-400 hover:text-slate-100 cursor-pointer"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
         </div>
 
         <div className="px-4 pt-3 flex items-center gap-1.5 border-b border-slate-800 pb-2">

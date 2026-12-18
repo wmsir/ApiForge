@@ -7,11 +7,13 @@ import {
   DEFAULT_SETTINGS,
 } from "../data/defaults";
 import * as api from "../services/tauriBridge";
+import type { PinnedBaseline } from "../components/http/ResponseDiffView";
 import type {
   AppInfo,
   AppSettings,
   CollectionFile,
   EnvironmentsFile,
+  ExtractedVarResult,
   HistoryEntry,
   HttpRequestSpec,
   HttpResponseData,
@@ -60,6 +62,8 @@ export function useWorkbenchState() {
     rules: DEFAULT_MOCK_RULES,
   });
   const [toast, setToast] = useState<string | null>(null);
+  const [baseline, setBaseline] = useState<PinnedBaseline | null>(null);
+  const [autoApplyExtractors, setAutoApplyExtractors] = useState(false);
 
   const notify = (msg: string) => {
     setToast(msg);
@@ -116,12 +120,60 @@ export function useWorkbenchState() {
     };
   }, []);
 
-  const activeEnvVars = useMemo(() => {
-    const profile =
+  const activeProfile = useMemo(
+    () =>
       environments.profiles.find((p) => p.id === environments.activeId) ??
-      environments.profiles[0];
-    return profile?.variables ?? [];
-  }, [environments]);
+      environments.profiles[0] ??
+      null,
+    [environments]
+  );
+
+  const activeEnvVars = useMemo(() => activeProfile?.variables ?? [], [activeProfile]);
+  const activeEnvName = activeProfile?.name ?? "Default";
+
+  const applyExtractedVars = async (extracted: ExtractedVarResult[]) => {
+    const matched = extracted.filter((e) => e.matched && e.value !== null && e.targetVar.trim());
+    if (!activeProfile || matched.length === 0) return;
+    const nextVars = structuredClone(activeProfile.variables);
+    for (const item of matched) {
+      const key = item.targetVar.trim();
+      const val = item.value ?? "";
+      const existing = nextVars.find((v) => v.key.trim() === key);
+      if (existing) {
+        existing.value = val;
+        existing.enabled = true;
+        if (item.secret) existing.secret = true;
+      } else {
+        nextVars.push({ key, value: val, secret: item.secret, enabled: true });
+      }
+    }
+    const nextEnvs: EnvironmentsFile = {
+      ...environments,
+      profiles: environments.profiles.map((p) =>
+        p.id === activeProfile.id ? { ...p, variables: nextVars } : p
+      ),
+    };
+    const saved = await api.saveEnvironments(nextEnvs);
+    setEnvironments(saved);
+    notify(`Applied ${matched.length} extracted var(s) → ${activeProfile.name}`);
+  };
+
+  const refreshEnvironments = async () => {
+    const snap = await api.initWorkspace();
+    setEnvironments(snap.environments);
+  };
+
+  const pinBaseline = (formattedBody: string) => {
+    if (!response) return;
+    setBaseline({
+      bodyFormatted: formattedBody,
+      status: response.status,
+      statusText: response.statusText,
+      finalUrl: response.finalUrl,
+      envName: activeEnvName,
+      pinnedAt: new Date().toLocaleTimeString(),
+    });
+  };
 
   const sendHttp = async () => {
     setHttpLoading(true);
@@ -130,6 +182,9 @@ export function useWorkbenchState() {
       const res = await api.sendHttpRequest(activeRequest, activeEnvVars);
       setResponse(res);
       setHistory(await api.listHistory());
+      if (autoApplyExtractors && res.extractedVars && res.extractedVars.length > 0) {
+        await applyExtractedVars(res.extractedVars);
+      }
     } catch (err) {
       setHttpError(api.extractErrorMessage(err));
     } finally {
@@ -220,6 +275,7 @@ export function useWorkbenchState() {
         ? { mode: "raw", content: entry.requestBodyPreview, content_type: "application/json" }
         : { mode: "none" },
       assertions: [],
+      extractors: [],
       timeoutMs: settings.defaultTimeoutMs,
       followRedirects: settings.followRedirects,
     });
@@ -238,6 +294,7 @@ export function useWorkbenchState() {
     environments,
     setEnvironments,
     activeEnvVars,
+    activeEnvName,
     activeCollectionId,
     setActiveCollectionId,
     activeRequest,
@@ -245,6 +302,13 @@ export function useWorkbenchState() {
     response,
     httpError,
     httpLoading,
+    baseline,
+    pinBaseline,
+    clearBaseline: () => setBaseline(null),
+    autoApplyExtractors,
+    setAutoApplyExtractors,
+    applyExtractedVars,
+    refreshEnvironments,
     history,
     setHistory,
     license,

@@ -3,10 +3,12 @@ import { BenchmarkWorkbench } from "./components/benchmark/BenchmarkWorkbench";
 import { HttpWorkbench } from "./components/http/HttpWorkbench";
 import { MockWorkbench } from "./components/mock/MockWorkbench";
 import { EnvModal } from "./components/modals/EnvModal";
+import { ExportModal } from "./components/modals/ExportModal";
 import { ImportModal } from "./components/modals/ImportModal";
 import { LicenseModal } from "./components/modals/LicenseModal";
 import { SettingsModal } from "./components/modals/SettingsModal";
 import { ProxyWorkbench } from "./components/proxy/ProxyWorkbench";
+import { RunnerWorkbench } from "./components/runner/RunnerWorkbench";
 import { Sidebar } from "./components/Sidebar";
 import { StreamWorkbench } from "./components/stream/StreamWorkbench";
 import { TopBar } from "./components/TopBar";
@@ -23,6 +25,7 @@ export function App() {
 
   const [showEnv, setShowEnv] = useState(false);
   const [showImport, setShowImport] = useState(false);
+  const [exportColId, setExportColId] = useState<string | null>(null);
   const [showLicense, setShowLicense] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
 
@@ -63,6 +66,7 @@ export function App() {
           }}
           onCreateCollection={(n) => void wb.createCollection(n)}
           onCreateRequest={(cid) => void wb.createRequest(cid)}
+          onExportCollection={(cid) => setExportColId(cid)}
           onTrashCollection={(fn) => void wb.trashCollection(fn)}
           onChooseWorkspace={() => void wb.chooseWorkspace()}
           onOpenImport={() => setShowImport(true)}
@@ -80,11 +84,15 @@ export function App() {
           {wb.mode === "http" && (
             <HttpWorkbench
               dict={dict}
+              locale={locale}
               request={wb.activeRequest}
               envVariables={wb.activeEnvVars}
+              currentEnvName={wb.activeEnvName}
               response={wb.response}
               error={wb.httpError}
               loading={wb.httpLoading}
+              baseline={wb.baseline}
+              autoApplyExtractors={wb.autoApplyExtractors}
               onChange={wb.setActiveRequest}
               onSend={() => void wb.sendHttp()}
               onSave={() => void wb.saveActiveRequest()}
@@ -92,6 +100,21 @@ export function App() {
                 const cmd = await api.exportCurlCommand(wb.activeRequest, wb.activeEnvVars, true);
                 await navigator.clipboard?.writeText(cmd);
               }}
+              onPinBaseline={wb.pinBaseline}
+              onClearBaseline={wb.clearBaseline}
+              onApplyExtractedVars={(vars) => void wb.applyExtractedVars(vars)}
+              onToggleAutoApply={wb.setAutoApplyExtractors}
+              onNotify={wb.notify}
+            />
+          )}
+          {wb.mode === "runner" && (
+            <RunnerWorkbench
+              dict={dict}
+              collections={wb.collections}
+              activeCollectionId={wb.activeCollectionId}
+              envVariables={wb.activeEnvVars}
+              onRefreshEnvs={wb.refreshEnvironments}
+              onNotify={wb.notify}
             />
           )}
           {wb.mode === "stream" && (
@@ -142,6 +165,7 @@ export function App() {
       {showEnv && (
         <EnvModal
           dict={dict}
+          locale={locale}
           environments={wb.environments}
           onSave={async (next) => {
             const saved = await api.saveEnvironments(next);
@@ -167,6 +191,16 @@ export function App() {
             wb.setMode("http");
           }}
           onClose={() => setShowImport(false)}
+        />
+      )}
+
+      {exportColId && (
+        <ExportModal
+          dict={dict}
+          collections={wb.collections}
+          initialCollectionId={exportColId}
+          onNotify={wb.notify}
+          onClose={() => setExportColId(null)}
         />
       )}
 

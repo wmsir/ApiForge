@@ -1,0 +1,192 @@
+import { Check, Copy, Download, FileOutput, ShieldCheck, X } from "lucide-react";
+import { useEffect, useState } from "react";
+import type { I18nDict } from "../../i18n";
+import * as api from "../../services/tauriBridge";
+import type { CollectionFile, ExportFormat, ExportSpecResult } from "../../types/api";
+
+interface ExportModalProps {
+  dict: I18nDict;
+  collections: CollectionFile[];
+  initialCollectionId: string;
+  onNotify: (msg: string) => void;
+  onClose: () => void;
+}
+
+export function ExportModal({
+  dict,
+  collections,
+  initialCollectionId,
+  onNotify,
+  onClose,
+}: ExportModalProps) {
+  const [collectionId, setCollectionId] = useState(
+    initialCollectionId || collections[0]?.id || ""
+  );
+  const [format, setFormat] = useState<ExportFormat>("markdown");
+  const [maskSecrets, setMaskSecrets] = useState(true);
+  const [result, setResult] = useState<ExportSpecResult | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [copied, setCopied] = useState(false);
+
+  const selectedCol = collections.find((c) => c.id === collectionId) ?? collections[0];
+
+  useEffect(() => {
+    if (!collectionId) return;
+    let active = true;
+    setLoading(true);
+    setError(null);
+    void api
+      .exportCollectionSpec(collectionId, format, maskSecrets, selectedCol)
+      .then((res) => {
+        if (active) setResult(res);
+      })
+      .catch((err: unknown) => {
+        if (active) setError(api.extractErrorMessage(err));
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [collectionId, format, maskSecrets, selectedCol]);
+
+  const handleCopy = async () => {
+    if (!result) return;
+    await navigator.clipboard?.writeText(result.content);
+    setCopied(true);
+    setTimeout(() => setCopied(false), 1600);
+  };
+
+  const handleSave = async () => {
+    if (!result) return;
+    try {
+      const saved = await api.saveTextWithDialog(result.suggestedFilename, result.content);
+      if (saved) onNotify(`${dict.exportSaved}: ${saved}`);
+    } catch (err: unknown) {
+      onNotify(api.extractErrorMessage(err));
+    }
+  };
+
+  const formats: { id: ExportFormat; label: string }[] = [
+    { id: "markdown", label: dict.exportFormatMarkdown },
+    { id: "postman_v21", label: dict.exportFormatPostman },
+    { id: "open_api30", label: dict.exportFormatOpenApi },
+  ];
+
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center p-4"
+      style={{ backgroundColor: "var(--af-backdrop)" }}
+    >
+      <div className="w-full max-w-3xl rounded-xl border border-slate-700 bg-slate-900 shadow-2xl overflow-hidden flex flex-col max-h-[85vh]">
+        <div className="px-4 py-3 border-b border-slate-800 flex items-center justify-between">
+          <div className="flex items-center gap-2">
+            <FileOutput className="w-4 h-4 text-indigo-400" />
+            <h3 className="text-sm font-semibold text-slate-100">{dict.exportTitle}</h3>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            className="p-1 text-slate-400 hover:text-slate-100 cursor-pointer"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+
+        <div className="px-4 py-3 border-b border-slate-800 space-y-2.5">
+          <div className="flex items-center justify-between gap-2 flex-wrap">
+            <select
+              value={collectionId}
+              onChange={(e) => setCollectionId(e.target.value)}
+              className="h-8 px-2.5 text-xs rounded-md border border-slate-700 bg-slate-950 text-slate-100 outline-none"
+            >
+              {collections.map((c) => (
+                <option key={c.id} value={c.id}>
+                  {c.name} ({c.requests.length})
+                </option>
+              ))}
+            </select>
+
+            <div className="flex items-center gap-1.5">
+              {formats.map((f) => (
+                <button
+                  key={f.id}
+                  type="button"
+                  onClick={() => setFormat(f.id)}
+                  className={`px-2.5 py-1 rounded-md text-xs font-medium border cursor-pointer ${
+                    format === f.id
+                      ? "bg-indigo-500 text-white border-indigo-500"
+                      : "bg-slate-950 text-slate-300 border-slate-700 hover:border-indigo-500/50"
+                  }`}
+                >
+                  {f.label}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div className="flex items-center justify-between gap-2 flex-wrap">
+            <label className="flex items-center gap-2 text-xs text-slate-200 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={maskSecrets}
+                onChange={(e) => setMaskSecrets(e.target.checked)}
+                className="accent-indigo-500"
+              />
+              <ShieldCheck className="w-3.5 h-3.5 text-emerald-400" />
+              <span>{dict.exportMaskSecrets}</span>
+            </label>
+
+            {result && (
+              <span className="text-[11px] font-mono text-slate-400">
+                {result.suggestedFilename}
+              </span>
+            )}
+          </div>
+        </div>
+
+        <div className="flex-1 overflow-auto bg-slate-950 p-4">
+          {loading ? (
+            <div className="text-xs text-slate-400">Generating...</div>
+          ) : error ? (
+            <div className="text-xs font-mono text-rose-400">{error}</div>
+          ) : (
+            <pre className="text-xs font-mono text-slate-200 leading-relaxed whitespace-pre-wrap break-all">
+              {result?.content ?? ""}
+            </pre>
+          )}
+        </div>
+
+        <div className="px-4 py-3 border-t border-slate-800 flex justify-end gap-2">
+          <button
+            type="button"
+            onClick={onClose}
+            className="px-3 py-1.5 text-xs rounded-md border border-slate-700 text-slate-300 cursor-pointer"
+          >
+            {dict.close}
+          </button>
+          <button
+            type="button"
+            disabled={!result}
+            onClick={() => void handleCopy()}
+            className="px-3 py-1.5 text-xs rounded-md border border-slate-700 bg-slate-950 text-slate-200 hover:border-indigo-500/60 flex items-center gap-1.5 disabled:opacity-40 cursor-pointer"
+          >
+            {copied ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
+            <span>{copied ? dict.copied : dict.exportCopy}</span>
+          </button>
+          <button
+            type="button"
+            disabled={!result}
+            onClick={() => void handleSave()}
+            className="px-3.5 py-1.5 text-xs rounded-md bg-indigo-500 hover:bg-indigo-600 text-white font-semibold flex items-center gap-1.5 disabled:opacity-40 cursor-pointer"
+          >
+            <Download className="w-3.5 h-3.5" />
+            <span>{dict.exportSaveFile}</span>
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}

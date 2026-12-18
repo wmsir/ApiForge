@@ -15,66 +15,74 @@ pub fn xml_escape(input: &str) -> String {
     out
 }
 
-pub fn format_markdown_report(
-    collection_name: &str,
-    cancelled: bool,
-    total_steps: usize,
-    passed_steps: usize,
-    failed_steps: usize,
-    total_assertions: usize,
-    passed_assertions: usize,
-    total_duration_ms: u64,
-    steps: &[CollectionRunStepResult],
-) -> String {
+pub struct ReportSummary<'a> {
+    pub collection_name: &'a str,
+    pub cancelled: bool,
+    pub total_steps: usize,
+    pub passed_steps: usize,
+    pub failed_steps: usize,
+    pub total_assertions: usize,
+    pub passed_assertions: usize,
+    pub total_duration_ms: u64,
+    pub steps: &'a [CollectionRunStepResult],
+}
+
+pub fn format_markdown_report(s: &ReportSummary<'_>) -> String {
     let mut md = String::new();
-    let status_badge = if cancelled {
+    let status_badge = if s.cancelled {
         "CANCELLED"
-    } else if failed_steps == 0 {
+    } else if s.failed_steps == 0 {
         "PASS"
     } else {
         "FAIL"
     };
-    md.push_str(&format!("# ApiForge Collection Run Report — {collection_name}\n\n"));
+    md.push_str(&format!("# ApiForge Collection Run Report — {}\n\n", s.collection_name));
     md.push_str(&format!(
         "- **Status**: `{status_badge}`\n\
-         - **Steps**: {passed_steps}/{total_steps} passed ({failed_steps} failed)\n\
-         - **Assertions**: {passed_assertions}/{total_assertions} passed\n\
-         - **Total Duration**: {total_duration_ms} ms\n\n"
+         - **Steps**: {}/{} passed ({} failed)\n\
+         - **Assertions**: {}/{} passed\n\
+         - **Total Duration**: {} ms\n\n",
+        s.passed_steps,
+        s.total_steps,
+        s.failed_steps,
+        s.passed_assertions,
+        s.total_assertions,
+        s.total_duration_ms
     ));
 
     md.push_str("| # | Method | Name | Status | Latency | Assertions | Result |\n");
     md.push_str("|---|--------|------|--------|---------|------------|--------|\n");
-    for s in steps {
-        let code = s
+    for step in s.steps {
+        let code = step
             .status
             .map(|c| c.to_string())
             .unwrap_or_else(|| "ERR".to_string());
-        let a_pass = s.assertions.iter().filter(|a| a.passed).count();
-        let a_summary = format!("{a_pass}/{}", s.assertions.len());
-        let res = if s.passed { "PASS" } else { "FAIL" };
-        let clean_name = s.request_name.replace('|', "\\|");
+        let a_pass = step.assertions.iter().filter(|a| a.passed).count();
+        let a_summary = format!("{a_pass}/{}", step.assertions.len());
+        let res = if step.passed { "PASS" } else { "FAIL" };
+        let clean_name = step.request_name.replace('|', "\\|");
         md.push_str(&format!(
             "| {} | `{}` | {} | `{}` | {} ms | {} | **{}** |\n",
-            s.step_index + 1,
-            s.method,
+            step.step_index + 1,
+            step.method,
             clean_name,
             code,
-            s.duration_ms,
+            step.duration_ms,
             a_summary,
             res
         ));
     }
 
     let failed_details: Vec<&CollectionRunStepResult> =
-        steps.iter().filter(|s| !s.passed).collect();
+        s.steps.iter().filter(|step| !step.passed).collect();
     if !failed_details.is_empty() {
         md.push_str("\n## Failure Details\n\n");
-        for s in failed_details {
-            md.push_str(&format!("### {}. {} ({})\n", s.step_index + 1, s.request_name, s.method));
-            if let Some(err) = &s.error {
+        for step in failed_details {
+            md.push_str(&format!("### {}. {} ({})\n", step.step_index + 1, step.request_name, step.method));
+            if let Some(err) = &step.error {
                 md.push_str(&format!("- Error: `{err}`\n"));
             }
-            for a in s.assertions.iter().filter(|a| !a.passed) {
+            for a in step.assertions.iter().filter(|a| !a.passed) {
                 md.push_str(&format!(
                     "- Assertion `{:?}` target `{}` expected `{}` got `{}`\n",
                     a.kind, a.target, a.expected, a.actual
@@ -199,7 +207,18 @@ mod tests {
             },
         ];
 
-        let md = format_markdown_report("Smoke & Regression", false, 2, 1, 1, 1, 0, 130, &steps);
+        let summary = ReportSummary {
+            collection_name: "Smoke & Regression",
+            cancelled: false,
+            total_steps: 2,
+            passed_steps: 1,
+            failed_steps: 1,
+            total_assertions: 1,
+            passed_assertions: 0,
+            total_duration_ms: 130,
+            steps: &steps,
+        };
+        let md = format_markdown_report(&summary);
         assert!(md.contains("`FAIL`"));
         assert!(md.contains("Login <Auth>"));
         assert!(md.contains("## Failure Details"));

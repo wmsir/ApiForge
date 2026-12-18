@@ -2,6 +2,7 @@ import {
   ChevronDown,
   ChevronRight,
   Clock,
+  FileOutput,
   FolderGit2,
   FolderOpen,
   Import,
@@ -22,6 +23,7 @@ interface SidebarProps {
   onSelectRequest: (collectionId: string, req: HttpRequestSpec) => void;
   onCreateCollection: (name: string) => void;
   onCreateRequest: (collectionId: string) => void;
+  onExportCollection: (collectionId: string) => void;
   onTrashCollection: (fileName: string) => void;
   onChooseWorkspace: () => void;
   onOpenImport: () => void;
@@ -38,6 +40,7 @@ export function Sidebar({
   onSelectRequest,
   onCreateCollection,
   onCreateRequest,
+  onExportCollection,
   onTrashCollection,
   onChooseWorkspace,
   onOpenImport,
@@ -152,6 +155,14 @@ export function Sidebar({
                       className="p-1 text-slate-400 hover:text-indigo-400 cursor-pointer"
                     >
                       <Plus className="w-3 h-3" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => onExportCollection(col.id)}
+                      title={dict.exportCollection}
+                      className="p-1 text-slate-400 hover:text-indigo-400 cursor-pointer"
+                    >
+                      <FileOutput className="w-3 h-3" />
                     </button>
                     <button
                       type="button"

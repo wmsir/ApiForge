@@ -1,39 +1,67 @@
-import { Check, Copy, Save, Send } from "lucide-react";
+import { Check, Code2, Copy, Save, Send } from "lucide-react";
 import { useMemo, useState } from "react";
 import type { I18nDict } from "../../i18n";
-import type { EnvVariable, HttpRequestSpec, HttpResponseData } from "../../types/api";
+import type {
+  EnvVariable,
+  ExtractedVarResult,
+  HttpRequestSpec,
+  HttpResponseData,
+  Locale,
+} from "../../types/api";
 import { interpolatePreviewUrl } from "../../utils/interpolation";
+import { CodeSnippetModal } from "./CodeSnippetModal";
+import { DynamicVarPopover } from "./DynamicVarPopover";
 import { RequestTabs } from "./RequestTabs";
+import type { PinnedBaseline } from "./ResponseDiffView";
 import { ResponsePanel } from "./ResponsePanel";
 
 const METHODS = ["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"];
 
 interface HttpWorkbenchProps {
   dict: I18nDict;
+  locale: Locale;
   request: HttpRequestSpec;
   envVariables: EnvVariable[];
+  currentEnvName: string;
   response: HttpResponseData | null;
   error: string | null;
   loading: boolean;
+  baseline: PinnedBaseline | null;
+  autoApplyExtractors: boolean;
   onChange: (next: HttpRequestSpec) => void;
   onSend: () => void;
   onSave: () => void;
   onCopyCurl: () => Promise<void>;
+  onPinBaseline: (formattedBody: string) => void;
+  onClearBaseline: () => void;
+  onApplyExtractedVars: (vars: ExtractedVarResult[]) => void;
+  onToggleAutoApply: (next: boolean) => void;
+  onNotify: (msg: string) => void;
 }
 
 export function HttpWorkbench({
   dict,
+  locale,
   request,
   envVariables,
+  currentEnvName,
   response,
   error,
   loading,
+  baseline,
+  autoApplyExtractors,
   onChange,
   onSend,
   onSave,
   onCopyCurl,
+  onPinBaseline,
+  onClearBaseline,
+  onApplyExtractedVars,
+  onToggleAutoApply,
+  onNotify,
 }: HttpWorkbenchProps) {
   const [copied, setCopied] = useState(false);
+  const [showCode, setShowCode] = useState(false);
 
   const previewUrl = useMemo(
     () => interpolatePreviewUrl(request.url, request.params, envVariables),
@@ -46,18 +74,51 @@ export function HttpWorkbench({
     setTimeout(() => setCopied(false), 1600);
   };
 
+  const handleAddExtractor = (expression: string, targetVar: string) => {
+    const existing = request.extractors ?? [];
+    onChange({
+      ...request,
+      extractors: [
+        ...existing,
+        {
+          id: `ext-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
+          enabled: true,
+          name: targetVar,
+          source: "json_path",
+          expression,
+          targetVar,
+          secret: false,
+        },
+      ],
+    });
+    onNotify(`${dict.extractorAdded}: ${targetVar}`);
+  };
+
   return (
     <div className="flex-1 flex flex-col min-h-0 min-w-0">
       <div className="p-3 border-b border-slate-800 bg-slate-900/70 space-y-2">
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-2 flex-wrap">
           <input
             value={request.name}
             onChange={(e) => onChange({ ...request, name: e.target.value })}
-            className="px-2 py-1 text-xs font-medium rounded border border-transparent hover:border-slate-700 focus:border-indigo-500 bg-transparent text-slate-200 outline-none w-52"
+            className="px-2 py-1 text-xs font-medium rounded border border-transparent hover:border-slate-700 focus:border-indigo-500 bg-transparent text-slate-200 outline-none w-48"
           />
-          <div className="flex-1 text-[11px] font-mono text-slate-500 truncate">
+          <div className="flex-1 text-[11px] font-mono text-slate-500 truncate min-w-24">
             {dict.resolvedPreview}: <span className="text-slate-300">{previewUrl}</span>
           </div>
+          <DynamicVarPopover
+            dict={dict}
+            locale={locale}
+            onSelect={(token) => onChange({ ...request, url: `${request.url}${token}` })}
+          />
+          <button
+            type="button"
+            onClick={() => setShowCode(true)}
+            className="px-2.5 py-1 text-xs rounded-md border border-slate-700 bg-slate-950 text-slate-300 hover:border-indigo-500/60 hover:text-indigo-400 flex items-center gap-1 cursor-pointer"
+          >
+            <Code2 className="w-3.5 h-3.5 text-indigo-400" />
+            <span>{dict.generateCode}</span>
+          </button>
           <button
             type="button"
             onClick={handleCopy}
@@ -112,9 +173,31 @@ export function HttpWorkbench({
           <RequestTabs dict={dict} request={request} onChange={onChange} />
         </div>
         <div className="flex flex-col min-h-0 bg-slate-950/40">
-          <ResponsePanel dict={dict} response={response} error={error} loading={loading} />
+          <ResponsePanel
+            dict={dict}
+            response={response}
+            error={error}
+            loading={loading}
+            baseline={baseline}
+            currentEnvName={currentEnvName}
+            onPinBaseline={onPinBaseline}
+            onClearBaseline={onClearBaseline}
+            onAddExtractor={handleAddExtractor}
+            onApplyExtractedVars={onApplyExtractedVars}
+            autoApplyExtractors={autoApplyExtractors}
+            onToggleAutoApply={onToggleAutoApply}
+          />
         </div>
       </div>
+
+      {showCode && (
+        <CodeSnippetModal
+          dict={dict}
+          request={request}
+          envVariables={envVariables}
+          onClose={() => setShowCode(false)}
+        />
+      )}
     </div>
   );
 }

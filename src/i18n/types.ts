@@ -3,6 +3,7 @@ export interface I18nDict {
   appSubtitle: string;
   previewBadge: string;
   modeHttp: string;
+  modeRunner: string;
   modeStream: string;
   modeProxy: string;
   modeMock: string;
@@ -35,6 +36,7 @@ export interface I18nDict {
   tabBody: string;
   tabGraphql: string;
   tabAssertions: string;
+  tabExtract: string;
   authNone: string;
   authBearer: string;
   authBasic: string;
@@ -128,4 +130,70 @@ export interface I18nDict {
   updateFailed: string;
   resolvedPreview: string;
   deleteConfirm: string;
+  // v0.2.0 Code Generator
+  generateCode: string;
+  codeModalTitle: string;
+  maskSecretsToggle: string;
+  maskSecretsHint: string;
+  copyCode: string;
+  // v0.2.0 Dynamic Built-in Variables
+  dynamicVars: string;
+  dynamicVarsHint: string;
+  insertVar: string;
+  // v0.2.0 Extractors & Collection Runner
+  extractSource: string;
+  extractExpression: string;
+  extractTargetVar: string;
+  extractSecret: string;
+  extractEmptyHint: string;
+  extractedVarsTitle: string;
+  applyToEnv: string;
+  appliedToEnv: string;
+  autoApplyExtractors: string;
+  addAsExtractor: string;
+  extractorAdded: string;
+  runnerTitle: string;
+  runnerSelectCollection: string;
+  runnerDelayMs: string;
+  runnerStopOnFailure: string;
+  runnerPersistVars: string;
+  runnerRun: string;
+  runnerRunning: string;
+  runnerCancel: string;
+  runnerSelectAll: string;
+  runnerSelectNone: string;
+  runnerSteps: string;
+  runnerPassed: string;
+  runnerFailed: string;
+  runnerAssertions: string;
+  runnerDuration: string;
+  runnerExportMd: string;
+  runnerExportJunit: string;
+  runnerCopyReport: string;
+  runnerSaveReport: string;
+  runnerNoResult: string;
+  // v0.2.0 JSONPath & Diff
+  jsonPathPlaceholder: string;
+  jsonPathMatches: string;
+  jsonPathInvalid: string;
+  respDiff: string;
+  pinBaseline: string;
+  baselinePinned: string;
+  clearBaseline: string;
+  diffNoBaseline: string;
+  diffIdentical: string;
+  diffAdded: string;
+  diffRemoved: string;
+  diffBaselineLabel: string;
+  diffCurrentLabel: string;
+  // v0.2.0 Collection Exporter
+  exportCollection: string;
+  exportTitle: string;
+  exportFormatMarkdown: string;
+  exportFormatPostman: string;
+  exportFormatOpenApi: string;
+  exportMaskSecrets: string;
+  exportCopy: string;
+  exportSaveFile: string;
+  exportSaved: string;
 }

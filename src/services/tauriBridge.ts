@@ -44,7 +44,7 @@ export async function getAppInfo(): Promise<AppInfo> {
   if (!isTauriRuntime()) {
     return {
       name: "ApiForge",
-      version: typeof __APP_VERSION__ !== "undefined" ? __APP_VERSION__ : "0.1.1",
+      version: typeof __APP_VERSION__ !== "undefined" ? __APP_VERSION__ : "0.2.0",
       identifier: "cn.fwpt.apiforge",
       workspacePath: "./apiforge-preview-workspace",
     };
@@ -271,3 +271,5 @@ export async function cancelBenchmark(runId: string): Promise<boolean> {
   if (!isTauriRuntime()) return true;
   return invoke<boolean>("cancel_benchmark", { runId });
 }
+
+export * from "./v2Bridge";

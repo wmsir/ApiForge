@@ -2,6 +2,15 @@
 
 All notable changes to **ApiForge (棱镜接口)** will be documented in this file.
 
+## [0.2.0] - 2026-12-18
+
+### Added
+- **8-Language Client Code Snippet Generator**: One-click code generation modal (`</>`) in HTTP Workbench supporting Bash cURL, PowerShell `Invoke-RestMethod`, JavaScript `fetch`, TypeScript `axios`, Python `requests`, Go `net/http`, Rust `reqwest`, and Java 11+ `HttpClient`, with a default-ON **Mask Secrets** toggle preserving `{{secret_var}}` placeholders or `<REDACTED>`.
+- **Dynamic Built-in Variables Engine**: Synchronized Rust + TypeScript support for `{{$uuid}}`, `{{$guid}}`, `{{$timestamp}}`, `{{$timestampMs}}`, `{{$isoTimestamp}}`, `{{$randomInt}}`, `{{$randomString}}`, `{{$randomHex}}`, and `{{$randomEmail}}`, freshly resolved on every HTTP send, benchmark iteration, and collection runner step, plus a compact `{{$}}` quick-insert popover.
+- **Chained Response Extractors & Automated Collection Runner**: Added backward-compatible `extractors` (`JSONPath`, `Header`, `Regex`) on requests with 1-click/auto-apply to active environment, plus a dedicated **Runner (集合巡检)** workbench with sequential execution, chained run-scoped variables, delay/stop-on-failure/cancel controls, and CI-ready **Markdown** & **JUnit XML** reports.
+- **Response JSONPath Live Query & Two-Response Diff**: Inline JSONPath filter bar (`$.data.items[*].id`, `$..key`, `['key']`) with live match counts and `+ Extract Var` shortcut, plus **Pin Baseline** and line-level LCS **Diff** comparison across environments.
+- **Bidirectional Collection Spec Exporter**: Export any YAML collection to structured **Markdown Docs**, **Postman v2.1 JSON**, or **OpenAPI 3.0.3 YAML** (with inferred JSON schemas and strict sensitive header/secret redaction) with preview, copy, and save-to-file support.
+
 ## [0.1.1] - 2026-12-17
 
 ### Added

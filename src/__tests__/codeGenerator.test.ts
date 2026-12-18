@@ -1,0 +1,141 @@
+import { describe, expect, it } from "vitest";
+import type { EnvVariable, HttpRequestSpec } from "../types/api";
+import { CODE_TARGETS, generateCodeSnippet, type CodeTarget } from "../utils/codeGenerator";
+
+const ENV_VARS: EnvVariable[] = [
+  { key: "baseUrl", value: "https://api.example.com", secret: false, enabled: true },
+  { key: "apiToken", value: "sk-live-super-secret-999", secret: true, enabled: true },
+  { key: "dbPass", value: "p@ssword-secret-42", secret: true, enabled: true },
+  { key: "apiKeyVal", value: "ak-secret-777", secret: true, enabled: true },
+];
+
+const POST_JSON_REQ: HttpRequestSpec = {
+  id: "r-post",
+  name: "Create Order",
+  method: "POST",
+  url: "{{baseUrl}}/v1/orders",
+  params: [{ key: "dryRun", value: "false", enabled: true }],
+  headers: [{ key: "X-Trace", value: "trace-1", enabled: true }],
+  auth: { type: "bearer", token: "{{apiToken}}" },
+  body: { mode: "json", content: '{"sku":"PRO-1","qty":2}' },
+  assertions: [],
+  extractors: [],
+  timeoutMs: 15000,
+  followRedirects: true,
+};
+
+describe("Multi-language code snippet generator", () => {
+  it("exposes all 8 target languages", () => {
+    const ids: CodeTarget[] = CODE_TARGETS.map((t) => t.id);
+    expect(ids).toEqual([
+      "curl",
+      "powershell",
+      "javascript-fetch",
+      "typescript-axios",
+      "python-requests",
+      "go-http",
+      "rust-reqwest",
+      "java-httpclient",
+    ]);
+  });
+
+  it("generates idiomatic snippets for all 8 targets and masks secret vars by default", () => {
+    const expectedMarkers: Record<CodeTarget, string> = {
+      curl: "curl -X POST",
+      powershell: "Invoke-RestMethod",
+      "javascript-fetch": "await fetch(",
+      "typescript-axios": "axios.request(",
+      "python-requests": "requests.request(",
+      "go-http": "http.NewRequest(",
+      "rust-reqwest": "reqwest::Client::new()",
+      "java-httpclient": "HttpClient.newHttpClient()",
+    };
+
+    for (const [target, marker] of Object.entries(expectedMarkers) as [CodeTarget, string][]) {
+      const masked = generateCodeSnippet(POST_JSON_REQ, ENV_VARS, target, { maskSecrets: true });
+      expect(masked, `${target} marker`).toContain(marker);
+      expect(masked, `${target} url`).toContain("https://api.example.com/v1/orders?dryRun=false");
+      expect(masked, `${target} preserves placeholder`).toContain("{{apiToken}}");
+      expect(masked, `${target} hides raw secret`).not.toContain("sk-live-super-secret-999");
+
+      const unmasked = generateCodeSnippet(POST_JSON_REQ, ENV_VARS, target, { maskSecrets: false });
+      expect(unmasked, `${target} unmasked`).toContain("sk-live-super-secret-999");
+    }
+  });
+
+  it("handles Basic Auth, ApiKey query/header, FormUrlEncoded, Raw, and GraphQL bodies", () => {
+    const basicReq: HttpRequestSpec = {
+      ...POST_JSON_REQ,
+      method: "GET",
+      auth: { type: "basic", username: "admin", password: "{{dbPass}}" },
+      body: { mode: "none" },
+    };
+    const jsMasked = generateCodeSnippet(basicReq, ENV_VARS, "javascript-fetch", {
+      maskSecrets: true,
+    });
+    expect(jsMasked).toContain("Basic <REDACTED>");
+    expect(jsMasked).not.toContain("p@ssword-secret-42");
+
+    const curlMasked = generateCodeSnippet(basicReq, ENV_VARS, "curl", { maskSecrets: true });
+    expect(curlMasked).toContain("-u 'admin:{{dbPass}}'");
+
+    const apiKeyQueryReq: HttpRequestSpec = {
+      ...POST_JSON_REQ,
+      method: "GET",
+      params: [],
+      auth: { type: "api_key", key: "key", value: "{{apiKeyVal}}", in_location: "query" },
+      body: { mode: "none" },
+    };
+    const pyMasked = generateCodeSnippet(apiKeyQueryReq, ENV_VARS, "python-requests", {
+      maskSecrets: true,
+    });
+    expect(pyMasked).toContain("?key={{apiKeyVal}}");
+    expect(pyMasked).not.toContain("ak-secret-777");
+
+    const formReq: HttpRequestSpec = {
+      ...POST_JSON_REQ,
+      auth: { type: "none" },
+      body: {
+        mode: "form",
+        fields: [
+          { key: "grant_type", value: "client_credentials", enabled: true },
+          { key: "scope", value: "read write", enabled: true },
+        ],
+      },
+    };
+    expect(generateCodeSnippet(formReq, ENV_VARS, "javascript-fetch")).toContain("URLSearchParams");
+    expect(generateCodeSnippet(formReq, ENV_VARS, "rust-reqwest")).toContain(".form(&[");
+
+    const gqlReq: HttpRequestSpec = {
+      ...POST_JSON_REQ,
+      auth: { type: "none" },
+      body: {
+        mode: "graphql",
+        query: "query { viewer { id } }",
+        variables: '{"limit":5}',
+      },
+    };
+    const axiosGql = generateCodeSnippet(gqlReq, ENV_VARS, "typescript-axios");
+    expect(axiosGql).toContain("query { viewer { id } }");
+    expect(axiosGql).toContain('"limit": 5');
+
+    const rawReq: HttpRequestSpec = {
+      ...POST_JSON_REQ,
+      auth: { type: "none" },
+      body: { mode: "raw", content: "<ping/>", content_type: "application/xml" },
+    };
+    const javaRaw = generateCodeSnippet(rawReq, ENV_VARS, "java-httpclient");
+    expect(javaRaw).toContain("application/xml");
+    expect(javaRaw).toContain("<ping/>");
+  });
+
+  it("scrubs raw secret values even if pasted literally instead of using {{var}}", () => {
+    const literalReq: HttpRequestSpec = {
+      ...POST_JSON_REQ,
+      auth: { type: "bearer", token: "sk-live-super-secret-999" },
+    };
+    const out = generateCodeSnippet(literalReq, ENV_VARS, "go-http", { maskSecrets: true });
+    expect(out).not.toContain("sk-live-super-secret-999");
+    expect(out).toContain("<REDACTED>");
+  });
+});

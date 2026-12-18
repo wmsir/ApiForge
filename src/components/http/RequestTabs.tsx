@@ -3,8 +3,9 @@ import type { I18nDict } from "../../i18n";
 import type { HttpRequestSpec } from "../../types/api";
 import { KeyValueEditor } from "../KeyValueEditor";
 import { AssertionsEditor, AuthEditor, BodyEditor } from "./AuthBodyEditors";
+import { ExtractorsEditor } from "./ExtractorsEditor";
 
-type TabId = "params" | "headers" | "auth" | "body" | "graphql" | "assertions";
+type TabId = "params" | "headers" | "auth" | "body" | "graphql" | "assertions" | "extract";
 
 interface RequestTabsProps {
   dict: I18nDict;
@@ -22,6 +23,11 @@ export function RequestTabs({ dict, request, onChange }: RequestTabsProps) {
     { id: "body", label: dict.tabBody },
     { id: "graphql", label: dict.tabGraphql },
     { id: "assertions", label: dict.tabAssertions, count: request.assertions.filter((a) => a.enabled).length },
+    {
+      id: "extract",
+      label: dict.tabExtract,
+      count: (request.extractors ?? []).filter((e) => e.enabled).length,
+    },
   ];
 
   return (
@@ -120,6 +126,10 @@ export function RequestTabs({ dict, request, onChange }: RequestTabsProps) {
 
         {tab === "assertions" && (
           <AssertionsEditor dict={dict} request={request} onChange={onChange} />
+        )}
+
+        {tab === "extract" && (
+          <ExtractorsEditor dict={dict} request={request} onChange={onChange} />
         )}
       </div>
     </div>
