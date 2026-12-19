@@ -244,7 +244,7 @@
   "autoCheckUpdates": "Controlla automaticamente gli aggiornamenti all'avvio",
   "telemetryToggle": "Invia statistiche anonime su dispositivo e versione",
   "telemetryHint": "Vengono inviati solo SO, versione e lingua per la stabilità — mai URL, intestazioni o segreti.",
-  "aboutTagline": "Pure Rustls · Git YAML locale · Ed25519 offline",
+  "aboutTagline": "Prestazioni native · Git YAML locale · Ed25519 offline",
   "toastAppliedExtracted": "Applicate {count} variabili estratte → {env}",
   "toastSavedFile": "Salvato {file}",
   "toastTrashedFile": "{file} spostato nel cestino",

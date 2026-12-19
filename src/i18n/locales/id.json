@@ -244,7 +244,7 @@
   "autoCheckUpdates": "Periksa pembaruan secara otomatis saat mulai",
   "telemetryToggle": "Kirim statistik perangkat & versi anonim",
   "telemetryHint": "Hanya OS, versi, dan bahasa yang dikirim untuk stabilitas—tidak pernah URL, header, atau rahasia.",
-  "aboutTagline": "Pure Rustls · Git YAML Lokal · Ed25519 Offline",
+  "aboutTagline": "Performa Asli · Git YAML Lokal · Ed25519 Offline",
   "toastAppliedExtracted": "Menerapkan {count} variabel terekstrak → {env}",
   "toastSavedFile": "Disimpan {file}",
   "toastTrashedFile": "{file} dipindahkan ke sampah",

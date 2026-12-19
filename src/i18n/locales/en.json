@@ -244,7 +244,7 @@
   "autoCheckUpdates": "Automatically check for updates on startup",
   "telemetryToggle": "Send anonymous device & version statistics",
   "telemetryHint": "Only OS, app version, and locale are reported to improve stability—never URLs, headers, or secrets.",
-  "aboutTagline": "Pure Rustls · Local-First Git YAML · Offline Ed25519",
+  "aboutTagline": "Native Performance · Local-First Git YAML · Offline Ed25519",
   "toastAppliedExtracted": "Applied {count} extracted var(s) → {env}",
   "toastSavedFile": "Saved {file}",
   "toastTrashedFile": "Moved {file} to OS Trash",

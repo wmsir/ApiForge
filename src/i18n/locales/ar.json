@@ -244,7 +244,7 @@
   "autoCheckUpdates": "التحقق التلقائي من التحديثات عند البدء",
   "telemetryToggle": "إرسال إحصائيات مجهولة للجهاز والإصدار",
   "telemetryHint": "يُرسل فقط نظام التشغيل والإصدار واللغة لتحسين الاستقرار — دون أي عناوين أو ترويسات أو أسرار.",
-  "aboutTagline": "Pure Rustls · Git YAML محلي أولاً · Ed25519 دون اتصال",
+  "aboutTagline": "أداء أصلي فائق · Git YAML محلي أولاً · ترخيص Ed25519 دون اتصال",
   "toastAppliedExtracted": "تم تطبيق {count} متغير مستخرج ← {env}",
   "toastSavedFile": "تم حفظ {file}",
   "toastTrashedFile": "تم نقل {file} إلى سلة المحذوفات",

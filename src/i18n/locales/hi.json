@@ -244,7 +244,7 @@
   "autoCheckUpdates": "प्रारंभ होने पर स्वचालित रूप से अपडेट जांचें",
   "telemetryToggle": "अनाम डिवाइस और संस्करण आंकड़े भेजें",
   "telemetryHint": "स्थिरता सुधारने के लिए केवल OS, संस्करण और भाषा भेजी जाती है—कभी URL, हेडर या गुप्त मान नहीं।",
-  "aboutTagline": "Pure Rustls · लोकल-फ़र्स्ट Git YAML · ऑफ़लाइन Ed25519",
+  "aboutTagline": "हाई-स्पीड लोकल इंजन · लोकल-फ़र्स्ट Git YAML · ऑफ़लाइन Ed25519",
   "toastAppliedExtracted": "{count} निकाले गए वेरिएबल लागू किए गए → {env}",
   "toastSavedFile": "{file} सहेजा गया",
   "toastTrashedFile": "{file} को ट्रैश में भेजा गया",

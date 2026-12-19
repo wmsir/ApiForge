@@ -244,7 +244,7 @@
   "autoCheckUpdates": "Başlangıçta güncellemeleri otomatik denetle",
   "telemetryToggle": "Anonim cihaz ve sürüm istatistikleri gönder",
   "telemetryHint": "Kararlılığı artırmak için yalnızca işletim sistemi, sürüm ve dil gönderilir; URL, başlık veya gizli bilgi asla gönderilmez.",
-  "aboutTagline": "Pure Rustls · Yerel Öncelikli Git YAML · Çevrimdışı Ed25519",
+  "aboutTagline": "Yüksek Yerel Performans · Yerel Öncelikli Git YAML · Çevrimdışı Ed25519",
   "toastAppliedExtracted": "{count} çıkarılan değişken uygulandı → {env}",
   "toastSavedFile": "{file} kaydedildi",
   "toastTrashedFile": "{file} çöp kutusuna taşındı",

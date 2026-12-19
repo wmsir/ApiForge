@@ -244,7 +244,7 @@
   "autoCheckUpdates": "Автоматически проверять обновления при запуске",
   "telemetryToggle": "Отправлять анонимную статистику устройства и версии",
   "telemetryHint": "Передаются только ОС, версия и язык для повышения стабильности — никогда URL, заголовки или секреты.",
-  "aboutTagline": "Pure Rustls · Локальный Git YAML · Офлайн Ed25519",
+  "aboutTagline": "Высокая производительность · Локальный Git YAML · Офлайн Ed25519",
   "toastAppliedExtracted": "Применено переменных ({count}) → {env}",
   "toastSavedFile": "Сохранено: {file}",
   "toastTrashedFile": "Файл {file} перемещён в корзину",

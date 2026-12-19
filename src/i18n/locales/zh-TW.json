@@ -244,7 +244,7 @@
   "autoCheckUpdates": "啟動時自動檢查更新",
   "telemetryToggle": "傳送匿名裝置與版本統計",
   "telemetryHint": "僅回報系統、版本與語系以改善穩定性，絕不收集任何網址、標頭或機密。",
-  "aboutTagline": "純 Rustls · 本機優先 Git YAML · 離線 Ed25519",
+  "aboutTagline": "離線極速原生 · 本機優先 Git YAML · 離線數位憑證授權",
   "toastAppliedExtracted": "已套用 {count} 個擷取變數 → {env}",
   "toastSavedFile": "已儲存 {file}",
   "toastTrashedFile": "已將 {file} 移至系統資源回收筒",

@@ -244,7 +244,7 @@
   "autoCheckUpdates": "Tự động kiểm tra cập nhật khi khởi động",
   "telemetryToggle": "Gửi thống kê thiết bị và phiên bản ẩn danh",
   "telemetryHint": "Chỉ gửi hệ điều hành, phiên bản và ngôn ngữ để cải thiện độ ổn định — không bao giờ thu thập URL, tiêu đề hay khóa bí mật.",
-  "aboutTagline": "Pure Rustls · Git YAML cục bộ · Ed25519 ngoại tuyến",
+  "aboutTagline": "Hiệu năng gốc · Git YAML cục bộ · Ed25519 ngoại tuyến",
   "toastAppliedExtracted": "Đã áp dụng {count} biến trích xuất → {env}",
   "toastSavedFile": "Đã lưu {file}",
   "toastTrashedFile": "Đã chuyển {file} vào thùng rác",

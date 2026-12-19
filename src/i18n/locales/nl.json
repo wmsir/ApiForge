@@ -244,7 +244,7 @@
   "autoCheckUpdates": "Automatisch controleren op updates bij opstarten",
   "telemetryToggle": "Anonieme apparaat- en versiestatistieken verzenden",
   "telemetryHint": "Alleen OS, versie en taal worden verzonden voor stabiliteit—nooit URL's, headers of geheimen.",
-  "aboutTagline": "Pure Rustls · Lokaal-eerst Git YAML · Offline Ed25519",
+  "aboutTagline": "Hoge prestaties · Lokaal-eerst Git YAML · Offline Ed25519",
   "toastAppliedExtracted": "{count} geëxtraheerde variabele(n) toegepast → {env}",
   "toastSavedFile": "{file} opgeslagen",
   "toastTrashedFile": "{file} naar prullenbak verplaatst",

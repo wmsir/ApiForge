@@ -244,7 +244,7 @@
   "autoCheckUpdates": "起動時に自動でアップデートを確認",
   "telemetryToggle": "匿名のデバイス・バージョン統計を送信",
   "telemetryHint": "安定性向上のため OS・バージョン・言語のみ送信します。URL・ヘッダー・機密情報は一切送信しません。",
-  "aboutTagline": "Pure Rustls · ローカル優先 Git YAML · オフライン Ed25519",
+  "aboutTagline": "高速ネイティブ · ローカル優先 Git YAML · オフライン Ed25519",
   "toastAppliedExtracted": "{count} 件の抽出変数を適用しました → {env}",
   "toastSavedFile": "{file} を保存しました",
   "toastTrashedFile": "{file} をゴミ箱へ移動しました",

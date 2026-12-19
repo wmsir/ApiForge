@@ -244,7 +244,7 @@
   "autoCheckUpdates": "시작 시 자동으로 업데이트 확인",
   "telemetryToggle": "익명 장치 및 버전 통계 전송",
   "telemetryHint": "안정성 개선을 위해 OS, 버전, 언어만 전송하며 URL, 헤더, 시크릿은 절대 수집하지 않습니다.",
-  "aboutTagline": "Pure Rustls · 로컬 우선 Git YAML · 오프라인 Ed25519",
+  "aboutTagline": "고성능 네이티브 · 로컬 우선 Git YAML · 오프라인 Ed25519",
   "toastAppliedExtracted": "추출 변수 {count}개를 환경에 적용 → {env}",
   "toastSavedFile": "{file} 저장됨",
   "toastTrashedFile": "{file}을(를) 휴지통으로 이동함",
