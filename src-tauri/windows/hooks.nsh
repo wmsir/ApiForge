@@ -1,4 +1,4 @@
-; ApiForge NSIS Installer Hooks
+﻿; ApiForge NSIS Installer Hooks
 ; FWPT Standard NSIS UI & Overwrite-Upgrade Hooks
 ; - Right-aligned crisp 3x header banner + HALFTONE HiDPI smoothing (Welcome / Finish / Header)
 ; - Default-selected overwrite upgrade on PageReinstall (keeps settings & data; uninstall optional)
@@ -9,6 +9,8 @@
 !define /ifndef MUI_CUSTOMFUNCTION_UNGUIINIT un.FWPT_UnGuiInit
 !define /ifndef MUI_PAGE_CUSTOMFUNCTION_SHOW FWPT_WelcomeShow
 !define /ifndef MUI_PAGE_CUSTOMFUNCTION_LEAVE FWPT_WelcomeLeave
+!define /ifndef MUI_LANGDLL_WINDOWTITLE "Installer Language / 选择安装语言"
+!define /ifndef MUI_LANGDLL_INFO "Please select a language / 请选择安装语言："
 
 !macro NSIS_HOOK_PREFINISHPAGE
   !define /ifndef FWPT_HAS_PREFINISHPAGE

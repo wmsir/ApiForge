@@ -106,7 +106,13 @@ export function LicenseModal({
             {license.licenseId && (
               <div className="font-mono text-[11px] text-slate-400">
                 {dict.licenseIdLabel}: {license.licenseId} · {dict.licenseEditionLabel}:{" "}
-                {license.edition?.toUpperCase()} · {dict.licenseSeatsLabel}: {license.seats} ·{" "}
+                {license.edition?.toLowerCase() === "business" ||
+                license.edition?.toLowerCase() === "enterprise"
+                  ? dict.licenseEditionBusiness
+                  : license.edition?.toLowerCase() === "pro" || !license.edition
+                    ? dict.licenseEditionPro
+                    : license.edition}{" "}
+                · {dict.licenseSeatsLabel}: {license.seats} ·{" "}
                 {dict.licenseExpiresLabel}: {license.expiresAt ?? dict.licensePerpetual}
               </div>
             )}

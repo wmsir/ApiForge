@@ -97,7 +97,7 @@
   "benchErrorRate": "錯誤率",
   "benchHistogram": "狀態碼分佈圖",
   "proLockedTitle": "需要 ApiForge Pro 離線授權",
-  "proLockedDesc": "本機攔截代理、Mock 伺服器與多執行緒壓測受離線 Ed25519 驗證保護。",
+  "proLockedDesc": "本機攔截代理、Mock 伺服器與多執行緒壓測受離線數位憑證驗證保護。",
   "unlockPro": "啟用專業版授權",
   "envTitle": "多環境變數管理",
   "envSecret": "機密",
@@ -108,7 +108,7 @@
   "importPlaceholder": "貼上 cURL 指令、Postman v2.1 JSON 或 OpenAPI 3.0 YAML/JSON...",
   "importAsCurl": "解析為請求",
   "importAsSpec": "匯入 YAML 集合",
-  "licenseTitle": "離線 Ed25519 專業版授權",
+  "licenseTitle": "離線數位憑證專業版授權",
   "licensePlaceholder": "輸入 AF-、FWP- 旗艦通票或 AF1- 授權碼",
   "activate": "啟用授權",
   "deactivate": "停用授權",
@@ -239,7 +239,7 @@
   "licenseExpiresLabel": "到期日",
   "licensePerpetual": "永久有效",
   "licenseDevBuildHint": "開發金鑰建置（接受 license-tool issue --dev 測試碼）",
-  "licenseSuitePassHint": "支援 ApiForge Pro (AF-)、FWPT 全能通票 (FWP-) 及離線 Ed25519 (AF1-) 金鑰。",
+  "licenseSuitePassHint": "支援 ApiForge Pro (AF-)、FWPT 全能通票 (FWP-) 及離線數位憑證 (AF1-) 金鑰。",
   "licensePurchaseLink": "取得專業版 / FWP- 全能通票",
   "autoCheckUpdates": "啟動時自動檢查更新",
   "telemetryToggle": "傳送匿名裝置與版本統計",
@@ -263,5 +263,8 @@
   "dynRandomInt": "隨機整數 (1000–999999)",
   "dynRandomString": "12 字元隨機英數",
   "dynRandomHex": "16 字元小寫十六進位",
-  "dynRandomEmail": "隨機測試電子郵件"
+  "dynRandomEmail": "隨機測試電子郵件",
+  "licenseEditionPro": "專業版",
+  "licenseEditionBusiness": "企業版",
+  "onlineVerifyFailed": "啟用碼線上驗證失敗（HTTP {status}）"
 }

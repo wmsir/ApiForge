@@ -1,3 +1,5 @@
+import { fmt, getDict } from "../i18n";
+
 const FWPT_LICENSE_API = "https://fwpt.cn/api/v1/inquiry/license";
 const APIFORGE_DEVICE_KEY = "apiforge_device_id_v1";
 const APIFORGE_ONLINE_LIC_KEY = "apiforge_online_license_v1";
@@ -57,7 +59,9 @@ export async function resolveOnlineLicenseKey(
     data?: { signedToken?: string; licenseCode?: string };
   };
   if (!resp.ok || json.code !== "00000" || !json.data?.signedToken) {
-    throw new Error(json.message || `Online license verification failed (HTTP ${resp.status})`);
+    throw new Error(
+      json.message || fmt(getDict().onlineVerifyFailed, { status: resp.status })
+    );
   }
   try {
     localStorage.setItem(

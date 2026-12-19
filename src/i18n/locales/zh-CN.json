@@ -108,7 +108,7 @@
   "importPlaceholder": "粘贴 cURL 命令，或 Postman v2.1 JSON / OpenAPI 3.0 YAML/JSON 内容...",
   "importAsCurl": "解析为当前请求",
   "importAsSpec": "导入为 YAML 集合",
-  "licenseTitle": "离线 Ed25519 专业版授权",
+  "licenseTitle": "离线数字证书专业版授权",
   "licensePlaceholder": "输入 AF-、FWP- 全能旗舰通票或 AF1- 授权码",
   "activate": "激活授权",
   "deactivate": "取消激活",
@@ -239,7 +239,7 @@
   "licenseExpiresLabel": "到期时间",
   "licensePerpetual": "永久有效",
   "licenseDevBuildHint": "开发签名构建（接受 license-tool issue --dev 签发的测试码）",
-  "licenseSuitePassHint": "支持 ApiForge 专业版 (AF-)、FWPT 全能旗舰通票 (FWP-) 以及离线 Ed25519 (AF1-) 授权码。",
+  "licenseSuitePassHint": "支持 ApiForge 专业版 (AF-)、FWPT 全能旗舰通票 (FWP-) 以及离线数字证书 (AF1-) 授权码。",
   "licensePurchaseLink": "获取专业版 / FWP- 全能通票",
   "autoCheckUpdates": "启动时自动检查更新",
   "telemetryToggle": "发送匿名设备与版本统计",
@@ -263,5 +263,8 @@
   "dynRandomInt": "随机整数 (1000–999999)",
   "dynRandomString": "12 位随机字母数字",
   "dynRandomHex": "16 位小写十六进制",
-  "dynRandomEmail": "随机测试邮箱"
+  "dynRandomEmail": "随机测试邮箱",
+  "licenseEditionPro": "专业版",
+  "licenseEditionBusiness": "企业版",
+  "onlineVerifyFailed": "激活码在线验证失败（HTTP {status}）"
 }
