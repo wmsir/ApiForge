@@ -1,61 +1,61 @@
 @import "tailwindcss";
 
 /*
- * ApiForge (棱镜接口) 3-Theme Precision Instrument System:
- * - light   (明亮): crisp daylight alabaster canvas + Cobalt-Indigo (#4F46E5) primary accent
+ * ApiForge (棱镜接口) — FWPT Unified Studio 3-Theme Precision Instrument System:
+ * - light   (明亮): FWPT gallery-paper canvas (#FAF8FF/#FFFFFF) + Precision Cobalt (#004CCD/#0F62FE)
  * - eyecare (护眼): low-blue-light warm sage paper + deep teal-indigo ink
- * - dark    (深色): deep precision obsidian cockpit + luminous Indigo (#6366F1)
+ * - dark    (深色): FWPT deep slate cockpit (#11131C/#191B24/#1D1F28) + Precision Cobalt
  */
 :root,
 :root[data-theme="light"] {
   color-scheme: light;
-  --color-slate-950: #f8fafc;
+  --color-slate-950: #faf8ff;
   --color-slate-900: #ffffff;
-  --color-slate-800: #e8eef6;
-  --color-slate-700: #cbd5e1;
-  --color-slate-600: #94a3b8;
-  --color-slate-500: #64748b;
-  --color-slate-400: #475569;
-  --color-slate-300: #334155;
-  --color-slate-200: #1e293b;
-  --color-slate-100: #0f172a;
+  --color-slate-800: #ecedfa;
+  --color-slate-700: #d8d9e6;
+  --color-slate-600: #c3c6d8;
+  --color-slate-500: #737687;
+  --color-slate-400: #55596b;
+  --color-slate-300: #424656;
+  --color-slate-200: #2e303a;
+  --color-slate-100: #191b24;
 
-  --color-indigo-950: #eef2ff;
-  --color-indigo-900: #e0e7ff;
-  --color-indigo-800: #c7d2fe;
-  --color-indigo-600: #4338ca;
-  --color-indigo-500: #4f46e5;
-  --color-indigo-400: #6366f1;
-  --color-indigo-300: #4338ca;
-  --color-indigo-200: #3730a3;
-  --color-indigo-100: #312e81;
+  --color-indigo-950: #f2f3ff;
+  --color-indigo-900: #dbe1ff;
+  --color-indigo-800: #b4c5ff;
+  --color-indigo-600: #004ccd;
+  --color-indigo-500: #0f62fe;
+  --color-indigo-400: #0f62fe;
+  --color-indigo-300: #004ccd;
+  --color-indigo-200: #2b4388;
+  --color-indigo-100: #002979;
 
-  --color-emerald-950: #ecfdf5;
-  --color-emerald-600: #047857;
+  --color-emerald-950: #d1fae5;
+  --color-emerald-600: #065f46;
   --color-emerald-500: #059669;
   --color-emerald-400: #059669;
-  --color-emerald-300: #047857;
+  --color-emerald-300: #065f46;
 
-  --color-amber-950: #fffbeb;
-  --color-amber-600: #b45309;
-  --color-amber-500: #d97706;
-  --color-amber-400: #d97706;
-  --color-amber-300: #b45309;
+  --color-amber-950: #fef3c7;
+  --color-amber-600: #78350f;
+  --color-amber-500: #b45309;
+  --color-amber-400: #b45309;
+  --color-amber-300: #78350f;
 
-  --color-rose-950: #fff1f2;
-  --color-rose-900: #ffe4e6;
-  --color-rose-500: #e11d48;
-  --color-rose-400: #e11d48;
-  --color-rose-300: #be123c;
+  --color-rose-950: #ffdad6;
+  --color-rose-900: #ffdad6;
+  --color-rose-500: #ba1a1a;
+  --color-rose-400: #ba1a1a;
+  --color-rose-300: #93000a;
 
   --color-sky-500: #0284c7;
   --color-sky-400: #0284c7;
   --color-violet-400: #7c3aed;
 
-  --af-backdrop: rgba(15, 23, 42, 0.36);
-  --af-scroll-track: #f1f5f9;
-  --af-scroll-thumb: #cbd5e1;
-  --af-scroll-hover: #94a3b8;
+  --af-backdrop: rgba(25, 27, 36, 0.42);
+  --af-scroll-track: #f2f3ff;
+  --af-scroll-thumb: #c3c6d8;
+  --af-scroll-hover: #737687;
 }
 
 :root[data-theme="eyecare"] {
@@ -111,12 +111,23 @@
 
 :root[data-theme="dark"] {
   color-scheme: dark;
-  --color-indigo-500: #6366f1;
-  --color-indigo-600: #4f46e5;
-  --af-backdrop: rgba(2, 6, 23, 0.72);
-  --af-scroll-track: #020617;
-  --af-scroll-thumb: #334155;
-  --af-scroll-hover: #475569;
+  --color-slate-950: #11131c;
+  --color-slate-900: #191b24;
+  --color-slate-800: #1d1f28;
+  --color-slate-700: #272a33;
+  --color-slate-600: #424656;
+  --color-slate-500: #8c90a2;
+  --color-slate-400: #c3c6d8;
+  --color-slate-300: #dfe1f5;
+  --color-slate-200: #e1e1ee;
+  --color-slate-100: #faf8ff;
+  --color-indigo-600: #004ccd;
+  --color-indigo-500: #0f62fe;
+  --color-indigo-400: #b4c5ff;
+  --af-backdrop: rgba(11, 14, 22, 0.74);
+  --af-scroll-track: #11131c;
+  --af-scroll-thumb: #32343e;
+  --af-scroll-hover: #424656;
 }
 
 @layer base {
