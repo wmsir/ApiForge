@@ -1,4 +1,5 @@
 import type { EnvVariable, HttpRequestSpec, KeyValueItem } from "../types/api";
+import { applyPathParams } from "./pathParams";
 
 export const SECRET_MASK = "••••••••";
 
@@ -117,11 +118,12 @@ export function interpolateTemplate(
 }
 
 export function redactSecrets(input: string, vars: EnvVariable[], replacement = SECRET_MASK): string {
+  const secrets = vars
+    .filter((v) => v.enabled && v.secret && v.value.length > 0)
+    .sort((a, b) => b.value.length - a.value.length);
   let out = input;
-  for (const v of vars) {
-    if (v.enabled && v.secret && v.value.length > 0) {
-      out = out.split(v.value).join(replacement);
-    }
+  for (const v of secrets) {
+    out = out.replaceAll(v.value, replacement);
   }
   return out;
 }
@@ -129,9 +131,15 @@ export function redactSecrets(input: string, vars: EnvVariable[], replacement = 
 export function interpolatePreviewUrl(
   url: string,
   params: KeyValueItem[],
-  vars: EnvVariable[]
+  vars: EnvVariable[],
+  pathParams: KeyValueItem[] = []
 ): string {
-  let base = interpolateTemplate(url, vars);
+  const interpolatedPathParams = pathParams.map((p) => ({
+    ...p,
+    key: interpolateTemplate(p.key, vars),
+    value: interpolateTemplate(p.value, vars),
+  }));
+  let base = applyPathParams(interpolateTemplate(url, vars), interpolatedPathParams);
   const enabledParams = params.filter((p) => p.enabled && p.key.trim().length > 0);
   if (enabledParams.length > 0) {
     const sep = base.includes("?") ? "&" : "?";
@@ -189,17 +197,28 @@ export function interpolateRequestSpec(
           }
         : req.body.mode === "form"
           ? { mode: "form" as const, fields: mapKv(req.body.fields) }
-          : req.body.mode === "graphql"
+          : req.body.mode === "multipart"
             ? {
-                mode: "graphql" as const,
-                query: interpolateTemplate(req.body.query, vars, options),
-                variables: interpolateTemplate(req.body.variables, vars, options),
+                mode: "multipart" as const,
+                fields: req.body.fields.map((f) => ({
+                  ...f,
+                  key: interpolateTemplate(f.key, vars, options),
+                  value: interpolateTemplate(f.value, vars, options),
+                  contentType: interpolateTemplate(f.contentType, vars, options),
+                })),
               }
-            : { mode: "none" as const };
+            : req.body.mode === "graphql"
+              ? {
+                  mode: "graphql" as const,
+                  query: interpolateTemplate(req.body.query, vars, options),
+                  variables: interpolateTemplate(req.body.variables, vars, options),
+                }
+              : { mode: "none" as const };
 
   return {
     ...req,
     url: interpolateTemplate(req.url, vars, options),
+    pathParams: mapKv(req.pathParams ?? []),
     params: mapKv(req.params),
     headers: mapKv(req.headers),
     auth,

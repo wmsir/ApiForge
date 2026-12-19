@@ -1,12 +1,13 @@
-use serde_json::{json, Value};
-
 use crate::error::ApiForgeError;
 use crate::models::{
     AuthConfig, BodyConfig, CollectionFile, EnvVariable, ExportFormat, ExportSpecResult,
-    HttpRequestSpec, KeyValueItem,
+    KeyValueItem,
 };
-use crate::net::redact::{is_sensitive_header, REDACTED_VALUE};
+use crate::net::redact::{
+    is_sensitive_header, is_sensitive_query_param, redact_url_query, REDACTED_VALUE,
+};
 use crate::workspace::export_openapi::export_openapi_30;
+use crate::workspace::export_postman::export_postman_v21;
 use crate::workspace::yaml_store::sanitize_file_stem;
 
 pub(crate) fn is_template_placeholder(val: &str) -> bool {
@@ -30,12 +31,31 @@ pub(crate) fn mask_header_if_needed(h: &KeyValueItem, mask_secrets: bool) -> Str
     }
 }
 
+pub(crate) fn mask_param_if_needed(key: &str, value: &str, mask_secrets: bool) -> String {
+    if mask_secrets && is_sensitive_query_param(key) {
+        mask_value_if_needed(value, true)
+    } else {
+        value.to_string()
+    }
+}
+
+pub(crate) fn mask_url_if_needed(raw_url: &str, mask_secrets: bool) -> String {
+    if !mask_secrets {
+        return raw_url.to_string();
+    }
+    redact_url_query(raw_url)
+}
+
 pub(crate) fn scrub_secret_env_values(input: &str, env_vars: &[EnvVariable]) -> String {
+    let mut secrets: Vec<&str> = env_vars
+        .iter()
+        .filter(|v| v.secret && !v.value.is_empty())
+        .map(|v| v.value.as_str())
+        .collect();
+    secrets.sort_by_key(|a| std::cmp::Reverse(a.len()));
     let mut out = input.to_string();
-    for v in env_vars {
-        if v.secret && !v.value.is_empty() {
-            out = out.replace(&v.value, REDACTED_VALUE);
-        }
+    for secret in secrets {
+        out = out.replace(secret, REDACTED_VALUE);
     }
     out
 }
@@ -98,7 +118,7 @@ fn export_markdown(col: &CollectionFile, mask_secrets: bool) -> String {
                 i + 1,
                 req.method.to_uppercase(),
                 req.name,
-                req.url
+                mask_url_if_needed(&req.url, mask_secrets)
             ));
         }
         md.push('\n');
@@ -106,11 +126,19 @@ fn export_markdown(col: &CollectionFile, mask_secrets: bool) -> String {
 
     for (i, req) in col.requests.iter().enumerate() {
         md.push_str(&format!("---\n\n## {}. {}\n\n", i + 1, req.name));
-        md.push_str(&format!("```http\n{} {}\n```\n\n", req.method.to_uppercase(), req.url));
+        if !req.description.trim().is_empty() {
+            md.push_str(&format!("{}\n\n", req.description.trim()));
+        }
+        md.push_str(&format!(
+            "```http\n{} {}\n```\n\n",
+            req.method.to_uppercase(),
+            mask_url_if_needed(&req.url, mask_secrets)
+        ));
         append_md_auth(&mut md, &req.auth, mask_secrets);
-        append_md_kv(&mut md, "Query Parameters", &req.params, false);
-        append_md_kv(&mut md, "Headers", &req.headers, mask_secrets);
-        append_md_body(&mut md, &req.body);
+        append_md_kv(&mut md, "Path Parameters", &req.path_params, mask_secrets, false);
+        append_md_kv(&mut md, "Query Parameters", &req.params, mask_secrets, false);
+        append_md_kv(&mut md, "Headers", &req.headers, mask_secrets, true);
+        append_md_body(&mut md, &req.body, mask_secrets);
 
         if !req.assertions.is_empty() {
             md.push_str("### Assertions\n\n| Kind | Target | Expected | Enabled |\n|------|--------|----------|---------|\n");
@@ -152,9 +180,14 @@ fn append_md_auth(md: &mut String, auth: &AuthConfig, mask_secrets: bool) {
             ));
         }
         AuthConfig::Basic { username, password } => {
+            let safe_user = if password.is_empty() {
+                mask_value_if_needed(username, mask_secrets)
+            } else {
+                username.clone()
+            };
             md.push_str(&format!(
                 "**Auth**: Basic (`{}` : `{}`)\n\n",
-                username,
+                safe_user,
                 mask_value_if_needed(password, mask_secrets)
             ));
         }
@@ -169,7 +202,13 @@ fn append_md_auth(md: &mut String, auth: &AuthConfig, mask_secrets: bool) {
     }
 }
 
-fn append_md_kv(md: &mut String, title: &str, items: &[KeyValueItem], mask_secrets: bool) {
+fn append_md_kv(
+    md: &mut String,
+    title: &str,
+    items: &[KeyValueItem],
+    mask_secrets: bool,
+    is_header: bool,
+) {
     let active: Vec<&KeyValueItem> = items
         .iter()
         .filter(|i| i.enabled && !i.key.trim().is_empty())
@@ -179,13 +218,18 @@ fn append_md_kv(md: &mut String, title: &str, items: &[KeyValueItem], mask_secre
     }
     md.push_str(&format!("### {title}\n\n| Key | Value |\n|-----|-------|\n"));
     for item in active {
-        let val = mask_header_if_needed(item, mask_secrets).replace('|', "\\|");
+        let masked = if is_header {
+            mask_header_if_needed(item, mask_secrets)
+        } else {
+            mask_param_if_needed(&item.key, &item.value, mask_secrets)
+        };
+        let val = masked.replace('|', "\\|");
         md.push_str(&format!("| `{}` | `{}` |\n", item.key, val));
     }
     md.push('\n');
 }
 
-fn append_md_body(md: &mut String, body: &BodyConfig) {
+fn append_md_body(md: &mut String, body: &BodyConfig, mask_secrets: bool) {
     match body {
         BodyConfig::None => {}
         BodyConfig::Json { content } => {
@@ -197,135 +241,41 @@ fn append_md_body(md: &mut String, body: &BodyConfig) {
             md.push_str(&format!("### Request Body (`{content_type}`)\n\n```\n{content}\n```\n\n"));
         }
         BodyConfig::Form { fields } => {
-            append_md_kv(md, "Form Body (`application/x-www-form-urlencoded`)", fields, false);
+            append_md_kv(
+                md,
+                "Form Body (`application/x-www-form-urlencoded`)",
+                fields,
+                mask_secrets,
+                false,
+            );
+        }
+        BodyConfig::Multipart { fields } => {
+            let active: Vec<_> = fields
+                .iter()
+                .filter(|f| f.enabled && !f.key.trim().is_empty())
+                .collect();
+            if !active.is_empty() {
+                md.push_str("### Multipart Body (`multipart/form-data`)\n\n| Key | Type | Value | Content-Type |\n|-----|------|-------|--------------|\n");
+                for f in active {
+                    let raw_val = if f.field_type.eq_ignore_ascii_case("file") {
+                        f.value.clone()
+                    } else {
+                        mask_param_if_needed(&f.key, &f.value, mask_secrets)
+                    };
+                    let val = raw_val.replace('|', "\\|");
+                    md.push_str(&format!(
+                        "| `{}` | `{}` | `{}` | `{}` |\n",
+                        f.key, f.field_type, val, f.content_type
+                    ));
+                }
+                md.push('\n');
+            }
         }
         BodyConfig::Graphql { query, variables } => {
             md.push_str(&format!(
                 "### GraphQL Query\n\n```graphql\n{query}\n```\n\n```json\n{variables}\n```\n\n"
             ));
         }
-    }
-}
-
-fn export_postman_v21(col: &CollectionFile, mask_secrets: bool) -> Result<String, ApiForgeError> {
-    let items: Vec<Value> = col
-        .requests
-        .iter()
-        .map(|req| build_postman_item(req, mask_secrets))
-        .collect();
-
-    let doc = json!({
-        "info": {
-            "_postman_id": col.id,
-            "name": col.name,
-            "description": col.description,
-            "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
-        },
-        "item": items
-    });
-    Ok(serde_json::to_string_pretty(&doc)?)
-}
-
-fn build_postman_item(req: &HttpRequestSpec, mask_secrets: bool) -> Value {
-    let headers: Vec<Value> = req
-        .headers
-        .iter()
-        .filter(|h| !h.key.trim().is_empty())
-        .map(|h| {
-            json!({
-                "key": h.key,
-                "value": mask_header_if_needed(h, mask_secrets),
-                "disabled": !h.enabled
-            })
-        })
-        .collect();
-
-    let query: Vec<Value> = req
-        .params
-        .iter()
-        .filter(|p| !p.key.trim().is_empty())
-        .map(|p| json!({ "key": p.key, "value": p.value, "disabled": !p.enabled }))
-        .collect();
-
-    let mut raw_url = req.url.clone();
-    let enabled_q: Vec<String> = req
-        .params
-        .iter()
-        .filter(|p| p.enabled && !p.key.trim().is_empty())
-        .map(|p| format!("{}={}", p.key, p.value))
-        .collect();
-    if !enabled_q.is_empty() {
-        let sep = if raw_url.contains('?') { '&' } else { '?' };
-        raw_url = format!("{raw_url}{sep}{}", enabled_q.join("&"));
-    }
-
-    let mut request_obj = json!({
-        "method": req.method.to_uppercase(),
-        "header": headers,
-        "url": { "raw": raw_url, "query": query }
-    });
-
-    if let Some(auth_val) = build_postman_auth(&req.auth, mask_secrets) {
-        request_obj["auth"] = auth_val;
-    }
-    if let Some(body_val) = build_postman_body(&req.body) {
-        request_obj["body"] = body_val;
-    }
-
-    json!({
-        "name": req.name,
-        "request": request_obj
-    })
-}
-
-fn build_postman_auth(auth: &AuthConfig, mask_secrets: bool) -> Option<Value> {
-    match auth {
-        AuthConfig::None => None,
-        AuthConfig::Bearer { token } => Some(json!({
-            "type": "bearer",
-            "bearer": [{ "key": "token", "value": mask_value_if_needed(token, mask_secrets), "type": "string" }]
-        })),
-        AuthConfig::Basic { username, password } => Some(json!({
-            "type": "basic",
-            "basic": [
-                { "key": "username", "value": username, "type": "string" },
-                { "key": "password", "value": mask_value_if_needed(password, mask_secrets), "type": "string" }
-            ]
-        })),
-        AuthConfig::ApiKey { key, value, in_location } => Some(json!({
-            "type": "apikey",
-            "apikey": [
-                { "key": "key", "value": key, "type": "string" },
-                { "key": "value", "value": mask_value_if_needed(value, mask_secrets), "type": "string" },
-                { "key": "in", "value": in_location, "type": "string" }
-            ]
-        })),
-    }
-}
-
-fn build_postman_body(body: &BodyConfig) -> Option<Value> {
-    match body {
-        BodyConfig::None => None,
-        BodyConfig::Json { content } => Some(json!({
-            "mode": "raw",
-            "raw": content,
-            "options": { "raw": { "language": "json" } }
-        })),
-        BodyConfig::Raw { content, .. } => Some(json!({
-            "mode": "raw",
-            "raw": content,
-            "options": { "raw": { "language": "text" } }
-        })),
-        BodyConfig::Form { fields } => Some(json!({
-            "mode": "urlencoded",
-            "urlencoded": fields.iter().map(|f| json!({
-                "key": f.key, "value": f.value, "disabled": !f.enabled
-            })).collect::<Vec<_>>()
-        })),
-        BodyConfig::Graphql { query, variables } => Some(json!({
-            "mode": "graphql",
-            "graphql": { "query": query, "variables": variables }
-        })),
     }
 }
 

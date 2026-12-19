@@ -1,0 +1,180 @@
+use crate::models::{
+    AssertionRule, AuthConfig, BodyConfig, EnvVariable, HttpRequestSpec, KeyValueItem,
+    MultipartField, ResponseExtractor,
+};
+use crate::net::redact::{
+    is_sensitive_query_param, redact_headers, redact_query_params, redact_url_query, REDACTED_VALUE,
+};
+use crate::workspace::env::redact_secrets_in_text;
+
+/// Produces a sanitized copy of `HttpRequestSpec` safe to store in Request History.
+pub fn redact_request_for_history(
+    request: &HttpRequestSpec,
+    env_vars: &[EnvVariable],
+) -> HttpRequestSpec {
+    let url = redact_url_query(&redact_secrets_in_text(&request.url, env_vars));
+    let path_params = redact_query_params(
+        request
+            .path_params
+            .iter()
+            .map(|p| KeyValueItem {
+                key: p.key.clone(),
+                value: redact_secrets_in_text(&p.value, env_vars),
+                enabled: p.enabled,
+            })
+            .collect(),
+    );
+    let params = redact_query_params(
+        request
+            .params
+            .iter()
+            .map(|p| KeyValueItem {
+                key: p.key.clone(),
+                value: redact_secrets_in_text(&p.value, env_vars),
+                enabled: p.enabled,
+            })
+            .collect(),
+    );
+    let headers = redact_headers(
+        request
+            .headers
+            .iter()
+            .map(|h| KeyValueItem {
+                key: h.key.clone(),
+                value: redact_secrets_in_text(&h.value, env_vars),
+                enabled: h.enabled,
+            })
+            .collect(),
+    );
+    let auth = match &request.auth {
+        AuthConfig::None => AuthConfig::None,
+        AuthConfig::Bearer { token } => AuthConfig::Bearer {
+            token: if token.is_empty() {
+                String::new()
+            } else {
+                REDACTED_VALUE.to_string()
+            },
+        },
+        AuthConfig::Basic { username, password } => AuthConfig::Basic {
+            username: if password.is_empty() && !username.is_empty() {
+                REDACTED_VALUE.to_string()
+            } else {
+                redact_secrets_in_text(username, env_vars)
+            },
+            password: if password.is_empty() {
+                String::new()
+            } else {
+                REDACTED_VALUE.to_string()
+            },
+        },
+        AuthConfig::ApiKey {
+            key,
+            value,
+            in_location,
+        } => AuthConfig::ApiKey {
+            key: key.clone(),
+            value: if value.is_empty() {
+                String::new()
+            } else {
+                REDACTED_VALUE.to_string()
+            },
+            in_location: in_location.clone(),
+        },
+    };
+    let body = match &request.body {
+        BodyConfig::None => BodyConfig::None,
+        BodyConfig::Json { content } => BodyConfig::Json {
+            content: redact_secrets_in_text(content, env_vars),
+        },
+        BodyConfig::Raw {
+            content,
+            content_type,
+        } => BodyConfig::Raw {
+            content: redact_secrets_in_text(content, env_vars),
+            content_type: content_type.clone(),
+        },
+        BodyConfig::Form { fields } => BodyConfig::Form {
+            fields: redact_query_params(
+                fields
+                    .iter()
+                    .map(|f| KeyValueItem {
+                        key: f.key.clone(),
+                        value: redact_secrets_in_text(&f.value, env_vars),
+                        enabled: f.enabled,
+                    })
+                    .collect(),
+            ),
+        },
+        BodyConfig::Multipart { fields } => BodyConfig::Multipart {
+            fields: fields
+                .iter()
+                .map(|f| {
+                    let value = if f.field_type.eq_ignore_ascii_case("file") {
+                        redact_secrets_in_text(&f.value, env_vars)
+                    } else {
+                        let scrubbed = redact_secrets_in_text(&f.value, env_vars);
+                        if is_sensitive_query_param(&f.key) && !scrubbed.is_empty() {
+                            REDACTED_VALUE.to_string()
+                        } else {
+                            scrubbed
+                        }
+                    };
+                    MultipartField {
+                        key: f.key.clone(),
+                        value,
+                        field_type: f.field_type.clone(),
+                        content_type: f.content_type.clone(),
+                        enabled: f.enabled,
+                    }
+                })
+                .collect(),
+        },
+        BodyConfig::Graphql { query, variables } => BodyConfig::Graphql {
+            query: redact_secrets_in_text(query, env_vars),
+            variables: redact_secrets_in_text(variables, env_vars),
+        },
+    };
+    let assertions = request
+        .assertions
+        .iter()
+        .map(|a| AssertionRule {
+            id: a.id.clone(),
+            kind: a.kind.clone(),
+            target: redact_secrets_in_text(&a.target, env_vars),
+            expected: redact_secrets_in_text(&a.expected, env_vars),
+            enabled: a.enabled,
+        })
+        .collect();
+    let extractors = request
+        .extractors
+        .iter()
+        .map(|e| ResponseExtractor {
+            id: e.id.clone(),
+            enabled: e.enabled,
+            name: e.name.clone(),
+            source: e.source.clone(),
+            expression: redact_secrets_in_text(&e.expression, env_vars),
+            target_var: e.target_var.clone(),
+            secret: e.secret,
+        })
+        .collect();
+
+    HttpRequestSpec {
+        id: request.id.clone(),
+        name: request.name.clone(),
+        method: request.method.clone(),
+        url,
+        path_params,
+        params,
+        headers,
+        auth,
+        body,
+        assertions,
+        extractors,
+        timeout_ms: request.timeout_ms,
+        follow_redirects: request.follow_redirects,
+        verify_tls: request.verify_tls,
+        use_cookie_jar: request.use_cookie_jar,
+        description: redact_secrets_in_text(&request.description, env_vars),
+    }
+}

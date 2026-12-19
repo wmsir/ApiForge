@@ -138,4 +138,101 @@ describe("Multi-language code snippet generator", () => {
     expect(out).not.toContain("sk-live-super-secret-999");
     expect(out).toContain("<REDACTED>");
   });
+
+  it("substitutes pathParams across targets while preserving ports, encoding, and secret masks", () => {
+    const pathReq: HttpRequestSpec = {
+      ...POST_JSON_REQ,
+      method: "GET",
+      url: "https://api.example.com:8443/v1/orgs/:orgId/orders/{orderId}",
+      pathParams: [
+        { key: "orgId", value: "{{apiToken}}", enabled: true },
+        { key: "orderId", value: "ord/42", enabled: true },
+        { key: "unused", value: "ignored", enabled: false },
+      ],
+      params: [{ key: "expand", value: "items", enabled: true }],
+      auth: { type: "none" },
+      body: { mode: "none" },
+    };
+
+    const maskedCurl = generateCodeSnippet(pathReq, ENV_VARS, "curl", { maskSecrets: true });
+    expect(maskedCurl).toContain(
+      "https://api.example.com:8443/v1/orgs/{{apiToken}}/orders/ord%2F42?expand=items"
+    );
+    expect(maskedCurl).not.toContain("sk-live-super-secret-999");
+
+    const unmaskedJs = generateCodeSnippet(pathReq, ENV_VARS, "javascript-fetch", {
+      maskSecrets: false,
+    });
+    expect(unmaskedJs).toContain(
+      "https://api.example.com:8443/v1/orgs/sk-live-super-secret-999/orders/ord%2F42?expand=items"
+    );
+  });
+
+  it("generates multipart FormData / -F snippets across all 8 targets and respects verifyTls=false", () => {
+    const mpReq: HttpRequestSpec = {
+      ...POST_JSON_REQ,
+      url: "{{baseUrl}}/v1/buckets/:bucket/upload",
+      pathParams: [{ key: "bucket", value: "docs", enabled: true }],
+      params: [],
+      auth: { type: "none" },
+      verifyTls: false,
+      body: {
+        mode: "multipart",
+        fields: [
+          { key: "title", value: "release-notes", fieldType: "text", contentType: "", enabled: true },
+          { key: "token", value: "{{apiToken}}", fieldType: "text", contentType: "", enabled: true },
+          { key: "skipMe", value: "off", fieldType: "text", contentType: "", enabled: false },
+          {
+            key: "attachment",
+            value: "/tmp/logo.png",
+            fieldType: "file",
+            contentType: "image/png",
+            enabled: true,
+          },
+        ],
+      },
+    };
+
+    const curlOut = generateCodeSnippet(mpReq, ENV_VARS, "curl", { maskSecrets: true });
+    expect(curlOut).toContain("curl -k -X POST 'https://api.example.com/v1/buckets/docs/upload'");
+    expect(curlOut).toContain("-F 'title=release-notes'");
+    expect(curlOut).toContain("-F 'token={{apiToken}}'");
+    expect(curlOut).toContain("-F 'attachment=@/tmp/logo.png;type=image/png'");
+    expect(curlOut).not.toContain("skipMe");
+    expect(curlOut).not.toContain("sk-live-super-secret-999");
+
+    const psOut = generateCodeSnippet(mpReq, ENV_VARS, "powershell", { maskSecrets: true });
+    expect(psOut).toContain("$form = @{");
+    expect(psOut).toContain("Get-Item -Path '/tmp/logo.png'");
+    expect(psOut).toContain("-Form $form");
+
+    const jsOut = generateCodeSnippet(mpReq, ENV_VARS, "javascript-fetch", { maskSecrets: true });
+    expect(jsOut).toContain("const body = new FormData();");
+    expect(jsOut).toContain('body.append("title", "release-notes");');
+    expect(jsOut).toContain('body.append("attachment", new Blob([""]), "/tmp/logo.png");');
+    expect(jsOut).not.toContain("sk-live-super-secret-999");
+
+    const tsOut = generateCodeSnippet(mpReq, ENV_VARS, "typescript-axios", { maskSecrets: true });
+    expect(tsOut).toContain("const formData = new FormData();");
+    expect(tsOut).toContain('formData.append("attachment", new Blob([""]), "/tmp/logo.png");');
+    expect(tsOut).toContain("data: formData,");
+
+    const pyOut = generateCodeSnippet(mpReq, ENV_VARS, "python-requests", { maskSecrets: true });
+    expect(pyOut).toContain('files = {');
+    expect(pyOut).toContain('open("/tmp/logo.png", "rb")');
+    expect(pyOut).toContain("data=payload, files=files");
+
+    const goOut = generateCodeSnippet(mpReq, ENV_VARS, "go-http", { maskSecrets: true });
+    expect(goOut).toContain("multipart.NewWriter(&body)");
+    expect(goOut).toContain('w.CreateFormFile("attachment", "/tmp/logo.png")');
+    expect(goOut).toContain("w.FormDataContentType()");
+
+    const rustOut = generateCodeSnippet(mpReq, ENV_VARS, "rust-reqwest", { maskSecrets: true });
+    expect(rustOut).toContain("reqwest::multipart::Form::new()");
+    expect(rustOut).toContain('.file("attachment", "/tmp/logo.png").await?');
+
+    const javaOut = generateCodeSnippet(mpReq, ENV_VARS, "java-httpclient", { maskSecrets: true });
+    expect(javaOut).toContain("multipart/form-data; boundary=");
+    expect(javaOut).toContain("<file:/tmp/logo.png>");
+  });
 });

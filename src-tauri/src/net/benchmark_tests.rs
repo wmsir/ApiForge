@@ -5,6 +5,7 @@ use tokio::net::TcpListener;
 
 use super::*;
 use crate::models::{AuthConfig, BodyConfig, KeyValueItem};
+use crate::net::http_client::shared_client;
 
 #[test]
 fn computes_exact_percentiles() {
@@ -32,6 +33,7 @@ fn selects_pre_resolved_static_path_when_no_dynamic_vars_exist() {
         name: "Static".into(),
         method: "POST".into(),
         url: "{{baseUrl}}/v1/ping".into(),
+        path_params: vec![],
         params: vec![],
         headers: vec![KeyValueItem {
             key: "X-Env".into(),
@@ -44,6 +46,9 @@ fn selects_pre_resolved_static_path_when_no_dynamic_vars_exist() {
         extractors: vec![],
         timeout_ms: 3000,
         follow_redirects: false,
+        verify_tls: true,
+        use_cookie_jar: false,
+        description: String::new(),
     };
     let prepared = PreparedTarget::from_config(client, static_spec.clone(), env.clone())
         .expect("static prepared");
@@ -99,6 +104,7 @@ async fn dynamic_benchmark_generates_unique_tokens_per_request() {
                     name: "Dynamic".into(),
                     method: "GET".into(),
                     url: format!("http://{addr}/item?nonce={{{{$uuid}}}}"),
+                    path_params: vec![],
                     params: vec![],
                     headers: vec![],
                     auth: AuthConfig::None,
@@ -107,6 +113,9 @@ async fn dynamic_benchmark_generates_unique_tokens_per_request() {
                     extractors: vec![],
                     timeout_ms: 5000,
                     follow_redirects: false,
+                    verify_tls: true,
+                    use_cookie_jar: false,
+                    description: String::new(),
                 },
                 concurrency: 4,
                 total_requests: 8,

@@ -1,0 +1,184 @@
+use serde_json::{json, Value};
+
+use crate::error::ApiForgeError;
+use crate::models::{AuthConfig, BodyConfig, CollectionFile, HttpRequestSpec};
+use crate::workspace::export::{
+    mask_header_if_needed, mask_param_if_needed, mask_url_if_needed, mask_value_if_needed,
+};
+
+pub(crate) fn export_postman_v21(
+    col: &CollectionFile,
+    mask_secrets: bool,
+) -> Result<String, ApiForgeError> {
+    let items: Vec<Value> = col
+        .requests
+        .iter()
+        .map(|req| build_postman_item(req, mask_secrets))
+        .collect();
+
+    let doc = json!({
+        "info": {
+            "_postman_id": col.id,
+            "name": col.name,
+            "description": col.description,
+            "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+        },
+        "item": items
+    });
+    Ok(serde_json::to_string_pretty(&doc)?)
+}
+
+fn build_postman_item(req: &HttpRequestSpec, mask_secrets: bool) -> Value {
+    let headers: Vec<Value> = req
+        .headers
+        .iter()
+        .filter(|h| !h.key.trim().is_empty())
+        .map(|h| {
+            json!({
+                "key": h.key,
+                "value": mask_header_if_needed(h, mask_secrets),
+                "disabled": !h.enabled
+            })
+        })
+        .collect();
+
+    let query: Vec<Value> = req
+        .params
+        .iter()
+        .filter(|p| !p.key.trim().is_empty())
+        .map(|p| {
+            json!({
+                "key": p.key,
+                "value": mask_param_if_needed(&p.key, &p.value, mask_secrets),
+                "disabled": !p.enabled
+            })
+        })
+        .collect();
+
+    let variables: Vec<Value> = req
+        .path_params
+        .iter()
+        .filter(|p| !p.key.trim().is_empty())
+        .map(|p| {
+            json!({
+                "key": p.key,
+                "value": mask_param_if_needed(&p.key, &p.value, mask_secrets),
+                "disabled": !p.enabled
+            })
+        })
+        .collect();
+
+    let mut raw_url = mask_url_if_needed(&req.url, mask_secrets);
+    let enabled_q: Vec<String> = req
+        .params
+        .iter()
+        .filter(|p| p.enabled && !p.key.trim().is_empty())
+        .map(|p| format!("{}={}", p.key, mask_param_if_needed(&p.key, &p.value, mask_secrets)))
+        .collect();
+    if !enabled_q.is_empty() {
+        let sep = if raw_url.contains('?') { '&' } else { '?' };
+        raw_url = format!("{raw_url}{sep}{}", enabled_q.join("&"));
+    }
+
+    let mut url_obj = json!({ "raw": raw_url, "query": query });
+    if !variables.is_empty() {
+        url_obj["variable"] = Value::Array(variables);
+    }
+
+    let mut request_obj = json!({
+        "method": req.method.to_uppercase(),
+        "header": headers,
+        "url": url_obj
+    });
+
+    if !req.description.trim().is_empty() {
+        request_obj["description"] = Value::String(req.description.clone());
+    }
+    if let Some(auth_val) = build_postman_auth(&req.auth, mask_secrets) {
+        request_obj["auth"] = auth_val;
+    }
+    if let Some(body_val) = build_postman_body(&req.body, mask_secrets) {
+        request_obj["body"] = body_val;
+    }
+
+    json!({
+        "name": req.name,
+        "request": request_obj
+    })
+}
+
+fn build_postman_auth(auth: &AuthConfig, mask_secrets: bool) -> Option<Value> {
+    match auth {
+        AuthConfig::None => None,
+        AuthConfig::Bearer { token } => Some(json!({
+            "type": "bearer",
+            "bearer": [{ "key": "token", "value": mask_value_if_needed(token, mask_secrets), "type": "string" }]
+        })),
+        AuthConfig::Basic { username, password } => Some(json!({
+            "type": "basic",
+            "basic": [
+                {
+                    "key": "username",
+                    "value": if password.is_empty() { mask_value_if_needed(username, mask_secrets) } else { username.clone() },
+                    "type": "string"
+                },
+                { "key": "password", "value": mask_value_if_needed(password, mask_secrets), "type": "string" }
+            ]
+        })),
+        AuthConfig::ApiKey { key, value, in_location } => Some(json!({
+            "type": "apikey",
+            "apikey": [
+                { "key": "key", "value": key, "type": "string" },
+                { "key": "value", "value": mask_value_if_needed(value, mask_secrets), "type": "string" },
+                { "key": "in", "value": in_location, "type": "string" }
+            ]
+        })),
+    }
+}
+
+fn build_postman_body(body: &BodyConfig, mask_secrets: bool) -> Option<Value> {
+    match body {
+        BodyConfig::None => None,
+        BodyConfig::Json { content } => Some(json!({
+            "mode": "raw",
+            "raw": content,
+            "options": { "raw": { "language": "json" } }
+        })),
+        BodyConfig::Raw { content, .. } => Some(json!({
+            "mode": "raw",
+            "raw": content,
+            "options": { "raw": { "language": "text" } }
+        })),
+        BodyConfig::Form { fields } => Some(json!({
+            "mode": "urlencoded",
+            "urlencoded": fields.iter().map(|f| json!({
+                "key": f.key,
+                "value": mask_param_if_needed(&f.key, &f.value, mask_secrets),
+                "disabled": !f.enabled
+            })).collect::<Vec<_>>()
+        })),
+        BodyConfig::Multipart { fields } => Some(json!({
+            "mode": "formdata",
+            "formdata": fields.iter().map(|f| {
+                let mut entry = if f.field_type.eq_ignore_ascii_case("file") {
+                    json!({ "key": f.key, "type": "file", "src": f.value, "disabled": !f.enabled })
+                } else {
+                    json!({
+                        "key": f.key,
+                        "type": "text",
+                        "value": mask_param_if_needed(&f.key, &f.value, mask_secrets),
+                        "disabled": !f.enabled
+                    })
+                };
+                if !f.content_type.trim().is_empty() {
+                    entry["contentType"] = Value::String(f.content_type.clone());
+                }
+                entry
+            }).collect::<Vec<_>>()
+        })),
+        BodyConfig::Graphql { query, variables } => Some(json!({
+            "mode": "graphql",
+            "graphql": { "query": query, "variables": variables }
+        })),
+    }
+}

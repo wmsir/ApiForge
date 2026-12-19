@@ -3,8 +3,11 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
 use crate::license::LicenseManager;
+use crate::mcp::client::McpClientManager;
+use crate::mcp::server::McpServerService;
 use crate::models::HistoryEntry;
 use crate::net::benchmark::BenchmarkManager;
+use crate::net::cookie_jar::CookieJar;
 use crate::net::mock_server::MockService;
 use crate::net::proxy::ProxyService;
 use crate::net::runner::CollectionRunner;
@@ -135,6 +138,9 @@ pub struct AppState {
     pub sse: Arc<SseManager>,
     pub benchmark: Arc<BenchmarkManager>,
     pub runner: Arc<CollectionRunner>,
+    pub cookie_jar: CookieJar,
+    pub mcp_server: McpServerService,
+    pub mcp_client: McpClientManager,
 }
 
 impl AppState {
@@ -172,6 +178,9 @@ impl AppState {
             sse: Arc::new(SseManager::default()),
             benchmark: Arc::new(BenchmarkManager::default()),
             runner: Arc::new(CollectionRunner::default()),
+            cookie_jar: CookieJar::default(),
+            mcp_server: McpServerService::default(),
+            mcp_client: McpClientManager::default(),
         }
     }
 
@@ -216,6 +225,8 @@ impl AppState {
         self.sse.disconnect_all();
         self.benchmark.cancel_all();
         self.runner.cancel_all();
+        self.mcp_server.stop();
+        self.mcp_client.disconnect_all();
     }
 }
 

@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
+import type { HttpRequestSpec } from "../types/api";
 import {
   interpolatePreviewUrl,
+  interpolateRequestSpec,
   interpolateTemplate,
   redactSecrets,
   SECRET_MASK,
@@ -68,5 +70,81 @@ describe("Environment interpolation and secret masking", () => {
     expect(email).toMatch(/^user_[a-z0-9]{8}@example\.test$/);
 
     expect(interpolateTemplate("{{$notBuiltIn}}", [])).toBe("{{$notBuiltIn}}");
+  });
+
+  it("substitutes pathParams in interpolatePreviewUrl and redacts secret path values", () => {
+    const preview = interpolatePreviewUrl(
+      "{{baseUrl}}/orgs/:orgId/items/{itemId}",
+      [{ key: "tag", value: "v1", enabled: true }],
+      vars,
+      [
+        { key: "orgId", value: "{{apiKey}}", enabled: true },
+        { key: "itemId", value: "a/b", enabled: true },
+      ]
+    );
+    expect(preview).toBe(`http://127.0.0.1:9099/orgs/${SECRET_MASK}/items/a%2Fb?tag=v1`);
+    expect(preview).not.toContain("key-live-777");
+  });
+
+  it("interpolates pathParams and multipart fields in interpolateRequestSpec with secret preservation and dynamic vars", () => {
+    const spec: HttpRequestSpec = {
+      id: "req-mp",
+      name: "Upload",
+      method: "POST",
+      url: "{{baseUrl}}/v1/buckets/:bucket/objects/{trace}",
+      pathParams: [
+        { key: "bucket", value: "{{apiKey}}", enabled: true },
+        { key: "trace", value: "{{$uuid}}", enabled: true },
+      ],
+      params: [],
+      headers: [],
+      auth: { type: "none" },
+      body: {
+        mode: "multipart",
+        fields: [
+          { key: "token", value: "{{apiKey}}", fieldType: "text", contentType: "", enabled: true },
+          {
+            key: "nonce",
+            value: "{{$randomInt}}",
+            fieldType: "text",
+            contentType: "text/plain",
+            enabled: true,
+          },
+          {
+            key: "file",
+            value: "/tmp/{{disabled}}.bin",
+            fieldType: "file",
+            contentType: "application/octet-stream",
+            enabled: true,
+          },
+        ],
+      },
+      assertions: [],
+      extractors: [],
+      timeoutMs: 15000,
+      followRedirects: true,
+      verifyTls: true,
+      useCookieJar: true,
+      description: "",
+    };
+
+    const masked = interpolateRequestSpec(spec, vars, { preserveSecretPlaceholders: true });
+    expect(masked.url).toBe("http://127.0.0.1:9099/v1/buckets/:bucket/objects/{trace}");
+    expect(masked.pathParams?.[0]?.value).toBe("{{apiKey}}");
+    expect(masked.pathParams?.[1]?.value).toMatch(
+      /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i
+    );
+    expect(masked.body.mode).toBe("multipart");
+    if (masked.body.mode === "multipart") {
+      expect(masked.body.fields[0]?.value).toBe("{{apiKey}}");
+      expect(Number(masked.body.fields[1]?.value)).toBeGreaterThanOrEqual(1000);
+      expect(masked.body.fields[2]?.value).toBe("/tmp/{{disabled}}.bin");
+    }
+
+    const resolved = interpolateRequestSpec(spec, vars, { preserveSecretPlaceholders: false });
+    expect(resolved.pathParams?.[0]?.value).toBe("key-live-777");
+    if (resolved.body.mode === "multipart") {
+      expect(resolved.body.fields[0]?.value).toBe("key-live-777");
+    }
   });
 });

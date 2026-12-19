@@ -53,4 +53,15 @@ describe("JSONPath evaluator", () => {
     expect(suggestVarNameFromPath("$.data['access_token']")).toBe("access_token");
     expect(suggestVarNameFromPath("$[0]")).toBe("extracted_val");
   });
+
+  it("enforces visit and match caps against adversarial chained recursive descent", () => {
+    let tree: Record<string, unknown> = { a: 1 };
+    for (let i = 0; i < 14; i++) {
+      tree = { a: [tree, { a: tree }] };
+    }
+    const res = evaluateJsonPath(tree, "$..a..a..a..a");
+    expect(res.ok).toBe(false);
+    expect(res.error).toContain("limit exceeded");
+    expect(res.matches.length).toBeLessThanOrEqual(10_000);
+  });
 });

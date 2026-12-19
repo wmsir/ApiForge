@@ -2,7 +2,7 @@ use std::collections::VecDeque;
 use std::sync::{Arc, Mutex, RwLock};
 use std::time::{Duration, Instant};
 
-use tokio::io::AsyncWriteExt;
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpStream;
 
 use crate::models::{KeyValueItem, ProxyTrafficEntry};
@@ -11,6 +11,7 @@ use crate::net::redact::{now_ms, redact_header_value, sanitize_header_name, sani
 
 const MAX_BUFFER: usize = 500;
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
+const TUNNEL_IDLE_TIMEOUT: Duration = Duration::from_secs(300);
 pub(crate) const MAX_PREVIEW_BYTES: usize = 8 * 1024;
 const PROXY_BUFFERED_LIMIT: usize = 64 * 1024;
 
@@ -120,9 +121,7 @@ pub(crate) async fn handle_connect_tunnel(
         0
     };
 
-    let (tx, rx) = tokio::io::copy_bidirectional(&mut stream, &mut upstream)
-        .await
-        .unwrap_or((0, 0));
+    let (tx, rx) = copy_bidirectional_idle(&mut stream, &mut upstream, TUNNEL_IDLE_TIMEOUT).await;
     let total_tx = tx.saturating_add(pipelined_bytes);
     let total_bytes = total_tx.saturating_add(rx) as usize;
     let duration_ms = started.elapsed().as_millis() as u64;
@@ -264,4 +263,43 @@ pub(crate) async fn stream_upstream_response(
     let _ = stream.flush().await;
 
     (status_code, redacted_resp_headers, preview_buf, total_bytes)
+}
+
+async fn pump_with_idle<R, W>(reader: &mut R, writer: &mut W, idle: Duration) -> u64
+where
+    R: AsyncReadExt + Unpin,
+    W: AsyncWriteExt + Unpin,
+{
+    let mut buf = [0u8; 16 * 1024];
+    let mut total = 0u64;
+    loop {
+        let Ok(Ok(n)) = tokio::time::timeout(idle, reader.read(&mut buf)).await else {
+            break;
+        };
+        if n == 0 {
+            break;
+        }
+        if tokio::time::timeout(idle, writer.write_all(&buf[..n]))
+            .await
+            .is_err()
+        {
+            break;
+        }
+        total = total.saturating_add(n as u64);
+    }
+    let _ = writer.shutdown().await;
+    total
+}
+
+async fn copy_bidirectional_idle(
+    client: &mut TcpStream,
+    upstream: &mut TcpStream,
+    idle: Duration,
+) -> (u64, u64) {
+    let (mut cr, mut cw) = client.split();
+    let (mut ur, mut uw) = upstream.split();
+    tokio::join!(
+        pump_with_idle(&mut cr, &mut uw, idle),
+        pump_with_idle(&mut ur, &mut cw, idle),
+    )
 }

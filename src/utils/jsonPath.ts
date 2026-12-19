@@ -114,20 +114,40 @@ function tokenizeJsonPath(expr: string): PathToken[] {
   return tokens;
 }
 
-function collectRecursive(node: unknown, key: string, out: unknown[]): void {
+const MAX_JSONPATH_VISITS = 50_000;
+const MAX_JSONPATH_MATCHES = 10_000;
+
+interface EvalBudget {
+  visits: number;
+  capped: boolean;
+}
+
+function collectRecursive(node: unknown, key: string, out: unknown[], budget: EvalBudget): void {
+  if (budget.capped) return;
+  budget.visits += 1;
+  if (budget.visits > MAX_JSONPATH_VISITS || out.length >= MAX_JSONPATH_MATCHES) {
+    budget.capped = true;
+    return;
+  }
   if (Array.isArray(node)) {
     for (const item of node) {
-      collectRecursive(item, key, out);
+      collectRecursive(item, key, out, budget);
+      if (budget.capped) return;
     }
     return;
   }
   if (node !== null && typeof node === "object") {
     const rec = node as Record<string, unknown>;
     if (Object.prototype.hasOwnProperty.call(rec, key)) {
+      if (out.length >= MAX_JSONPATH_MATCHES) {
+        budget.capped = true;
+        return;
+      }
       out.push(rec[key]);
     }
     for (const val of Object.values(rec)) {
-      collectRecursive(val, key, out);
+      collectRecursive(val, key, out, budget);
+      if (budget.capped) return;
     }
   }
 }
@@ -149,10 +169,16 @@ export function evaluateJsonPath(data: unknown, expr: string): JsonPathResult {
     };
   }
 
+  const budget: EvalBudget = { visits: 0, capped: false };
   let current: unknown[] = [data];
   for (const tok of tokens) {
     const next: unknown[] = [];
     for (const node of current) {
+      budget.visits += 1;
+      if (budget.visits > MAX_JSONPATH_VISITS || next.length >= MAX_JSONPATH_MATCHES) {
+        budget.capped = true;
+        break;
+      }
       if (tok.kind === "key") {
         if (node !== null && typeof node === "object" && !Array.isArray(node)) {
           const rec = node as Record<string, unknown>;
@@ -170,14 +196,30 @@ export function evaluateJsonPath(data: unknown, expr: string): JsonPathResult {
           if (Object.prototype.hasOwnProperty.call(rec, key)) next.push(rec[key]);
         }
       } else if (tok.kind === "wildcard") {
-        if (Array.isArray(node)) {
-          next.push(...node);
-        } else if (node !== null && typeof node === "object") {
-          next.push(...Object.values(node as Record<string, unknown>));
+        const items = Array.isArray(node)
+          ? node
+          : node !== null && typeof node === "object"
+            ? Object.values(node as Record<string, unknown>)
+            : [];
+        for (const item of items) {
+          if (next.length >= MAX_JSONPATH_MATCHES) {
+            budget.capped = true;
+            break;
+          }
+          next.push(item);
         }
       } else if (tok.kind === "recursive") {
-        collectRecursive(node, tok.key, next);
+        collectRecursive(node, tok.key, next, budget);
       }
+      if (budget.capped) break;
+    }
+    if (budget.capped) {
+      return {
+        ok: false,
+        matches: next.slice(0, MAX_JSONPATH_MATCHES),
+        formatted: "",
+        error: "JSONPath evaluation limit exceeded",
+      };
     }
     current = next;
     if (current.length === 0) break;

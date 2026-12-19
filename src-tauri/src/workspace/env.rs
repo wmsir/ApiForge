@@ -1,7 +1,9 @@
 use std::collections::HashMap;
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use crate::models::{AuthConfig, BodyConfig, EnvVariable, HttpRequestSpec, KeyValueItem};
+use crate::models::{
+    AuthConfig, BodyConfig, EnvVariable, HttpRequestSpec, KeyValueItem, MultipartField,
+};
 
 pub const SECRET_MASK: &str = "••••••••";
 
@@ -124,13 +126,20 @@ pub fn interpolate_text(input: &str, vars: &[EnvVariable]) -> String {
     out
 }
 
-/// Masks any occurrence of `secret: true` variable values inside logs or exports.
+/// Masks any occurrence of `secret: true` variable values inside logs or exports (longest-first).
 pub fn redact_secrets_in_text(input: &str, vars: &[EnvVariable]) -> String {
+    let mut secrets: Vec<&str> = vars
+        .iter()
+        .filter(|v| v.enabled && v.secret && !v.value.is_empty())
+        .map(|v| v.value.as_str())
+        .collect();
+    if secrets.is_empty() {
+        return input.to_string();
+    }
+    secrets.sort_by_key(|a| std::cmp::Reverse(a.len()));
     let mut out = input.to_string();
-    for var in vars {
-        if var.enabled && var.secret && !var.value.is_empty() {
-            out = out.replace(&var.value, SECRET_MASK);
-        }
+    for secret in secrets {
+        out = out.replace(secret, SECRET_MASK);
     }
     out
 }
@@ -198,6 +207,18 @@ pub fn interpolate_request(req: &HttpRequestSpec, vars: &[EnvVariable]) -> HttpR
         BodyConfig::Form { fields } => BodyConfig::Form {
             fields: interpolate_kv(fields, vars),
         },
+        BodyConfig::Multipart { fields } => BodyConfig::Multipart {
+            fields: fields
+                .iter()
+                .map(|f| MultipartField {
+                    key: interpolate_text(&f.key, vars),
+                    value: interpolate_text(&f.value, vars),
+                    field_type: f.field_type.clone(),
+                    content_type: interpolate_text(&f.content_type, vars),
+                    enabled: f.enabled,
+                })
+                .collect(),
+        },
         BodyConfig::Graphql { query, variables } => BodyConfig::Graphql {
             query: interpolate_text(query, vars),
             variables: interpolate_text(variables, vars),
@@ -209,6 +230,7 @@ pub fn interpolate_request(req: &HttpRequestSpec, vars: &[EnvVariable]) -> HttpR
         name: req.name.clone(),
         method: req.method.clone(),
         url: interpolate_text(&req.url, vars),
+        path_params: interpolate_kv(&req.path_params, vars),
         params: interpolate_kv(&req.params, vars),
         headers: interpolate_kv(&req.headers, vars),
         auth,
@@ -217,6 +239,9 @@ pub fn interpolate_request(req: &HttpRequestSpec, vars: &[EnvVariable]) -> HttpR
         extractors: req.extractors.clone(),
         timeout_ms: req.timeout_ms,
         follow_redirects: req.follow_redirects,
+        verify_tls: req.verify_tls,
+        use_cookie_jar: req.use_cookie_jar,
+        description: req.description.clone(),
     }
 }
 
@@ -244,7 +269,11 @@ pub fn request_has_dynamic_vars(req: &HttpRequestSpec) -> bool {
             .filter(|i| i.enabled)
             .any(|i| text_has_dynamic_var(&i.key) || text_has_dynamic_var(&i.value))
     };
-    if text_has_dynamic_var(&req.url) || kv_dynamic(&req.params) || kv_dynamic(&req.headers) {
+    if text_has_dynamic_var(&req.url)
+        || kv_dynamic(&req.path_params)
+        || kv_dynamic(&req.params)
+        || kv_dynamic(&req.headers)
+    {
         return true;
     }
     let auth_dyn = match &req.auth {
@@ -267,6 +296,11 @@ pub fn request_has_dynamic_vars(req: &HttpRequestSpec) -> bool {
             text_has_dynamic_var(content) || text_has_dynamic_var(content_type)
         }
         BodyConfig::Form { fields } => kv_dynamic(fields),
+        BodyConfig::Multipart { fields } => fields.iter().filter(|f| f.enabled).any(|f| {
+            text_has_dynamic_var(&f.key)
+                || text_has_dynamic_var(&f.value)
+                || text_has_dynamic_var(&f.content_type)
+        }),
         BodyConfig::Graphql { query, variables } => {
             text_has_dynamic_var(query) || text_has_dynamic_var(variables)
         }

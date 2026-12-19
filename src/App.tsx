@@ -1,13 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { BenchmarkWorkbench } from "./components/benchmark/BenchmarkWorkbench";
 import { HttpWorkbench } from "./components/http/HttpWorkbench";
+import { McpWorkbench } from "./components/mcp/McpWorkbench";
 import { MockWorkbench } from "./components/mock/MockWorkbench";
-import { ConfirmModal } from "./components/modals/ConfirmModal";
-import { EnvModal } from "./components/modals/EnvModal";
-import { ExportModal } from "./components/modals/ExportModal";
-import { ImportModal } from "./components/modals/ImportModal";
-import { LicenseModal } from "./components/modals/LicenseModal";
-import { SettingsModal } from "./components/modals/SettingsModal";
+import { AppModals } from "./components/modals/AppModals";
 import { ProxyWorkbench } from "./components/proxy/ProxyWorkbench";
 import { RunnerWorkbench } from "./components/runner/RunnerWorkbench";
 import { Sidebar } from "./components/Sidebar";
@@ -35,15 +31,27 @@ export function App() {
   const [exportColId, setExportColId] = useState<string | null>(null);
   const [showLicense, setShowLicense] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
+  const [showCookieJar, setShowCookieJar] = useState(false);
   const [pendingTrashCol, setPendingTrashCol] = useState<CollectionFile | null>(null);
 
   const hasModalOpen =
     Boolean(pendingTrashCol) ||
+    showCookieJar ||
     showSettings ||
     showLicense ||
     Boolean(exportColId) ||
     showImport ||
     showEnv;
+
+  const closeTopModal = () => {
+    if (pendingTrashCol) setPendingTrashCol(null);
+    else if (showCookieJar) setShowCookieJar(false);
+    else if (showSettings) setShowSettings(false);
+    else if (showLicense) setShowLicense(false);
+    else if (exportColId) setExportColId(null);
+    else if (showImport) setShowImport(false);
+    else if (showEnv) setShowEnv(false);
+  };
 
   const actionsRef = useRef({
     hasModalOpen,
@@ -53,14 +61,7 @@ export function App() {
     sendHttp: wb.sendHttp,
     saveActiveRequest: wb.saveActiveRequest,
     createRequest: wb.createRequest,
-    closeTopModal: () => {
-      if (pendingTrashCol) setPendingTrashCol(null);
-      else if (showSettings) setShowSettings(false);
-      else if (showLicense) setShowLicense(false);
-      else if (exportColId) setExportColId(null);
-      else if (showImport) setShowImport(false);
-      else if (showEnv) setShowEnv(false);
-    },
+    closeTopModal,
   });
   actionsRef.current = {
     hasModalOpen,
@@ -70,14 +71,7 @@ export function App() {
     sendHttp: wb.sendHttp,
     saveActiveRequest: wb.saveActiveRequest,
     createRequest: wb.createRequest,
-    closeTopModal: () => {
-      if (pendingTrashCol) setPendingTrashCol(null);
-      else if (showSettings) setShowSettings(false);
-      else if (showLicense) setShowLicense(false);
-      else if (exportColId) setExportColId(null);
-      else if (showImport) setShowImport(false);
-      else if (showEnv) setShowEnv(false);
-    },
+    closeTopModal,
   };
 
   useEffect(() => {
@@ -139,18 +133,20 @@ export function App() {
           history={wb.history}
           activeRequestId={wb.activeRequest.id}
           onSelectRequest={(colId, req) => {
-            wb.setActiveCollectionId(colId);
-            wb.setActiveRequest(req);
+            wb.openRequestTab(colId, req, true);
             wb.setMode("http");
           }}
           onCreateCollection={(n) => void wb.createCollection(n)}
           onCreateRequest={(cid) => void wb.createRequest(cid)}
+          onDuplicateRequest={(cid, req) => void wb.duplicateRequest(cid, req)}
+          onDeleteRequest={(cid, reqId) => void wb.deleteRequest(cid, reqId)}
+          onRenameCollection={(cid, name) => void wb.renameCollection(cid, name)}
           onExportCollection={(cid) => setExportColId(cid)}
           onRequestTrashCollection={(col) => setPendingTrashCol(col)}
           onChooseWorkspace={() => void wb.chooseWorkspace()}
           onOpenImport={() => setShowImport(true)}
           onSelectHistory={(h) => {
-            wb.setActiveRequest(h.request);
+            wb.openRequestTab(wb.activeCollectionId, h.request, false);
             wb.setMode("http");
           }}
           onClearHistory={async () => {
@@ -164,6 +160,13 @@ export function App() {
             <HttpWorkbench
               dict={dict}
               locale={locale}
+              tabs={wb.openTabs}
+              activeTabId={wb.activeTabId}
+              onSelectTab={wb.selectTab}
+              onCloseTab={wb.closeTab}
+              onNewTab={wb.newTab}
+              cookieCount={wb.cookieCount}
+              onOpenCookieJar={() => setShowCookieJar(true)}
               request={wb.activeRequest}
               envVariables={wb.activeEnvVars}
               currentEnvName={wb.activeEnvName}
@@ -205,6 +208,15 @@ export function App() {
               onNotify={wb.notify}
             />
           )}
+          <div className={wb.mode === "mcp" ? "flex-1 flex flex-col min-h-0 min-w-0" : "hidden"}>
+            <McpWorkbench
+              dict={dict}
+              locale={locale}
+              envVariables={wb.activeEnvVars}
+              onWorkspaceChanged={() => void wb.refreshCollections()}
+              onNotify={wb.notify}
+            />
+          </div>
           {wb.mode === "proxy" && (
             <ProxyWorkbench
               dict={dict}
@@ -224,6 +236,7 @@ export function App() {
               dict={dict}
               locale={locale}
               isPro={wb.license.state === "active"}
+              collections={wb.collections}
               status={wb.mockStat}
               onStatusChange={wb.setMockStat}
               onUnlockPro={() => setShowLicense(true)}
@@ -254,83 +267,49 @@ export function App() {
         </div>
       )}
 
-      {showEnv && (
-        <EnvModal
-          dict={dict}
-          locale={locale}
-          environments={wb.environments}
-          onSave={async (next) => {
-            const saved = await api.saveEnvironments(next);
-            wb.setEnvironments(saved);
-          }}
-          onClose={() => setShowEnv(false)}
-        />
-      )}
-
-      {showImport && (
-        <ImportModal
-          dict={dict}
-          onImportCurl={async (cmd) => {
-            const req = await api.parseCurlCommand(cmd);
-            wb.setActiveRequest(req);
-            wb.setMode("http");
-          }}
-          onImportSpec={async (raw) => {
-            const col = await api.importSpecCollection(raw);
-            wb.setCollections((prev) => [...prev, col]);
-            wb.setActiveCollectionId(col.id);
-            if (col.requests[0]) wb.setActiveRequest(col.requests[0]);
-            wb.setMode("http");
-          }}
-          onClose={() => setShowImport(false)}
-        />
-      )}
-
-      {exportColId && (
-        <ExportModal
-          dict={dict}
-          collections={wb.collections}
-          initialCollectionId={exportColId}
-          onNotify={wb.notify}
-          onClose={() => setExportColId(null)}
-        />
-      )}
-
-      {showLicense && (
-        <LicenseModal
-          dict={dict}
-          license={wb.license}
-          appVersion={wb.appInfo?.version}
-          onChange={wb.setLicense}
-          onClose={() => setShowLicense(false)}
-        />
-      )}
-
-      {showSettings && (
-        <SettingsModal
-          dict={dict}
-          settings={wb.settings}
-          appInfo={wb.appInfo}
-          onSave={wb.saveSettingsAndSync}
-          onClose={() => setShowSettings(false)}
-        />
-      )}
-
-      {pendingTrashCol && (
-        <ConfirmModal
-          dict={dict}
-          title={dict.trashCollection}
-          message={dict.deleteConfirm}
-          detail={`${pendingTrashCol.name} (${pendingTrashCol.fileName})`}
-          confirmLabel={dict.trashCollection}
-          onConfirm={() => {
-            const fileName = pendingTrashCol.fileName;
-            setPendingTrashCol(null);
-            void wb.trashCollection(fileName);
-          }}
-          onCancel={() => setPendingTrashCol(null)}
-        />
-      )}
+      <AppModals
+        dict={dict}
+        locale={locale}
+        showEnv={showEnv}
+        onCloseEnv={() => setShowEnv(false)}
+        showImport={showImport}
+        onCloseImport={() => setShowImport(false)}
+        exportColId={exportColId}
+        onCloseExport={() => setExportColId(null)}
+        showLicense={showLicense}
+        onCloseLicense={() => setShowLicense(false)}
+        showSettings={showSettings}
+        onCloseSettings={() => setShowSettings(false)}
+        showCookieJar={showCookieJar}
+        onCloseCookieJar={() => setShowCookieJar(false)}
+        pendingTrashCol={pendingTrashCol}
+        onCloseTrashCol={() => setPendingTrashCol(null)}
+        environments={wb.environments}
+        collections={wb.collections}
+        license={wb.license}
+        settings={wb.settings}
+        appInfo={wb.appInfo}
+        onSaveEnvironments={async (next) => {
+          const saved = await api.saveEnvironments(next);
+          wb.setEnvironments(saved);
+        }}
+        onImportCurl={async (cmd) => {
+          const req = await api.parseCurlCommand(cmd);
+          wb.openRequestTab(wb.activeCollectionId, req, false);
+          wb.setMode("http");
+        }}
+        onImportSpec={async (raw) => {
+          const col = await api.importSpecCollection(raw);
+          wb.setCollections((prev) => [...prev, col]);
+          if (col.requests[0]) wb.openRequestTab(col.id, col.requests[0], true);
+          wb.setMode("http");
+        }}
+        onLicenseChange={wb.setLicense}
+        onSaveSettings={wb.saveSettingsAndSync}
+        onCookiesChanged={wb.setCookieCount}
+        onTrashCollection={(fileName) => void wb.trashCollection(fileName)}
+        onNotify={wb.notify}
+      />
     </div>
   );
 }

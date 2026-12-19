@@ -79,7 +79,8 @@ fn detects_static_vs_dynamic_requests_accurately() {
         id: "r1".into(),
         name: "Static".into(),
         method: "GET".into(),
-        url: "{{baseUrl}}/items".into(),
+        url: "{{baseUrl}}/items/:id".into(),
+        path_params: vec![KeyValueItem { key: "id".into(), value: "{{itemId}}".into(), enabled: true }],
         params: vec![KeyValueItem { key: "k".into(), value: "{{token}}".into(), enabled: true }],
         headers: vec![KeyValueItem { key: "X-Skip".into(), value: "{{$uuid}}".into(), enabled: false }],
         auth: AuthConfig::Bearer { token: "{{apiToken}}".into() },
@@ -88,13 +89,32 @@ fn detects_static_vs_dynamic_requests_accurately() {
         extractors: vec![],
         timeout_ms: 5_000,
         follow_redirects: true,
+        verify_tls: true,
+        use_cookie_jar: true,
+        description: String::new(),
     };
     assert!(!request_has_dynamic_vars(&spec));
+
+    spec.path_params[0].value = "{{$randomInt}}".into();
+    assert!(request_has_dynamic_vars(&spec));
+    spec.path_params[0].value = "42".into();
 
     spec.headers[0].enabled = true;
     assert!(request_has_dynamic_vars(&spec));
 
     spec.headers[0].enabled = false;
+    spec.body = BodyConfig::Multipart {
+        fields: vec![MultipartField {
+            key: "tag".into(),
+            value: "{{$uuid}}".into(),
+            field_type: "text".into(),
+            content_type: String::new(),
+            enabled: true,
+        }],
+    };
+    assert!(request_has_dynamic_vars(&spec));
+
+    spec.body = BodyConfig::None;
     spec.url = "{{baseUrl}}/items?nonce={{ $uuid }}".into();
     assert!(request_has_dynamic_vars(&spec));
 }

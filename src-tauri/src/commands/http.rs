@@ -5,7 +5,7 @@ use crate::models::{
     CollectionRunReport, CollectionRunRequest, EnvVariable, HistoryEntry, HttpRequestSpec,
     HttpResponseData,
 };
-use crate::net::http_client::execute_http_request;
+use crate::net::http_client::{execute_http_request_with_cookies, MAX_RESPONSE_BODY_BYTES};
 use crate::net::redact::{now_ms, redact_request_for_history, redact_url_query};
 use crate::settings::AppSettings;
 use crate::state::AppState;
@@ -15,8 +15,9 @@ use crate::workspace::yaml_store;
 pub const RUNNER_PROGRESS_EVENT: &str = "apiforge://runner-progress";
 
 pub fn apply_runtime_http_settings(spec: &mut HttpRequestSpec, settings: &AppSettings) {
-    spec.timeout_ms = settings.default_timeout_ms;
-    spec.follow_redirects = settings.follow_redirects;
+    if spec.timeout_ms == 0 {
+        spec.timeout_ms = settings.default_timeout_ms;
+    }
 }
 
 pub async fn execute_and_record_history(
@@ -28,7 +29,13 @@ pub async fn execute_and_record_history(
     let mut effective_request = request.clone();
     apply_runtime_http_settings(&mut effective_request, &settings);
 
-    let response = execute_http_request(&effective_request, &env_variables).await?;
+    let response = execute_http_request_with_cookies(
+        &effective_request,
+        &env_variables,
+        Some(&state.cookie_jar),
+        MAX_RESPONSE_BODY_BYTES,
+    )
+    .await?;
     let safe_url = redact_url_query(&redact_secrets_in_text(&response.final_url, &env_variables));
     let safe_request = redact_request_for_history(&effective_request, &env_variables);
 

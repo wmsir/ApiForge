@@ -1,21 +1,23 @@
 import {
-  CheckCircle2,
+  Check,
+  Copy,
+  Download,
   Filter,
   GitCompare,
   Pin,
   Plus,
   Search,
-  ShieldAlert,
   Sparkles,
-  XCircle,
 } from "lucide-react";
 import { useDeferredValue, useEffect, useMemo, useState } from "react";
-import type { I18nDict, Locale } from "../../i18n";
+import { fmt, type I18nDict, type Locale } from "../../i18n";
+import { extractErrorMessage, saveTextWithDialog } from "../../services/tauriBridge";
 import type { ExtractedVarResult, HttpResponseData } from "../../types/api";
 import {
   filterLines,
   formatBytes,
   formatMs,
+  MAX_AUTO_FORMAT_CHARS,
   parseAndFormatJson,
   statusBadgeClass,
 } from "../../utils/format";
@@ -23,6 +25,13 @@ import { SECRET_MASK } from "../../utils/interpolation";
 import { evaluateJsonPath, suggestVarNameFromPath } from "../../utils/jsonPath";
 import { ResponseBodyView } from "./ResponseBodyView";
 import { ResponseDiffView, type PinnedBaseline } from "./ResponseDiffView";
+import {
+  ResponseAssertionsView,
+  ResponseCookiesView,
+  ResponseHeadersView,
+} from "./ResponseMetaTabs";
+
+type RespTab = "pretty" | "headers" | "cookies" | "assertions" | "diff" | "raw";
 
 interface ResponsePanelProps {
   dict: I18nDict;
@@ -38,6 +47,7 @@ interface ResponsePanelProps {
   onApplyExtractedVars: (vars: ExtractedVarResult[]) => void;
   autoApplyExtractors: boolean;
   onToggleAutoApply: (next: boolean) => void;
+  onNotify: (msg: string) => void;
 }
 
 export function ResponsePanel({
@@ -54,11 +64,13 @@ export function ResponsePanel({
   onApplyExtractedVars,
   autoApplyExtractors,
   onToggleAutoApply,
+  onNotify,
 }: ResponsePanelProps) {
-  const [tab, setTab] = useState<"pretty" | "headers" | "assertions" | "diff" | "raw">("pretty");
+  const [tab, setTab] = useState<RespTab>("pretty");
   const [search, setSearch] = useState("");
   const [jsonPath, setJsonPath] = useState("");
   const [showFullBody, setShowFullBody] = useState(false);
+  const [copiedBody, setCopiedBody] = useState(false);
 
   const deferredSearch = useDeferredValue(search);
   const deferredJsonPath = useDeferredValue(jsonPath);
@@ -69,8 +81,8 @@ export function ResponsePanel({
 
   const jsonInfo = useMemo(() => {
     if (!response) return { formatted: "", parsed: null, isJson: false };
-    return parseAndFormatJson(response.body);
-  }, [response]);
+    return parseAndFormatJson(response.body, showFullBody ? undefined : MAX_AUTO_FORMAT_CHARS);
+  }, [response, showFullBody]);
 
   const jpResult = useMemo(() => {
     if (!jsonInfo.isJson || !deferredJsonPath.trim()) return null;
@@ -109,41 +121,81 @@ export function ResponsePanel({
   }
 
   const passedCount = response.assertions.filter((a) => a.passed).length;
+  const cookies = response.cookies ?? [];
   const extractedVars = response.extractedVars ?? [];
   const matchedExtracted = extractedVars.filter((v) => v.matched && v.value !== null);
+
+  const handleCopyBody = async () => {
+    try {
+      const content = tab === "raw" ? response.body : jsonInfo.formatted || response.body;
+      await navigator.clipboard?.writeText(content);
+      setCopiedBody(true);
+      setTimeout(() => setCopiedBody(false), 1500);
+    } catch (err) {
+      onNotify(extractErrorMessage(err));
+    }
+  };
+
+  const handleSaveBody = async () => {
+    try {
+      const ext = jsonInfo.isJson ? "json" : "txt";
+      const content = jsonInfo.isJson ? jsonInfo.formatted : response.body;
+      const saved = await saveTextWithDialog(`response-${Date.now()}.${ext}`, content);
+      if (saved) onNotify(fmt(dict.toastSavedFile, { file: saved }));
+    } catch (err) {
+      onNotify(extractErrorMessage(err));
+    }
+  };
+
+  const respTabs: { id: RespTab; label: string }[] = [
+    { id: "pretty", label: dict.respPretty },
+    { id: "headers", label: `${dict.respHeaders} (${response.headers.length})` },
+    { id: "cookies", label: `${dict.respCookies} (${cookies.length})` },
+    { id: "assertions", label: `${dict.respAssertions} (${passedCount}/${response.assertions.length})` },
+    { id: "diff", label: dict.respDiff },
+    { id: "raw", label: dict.respRaw },
+  ];
 
   return (
     <div className="flex-1 flex flex-col min-h-0">
       <div className="px-3 py-2 border-b border-slate-800 flex items-center justify-between gap-2 flex-wrap">
         <div className="flex items-center gap-1 flex-wrap">
-          {(["pretty", "headers", "assertions", "diff", "raw"] as const).map((t) => (
+          {respTabs.map((t) => (
             <button
-              key={t}
+              key={t.id}
               type="button"
-              onClick={() => setTab(t)}
+              onClick={() => setTab(t.id)}
               className={`px-2 py-1 rounded-md text-xs font-medium cursor-pointer flex items-center gap-1 ${
-                tab === t
+                tab === t.id
                   ? "bg-indigo-950 text-indigo-400 border border-indigo-500/40"
                   : "text-slate-400 hover:text-slate-100"
               }`}
             >
-              {t === "diff" && <GitCompare className="w-3 h-3" />}
-              <span>
-                {t === "pretty"
-                  ? dict.respPretty
-                  : t === "headers"
-                    ? `${dict.respHeaders} (${response.headers.length})`
-                    : t === "assertions"
-                      ? `${dict.respAssertions} (${passedCount}/${response.assertions.length})`
-                      : t === "diff"
-                        ? dict.respDiff
-                        : dict.respRaw}
-              </span>
+              {t.id === "diff" && <GitCompare className="w-3 h-3" />}
+              <span>{t.label}</span>
             </button>
           ))}
         </div>
 
         <div className="flex items-center gap-1.5 text-xs font-mono flex-wrap">
+          <button
+            type="button"
+            onClick={() => void handleCopyBody()}
+            title={dict.copyBody}
+            className="px-2 py-0.5 rounded border border-slate-700 bg-slate-950 text-slate-300 hover:border-indigo-500/60 text-[11px] font-sans flex items-center gap-1 cursor-pointer"
+          >
+            {copiedBody ? <Check className="w-3 h-3 text-emerald-400" /> : <Copy className="w-3 h-3" />}
+            <span>{copiedBody ? dict.copied : dict.copyBody}</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => void handleSaveBody()}
+            title={dict.saveBody}
+            className="px-2 py-0.5 rounded border border-slate-700 bg-slate-950 text-slate-300 hover:border-indigo-500/60 text-[11px] font-sans flex items-center gap-1 cursor-pointer"
+          >
+            <Download className="w-3 h-3" />
+            <span>{dict.saveBody}</span>
+          </button>
           <button
             type="button"
             onClick={() => onPinBaseline(jsonInfo.formatted)}
@@ -262,62 +314,9 @@ export function ResponsePanel({
         </div>
       )}
 
-      {tab === "headers" && (
-        <div className="flex-1 overflow-auto p-3 space-y-2">
-          <div className="flex items-center gap-1.5 text-[11px] text-amber-400 bg-amber-950/60 border border-amber-500/30 rounded-md px-2.5 py-1.5">
-            <ShieldAlert className="w-3.5 h-3.5 shrink-0" />
-            <span>{dict.redactedHint}</span>
-          </div>
-          <table className="w-full text-xs font-mono border-collapse">
-            <tbody>
-              {response.headers.map((h, idx) => (
-                <tr key={idx} className="border-b border-slate-800/70">
-                  <td className="py-1.5 pr-3 text-indigo-400 font-medium whitespace-nowrap">
-                    {h.key}
-                  </td>
-                  <td className="py-1.5 text-slate-200 break-all">{h.value}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      )}
-
-      {tab === "assertions" && (
-        <div className="flex-1 overflow-auto p-3 space-y-1.5">
-          {response.assertions.length === 0 ? (
-            <div className="text-xs text-slate-500 text-center py-6">{dict.noAssertionsConfigured}</div>
-          ) : (
-            response.assertions.map((a) => (
-              <div
-                key={a.ruleId}
-                className={`p-2.5 rounded-lg border flex items-center justify-between gap-2 text-xs ${
-                  a.passed
-                    ? "bg-emerald-950/50 border-emerald-500/30 text-emerald-300"
-                    : "bg-rose-950/50 border-rose-500/30 text-rose-300"
-                }`}
-              >
-                <div className="flex items-center gap-2 min-w-0">
-                  {a.passed ? (
-                    <CheckCircle2 className="w-4 h-4 shrink-0 text-emerald-400" />
-                  ) : (
-                    <XCircle className="w-4 h-4 shrink-0 text-rose-400" />
-                  )}
-                  <span className="font-mono font-semibold">{a.kind}</span>
-                  {a.target && <span className="font-mono text-slate-300">[{a.target}]</span>}
-                  <span className="text-slate-400 truncate">
-                    {dict.assertionExpected}: {a.expected || dict.assertionExists} ·{" "}
-                    {dict.assertionActual}: {a.actual}
-                  </span>
-                </div>
-                <span className="font-mono font-bold text-[11px]">
-                  {a.passed ? dict.passed : dict.failed}
-                </span>
-              </div>
-            ))
-          )}
-        </div>
-      )}
+      {tab === "headers" && <ResponseHeadersView dict={dict} headers={response.headers} />}
+      {tab === "cookies" && <ResponseCookiesView dict={dict} cookies={cookies} />}
+      {tab === "assertions" && <ResponseAssertionsView dict={dict} assertions={response.assertions} />}
 
       {tab === "diff" && (
         <ResponseDiffView

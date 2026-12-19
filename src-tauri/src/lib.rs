@@ -1,8 +1,10 @@
 pub mod commands;
 pub mod error;
 pub mod license;
+pub mod mcp;
 pub mod models;
 pub mod models_ext;
+pub mod models_mcp;
 pub mod net;
 pub mod settings;
 pub mod state;
@@ -104,6 +106,10 @@ pub fn run() {
             commands::http::send_http_request,
             commands::http::run_collection,
             commands::http::cancel_collection_run,
+            commands::cookies::list_cookies,
+            commands::cookies::upsert_cookie,
+            commands::cookies::delete_cookie,
+            commands::cookies::clear_cookies,
             commands::stream::ws_connect,
             commands::stream::ws_send,
             commands::stream::ws_disconnect,
@@ -118,8 +124,21 @@ pub fn run() {
             commands::pro_tools::mock_stop,
             commands::pro_tools::mock_status,
             commands::pro_tools::mock_update_rules,
+            commands::pro_tools::mock_generate_from_collection,
             commands::pro_tools::run_benchmark,
             commands::pro_tools::cancel_benchmark,
+            commands::mcp::mcp_server_status,
+            commands::mcp::mcp_server_start,
+            commands::mcp::mcp_server_stop,
+            commands::mcp::mcp_server_rotate_token,
+            commands::mcp::mcp_server_update_config,
+            commands::mcp::mcp_server_list_audit,
+            commands::mcp::mcp_server_clear_audit,
+            commands::mcp::mcp_client_connect,
+            commands::mcp::mcp_client_disconnect,
+            commands::mcp::mcp_client_call_tool,
+            commands::mcp::mcp_client_read_resource,
+            commands::mcp::mcp_client_get_prompt,
         ])
         .build(tauri::generate_context!())
         .expect("error while building ApiForge application");

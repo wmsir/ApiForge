@@ -3,11 +3,21 @@ use std::time::Duration;
 
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
-use tokio::sync::watch;
+use tokio::sync::{watch, Semaphore};
 
 use crate::error::ApiForgeError;
 use crate::models::{KeyValueItem, MockRule, MockServerStatus};
 use crate::net::redact::{sanitize_header_name, sanitize_header_value};
+
+#[path = "mock_smart.rs"]
+mod mock_smart;
+pub use mock_smart::generate_rules_from_collection;
+
+const MAX_MOCK_CONNS: usize = 64;
+const MAX_MOCK_RULES: usize = 500;
+const MOCK_WRITE_TIMEOUT: Duration = Duration::from_secs(5);
+
+type MatchedMock = (MockRule, u64, Vec<(String, String)>);
 
 struct RunningMock {
     port: u16,
@@ -89,9 +99,28 @@ impl MockService {
         }
     }
 
-    pub fn update_rules(&self, next: Vec<MockRule>) -> MockServerStatus {
+    pub fn update_rules(&self, mut next: Vec<MockRule>) -> MockServerStatus {
+        next.truncate(MAX_MOCK_RULES);
         if let Ok(mut guard) = self.rules.lock() {
             *guard = next;
+        }
+        self.status()
+    }
+
+    pub fn merge_rules(&self, incoming: Vec<MockRule>) -> MockServerStatus {
+        if let Ok(mut guard) = self.rules.lock() {
+            for rule in incoming {
+                if let Some(existing) = guard.iter_mut().find(|r| {
+                    r.id == rule.id
+                        || (r.method.eq_ignore_ascii_case(&rule.method) && r.path == rule.path)
+                }) {
+                    let hits = existing.hit_count;
+                    *existing = rule;
+                    existing.hit_count = hits;
+                } else if guard.len() < MAX_MOCK_RULES {
+                    guard.push(rule);
+                }
+            }
         }
         self.status()
     }
@@ -117,6 +146,8 @@ impl MockService {
         let rules = Arc::clone(&self.rules);
         let callback = Arc::new(on_hit);
 
+        let conn_limit = Arc::new(Semaphore::new(MAX_MOCK_CONNS));
+
         tokio::spawn(async move {
             loop {
                 tokio::select! {
@@ -128,9 +159,14 @@ impl MockService {
                     accepted = listener.accept() => {
                         match accepted {
                             Ok((stream, _)) => {
+                                let Ok(permit) = Arc::clone(&conn_limit).try_acquire_owned() else {
+                                    drop(stream);
+                                    continue;
+                                };
                                 let r = Arc::clone(&rules);
                                 let cb = Arc::clone(&callback);
                                 tokio::spawn(async move {
+                                    let _permit = permit;
                                     let _ = handle_mock_conn(stream, r, cb).await;
                                 });
                             }
@@ -151,14 +187,6 @@ impl MockService {
     }
 }
 
-fn path_matches(rule: &MockRule, path: &str) -> bool {
-    if rule.match_prefix {
-        path.starts_with(&rule.path)
-    } else {
-        path == rule.path
-    }
-}
-
 async fn handle_mock_conn(
     mut stream: TcpStream,
     rules: Arc<Mutex<Vec<MockRule>>>,
@@ -175,15 +203,19 @@ async fn handle_mock_conn(
     let method = parts.next().unwrap_or("GET").to_ascii_uppercase();
     let raw_target = parts.next().unwrap_or("/");
     let path = raw_target.split('?').next().unwrap_or(raw_target);
+    let query_params = mock_smart::parse_query_params(raw_target);
 
     let is_options = method == "OPTIONS";
     let matched = {
         let mut guard = rules.lock().map_err(|_| ApiForgeError::Server("rules lock".into()))?;
-        let mut found: Option<(MockRule, u64)> = None;
+        let mut found: Option<MatchedMock> = None;
         for rule in guard.iter_mut() {
-            if !rule.enabled || !path_matches(rule, path) {
+            if !rule.enabled {
                 continue;
             }
+            let Some(path_params) = mock_smart::match_route_and_extract(rule, path) else {
+                continue;
+            };
             let method_ok = if is_options {
                 rule.method.eq_ignore_ascii_case("OPTIONS")
             } else {
@@ -192,7 +224,7 @@ async fn handle_mock_conn(
             };
             if method_ok {
                 rule.hit_count = rule.hit_count.saturating_add(1);
-                found = Some((rule.clone(), rule.hit_count));
+                found = Some((rule.clone(), rule.hit_count, path_params));
                 break;
             }
         }
@@ -209,20 +241,22 @@ async fn handle_mock_conn(
             "Content-Length: 0\r\n",
             "Connection: close\r\n\r\n"
         );
-        let _ = stream.write_all(preflight.as_bytes()).await;
-        let _ = stream.flush().await;
+        let _ = write_timed(&mut stream, preflight.as_bytes(), &[]).await;
         return Ok(());
     }
 
     match matched {
-        Some((rule, hits)) => {
+        Some((rule, hits, path_params)) => {
             on_hit(rule.id.clone(), hits);
             if rule.delay_ms > 0 {
                 tokio::time::sleep(Duration::from_millis(rule.delay_ms.min(30_000))).await;
             }
-            let reason = status_reason(rule.status);
-            let body_bytes = rule.body.as_bytes();
-            let mut resp = format!("HTTP/1.1 {} {reason}\r\n", rule.status);
+            let status = rule.status.clamp(100, 599);
+            let reason = status_reason(status);
+            let rendered_body =
+                mock_smart::render_mock_body(&rule.body, &path_params, &query_params);
+            let body_bytes = rendered_body.as_bytes();
+            let mut resp = format!("HTTP/1.1 {status} {reason}\r\n");
             let mut has_ct = false;
             let mut has_acao = false;
             for h in rule.headers.iter().filter(|h| h.enabled) {
@@ -250,9 +284,7 @@ async fn handle_mock_conn(
                 "Content-Length: {}\r\nConnection: close\r\n\r\n",
                 body_bytes.len()
             ));
-            let _ = stream.write_all(resp.as_bytes()).await;
-            let _ = stream.write_all(body_bytes).await;
-            let _ = stream.flush().await;
+            let _ = write_timed(&mut stream, resp.as_bytes(), body_bytes).await;
         }
         None => {
             let body = serde_json::json!({
@@ -265,11 +297,22 @@ async fn handle_mock_conn(
                 "HTTP/1.1 404 Not Found\r\nContent-Type: application/json\r\nAccess-Control-Allow-Origin: *\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
                 body.len()
             );
-            let _ = stream.write_all(resp.as_bytes()).await;
-            let _ = stream.flush().await;
+            let _ = write_timed(&mut stream, resp.as_bytes(), &[]).await;
         }
     }
     Ok(())
+}
+
+async fn write_timed(stream: &mut TcpStream, head: &[u8], body: &[u8]) -> Result<(), ()> {
+    tokio::time::timeout(MOCK_WRITE_TIMEOUT, async {
+        stream.write_all(head).await.map_err(|_| ())?;
+        if !body.is_empty() {
+            stream.write_all(body).await.map_err(|_| ())?;
+        }
+        stream.flush().await.map_err(|_| ())
+    })
+    .await
+    .map_err(|_| ())?
 }
 
 fn status_reason(code: u16) -> &'static str {

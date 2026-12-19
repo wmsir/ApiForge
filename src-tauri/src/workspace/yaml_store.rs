@@ -66,6 +66,8 @@ fn resolve_collection_path(root: &Path, file_name: &str) -> Result<PathBuf, ApiF
         || file_name.contains("..")
         || file_name.contains('/')
         || file_name.contains('\\')
+        || file_name.contains(':')
+        || file_name.contains('\0')
     {
         return Err(ApiForgeError::Workspace(format!(
             "invalid collection filename: {file_name}"
@@ -95,8 +97,20 @@ pub fn list_collections(root: &Path) -> Result<Vec<CollectionFile>, ApiForgeErro
         if !ext.eq_ignore_ascii_case("yaml") && !ext.eq_ignore_ascii_case("yml") {
             continue;
         }
-        let raw = std::fs::read_to_string(&path)?;
-        let mut col: CollectionFile = serde_yaml::from_str(&raw)?;
+        let raw = match std::fs::read_to_string(&path) {
+            Ok(text) => text,
+            Err(err) => {
+                log::warn!("skipping unreadable collection file {}: {err}", path.display());
+                continue;
+            }
+        };
+        let mut col: CollectionFile = match serde_yaml::from_str(&raw) {
+            Ok(parsed) => parsed,
+            Err(err) => {
+                log::warn!("skipping invalid collection YAML {}: {err}", path.display());
+                continue;
+            }
+        };
         col.file_name = entry.file_name().to_string_lossy().to_string();
         items.push(col);
     }
@@ -230,6 +244,7 @@ pub fn default_collection() -> CollectionFile {
                 name: "Health Check".into(),
                 method: "GET".into(),
                 url: "{{baseUrl}}/api/health".into(),
+                path_params: vec![],
                 params: vec![],
                 headers: vec![KeyValueItem {
                     key: "Accept".into(),
@@ -257,12 +272,16 @@ pub fn default_collection() -> CollectionFile {
                 extractors: vec![],
                 timeout_ms: 15_000,
                 follow_redirects: true,
+                verify_tls: true,
+                use_cookie_jar: true,
+                description: "Check service health status.".into(),
             },
             HttpRequestSpec {
                 id: "req-create-item".into(),
                 name: "Create Resource".into(),
                 method: "POST".into(),
                 url: "{{baseUrl}}/api/items".into(),
+                path_params: vec![],
                 params: vec![],
                 headers: vec![KeyValueItem {
                     key: "Content-Type".into(),
@@ -285,6 +304,9 @@ pub fn default_collection() -> CollectionFile {
                 extractors: vec![],
                 timeout_ms: 15_000,
                 follow_redirects: true,
+                verify_tls: true,
+                use_cookie_jar: true,
+                description: "Create a sample resource item.".into(),
             },
         ],
     }

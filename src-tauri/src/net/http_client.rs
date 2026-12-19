@@ -1,28 +1,32 @@
 use std::str::FromStr;
-use std::sync::OnceLock;
 use std::time::{Duration, Instant};
 
-use reqwest::header::{HeaderMap, HeaderName, HeaderValue, AUTHORIZATION, CONTENT_TYPE};
-use reqwest::redirect::Policy;
+use reqwest::header::{HeaderMap, HeaderName, HeaderValue, AUTHORIZATION, CONTENT_TYPE, COOKIE};
 use reqwest::{Client, Method};
 
 use crate::error::ApiForgeError;
 use crate::models::{
-    AssertionKind, AuthConfig, BodyConfig, EnvVariable, ExtractorSource, HttpRequestSpec,
-    HttpResponseData, KeyValueItem,
+    AuthConfig, BodyConfig, EnvVariable, ExtractorSource, HttpRequestSpec, HttpResponseData,
+    KeyValueItem,
 };
-use crate::net::assertions::evaluate_assertions_with_json;
+use crate::net::assertions::{assertions_need_json, evaluate_assertions_with_json};
+use crate::net::cookie_jar::{parse_response_cookies, CookieJar};
 use crate::net::extractors::evaluate_extractors_with_json;
-use crate::net::redact::{encode_basic_auth, redact_header_value};
+use crate::net::multipart::build_multipart_body;
+use crate::net::redact::{encode_basic_auth, now_ms, redact_header_value};
 use crate::workspace::env::interpolate_request;
 
-pub const MAX_RESPONSE_BODY_BYTES: usize = 20 * 1024 * 1024;
-const POOL_MAX_IDLE_PER_HOST: usize = 32;
-const POOL_IDLE_TIMEOUT: Duration = Duration::from_secs(60);
+#[path = "http_pool.rs"]
+mod http_pool;
+pub use http_pool::{
+    build_client, clamped_timeout, shared_client, shared_client_with_tls, shared_no_proxy_client,
+};
 
-static CLIENT_FOLLOW_REDIRECTS: OnceLock<Client> = OnceLock::new();
-static CLIENT_NO_REDIRECTS: OnceLock<Client> = OnceLock::new();
-static CLIENT_NO_PROXY: OnceLock<Client> = OnceLock::new();
+#[path = "path_params.rs"]
+mod path_params;
+pub use path_params::apply_path_params;
+
+pub const MAX_RESPONSE_BODY_BYTES: usize = 20 * 1024 * 1024;
 
 pub struct PreparedHttpRequest {
     pub method: Method,
@@ -43,58 +47,17 @@ impl PreparedHttpRequest {
         }
         builder
     }
-}
 
-pub fn clamped_timeout(timeout_ms: u64) -> Duration {
-    Duration::from_millis(timeout_ms.clamp(500, 300_000))
-}
-
-fn create_client_inner(
-    timeout: Option<Duration>,
-    follow_redirects: bool,
-    no_proxy: bool,
-) -> Result<Client, ApiForgeError> {
-    let policy = if follow_redirects { Policy::limited(10) } else { Policy::none() };
-    let mut builder = Client::builder()
-        .redirect(policy)
-        .pool_max_idle_per_host(POOL_MAX_IDLE_PER_HOST)
-        .pool_idle_timeout(POOL_IDLE_TIMEOUT)
-        .user_agent(concat!("ApiForge/", env!("CARGO_PKG_VERSION")));
-    if let Some(t) = timeout {
-        builder = builder.timeout(t);
+    pub fn into_builder(self, client: &Client) -> reqwest::RequestBuilder {
+        let mut builder = client
+            .request(self.method, self.url)
+            .headers(self.headers)
+            .timeout(self.timeout);
+        if let Some(body) = self.body {
+            builder = builder.body(body);
+        }
+        builder
     }
-    if no_proxy {
-        builder = builder.no_proxy();
-    }
-    builder
-        .build()
-        .map_err(|e| ApiForgeError::Http(format!("failed to create HTTP client: {e}")))
-}
-
-fn get_or_init_client(
-    slot: &'static OnceLock<Client>,
-    follow_redirects: bool,
-    no_proxy: bool,
-) -> Result<&'static Client, ApiForgeError> {
-    if let Some(client) = slot.get() {
-        return Ok(client);
-    }
-    let _ = slot.set(create_client_inner(None, follow_redirects, no_proxy)?);
-    slot.get()
-        .ok_or_else(|| ApiForgeError::Http("shared HTTP client unavailable".into()))
-}
-
-pub fn shared_client(follow_redirects: bool) -> Result<&'static Client, ApiForgeError> {
-    let slot = if follow_redirects { &CLIENT_FOLLOW_REDIRECTS } else { &CLIENT_NO_REDIRECTS };
-    get_or_init_client(slot, follow_redirects, false)
-}
-
-pub fn shared_no_proxy_client() -> Result<&'static Client, ApiForgeError> {
-    get_or_init_client(&CLIENT_NO_PROXY, true, true)
-}
-
-pub fn build_client(timeout_ms: u64, follow_redirects: bool) -> Result<Client, ApiForgeError> {
-    create_client_inner(Some(clamped_timeout(timeout_ms)), follow_redirects, false)
 }
 
 pub fn prepare_request(resolved: &HttpRequestSpec) -> Result<PreparedHttpRequest, ApiForgeError> {
@@ -102,8 +65,9 @@ pub fn prepare_request(resolved: &HttpRequestSpec) -> Result<PreparedHttpRequest
         ApiForgeError::InvalidInput(format!("unsupported HTTP method: {}", resolved.method))
     })?;
 
-    let mut parsed_url = url::Url::parse(resolved.url.trim())
-        .map_err(|e| ApiForgeError::InvalidUrl(format!("{}: {e}", resolved.url)))?;
+    let substituted_url = apply_path_params(resolved.url.trim(), &resolved.path_params);
+    let mut parsed_url = url::Url::parse(&substituted_url)
+        .map_err(|e| ApiForgeError::InvalidUrl(format!("{substituted_url}: {e}")))?;
 
     let has_query_auth = matches!(
         &resolved.auth,
@@ -140,8 +104,7 @@ pub fn prepare_request(resolved: &HttpRequestSpec) -> Result<PreparedHttpRequest
             }
         }
         AuthConfig::Basic { username, password } => {
-            let encoded = encode_basic_auth(username, password);
-            if let Ok(val) = HeaderValue::from_str(&encoded) {
+            if let Ok(val) = HeaderValue::from_str(&encode_basic_auth(username, password)) {
                 headers.insert(AUTHORIZATION, val);
             }
         }
@@ -186,6 +149,13 @@ pub fn prepare_request(resolved: &HttpRequestSpec) -> Result<PreparedHttpRequest
                 serializer.append_pair(&f.key, &f.value);
             }
             Some(serializer.finish().into_bytes())
+        }
+        BodyConfig::Multipart { fields } => {
+            let (ct, bytes) = build_multipart_body(fields)?;
+            if let Ok(val) = HeaderValue::from_str(&ct) {
+                headers.insert(CONTENT_TYPE, val);
+            }
+            Some(bytes)
         }
         BodyConfig::Graphql { query, variables } => {
             if !headers.contains_key(CONTENT_TYPE) {
@@ -249,16 +219,36 @@ pub async fn read_response_body_capped(
     Ok((buf, truncated))
 }
 
-pub async fn execute_http_request_with_limit(
+pub async fn execute_http_request_with_client(
+    client: &Client,
     spec: &HttpRequestSpec,
     env_vars: &[EnvVariable],
+    cookie_jar: Option<&CookieJar>,
     max_body_bytes: usize,
 ) -> Result<HttpResponseData, ApiForgeError> {
-    let client = shared_client(spec.follow_redirects)?;
-    let builder = build_request(client, spec, env_vars)?;
+    let resolved = interpolate_request(spec, env_vars);
+    let use_cookie_jar = resolved.use_cookie_jar;
+    let mut prepared = if matches!(resolved.body, BodyConfig::Multipart { .. }) {
+        tokio::task::spawn_blocking(move || prepare_request(&resolved))
+            .await
+            .map_err(|e| ApiForgeError::Http(format!("multipart worker failed: {e}")))??
+    } else {
+        prepare_request(&resolved)?
+    };
+
+    if use_cookie_jar && !prepared.headers.contains_key(COOKIE) {
+        if let Some(jar) = cookie_jar {
+            if let Some(cookie_hdr) = jar.cookie_header_for_url(&prepared.url, now_ms()) {
+                if let Ok(val) = HeaderValue::from_str(&cookie_hdr) {
+                    prepared.headers.insert(COOKIE, val);
+                }
+            }
+        }
+    }
 
     let started = Instant::now();
-    let response = builder
+    let response = prepared
+        .into_builder(client)
         .send()
         .await
         .map_err(|e| ApiForgeError::Http(e.to_string()))?;
@@ -266,7 +256,8 @@ pub async fn execute_http_request_with_limit(
     let status_code = response.status();
     let status = status_code.as_u16();
     let status_text = status_code.canonical_reason().unwrap_or("").to_string();
-    let final_url = response.url().to_string();
+    let response_url = response.url().clone();
+    let final_url = response_url.to_string();
     let content_type = response
         .headers()
         .get(CONTENT_TYPE)
@@ -287,17 +278,28 @@ pub async fn execute_http_request_with_limit(
         raw_headers.push(KeyValueItem { key, value: val, enabled: true });
     }
 
+    let capture_now = now_ms();
+    let cookies = if use_cookie_jar {
+        match cookie_jar {
+            Some(jar) => jar.capture_from_headers(&response_url, &raw_headers, capture_now),
+            None => parse_response_cookies(&response_url, &raw_headers, capture_now),
+        }
+    } else {
+        parse_response_cookies(&response_url, &raw_headers, capture_now)
+    };
+
     let (bytes, truncated) = read_response_body_capped(response, max_body_bytes).await?;
     let duration_ms = started.elapsed().as_millis() as u64;
     let size_bytes = bytes.len();
     let body = String::from_utf8(bytes)
         .unwrap_or_else(|e| String::from_utf8_lossy(e.as_bytes()).into_owned());
 
-    let needs_json = spec.assertions.iter().any(|a| a.enabled && a.kind == AssertionKind::JsonFieldEquals)
+    let needs_json = assertions_need_json(&spec.assertions)
         || spec.extractors.iter().any(|e| {
             e.enabled && e.source == ExtractorSource::JsonPath && !e.expression.trim().is_empty()
         });
-    let parsed_json: Option<serde_json::Value> = needs_json.then(|| serde_json::from_str(&body).ok()).flatten();
+    let parsed_json: Option<serde_json::Value> =
+        needs_json.then(|| serde_json::from_str(&body).ok()).flatten();
     let assertions = evaluate_assertions_with_json(
         &spec.assertions, status, duration_ms, &raw_headers, &body, parsed_json.as_ref(),
     );
@@ -308,8 +310,26 @@ pub async fn execute_http_request_with_limit(
     Ok(HttpResponseData {
         status, status_text, duration_ms, size_bytes,
         headers: redacted_headers, body, content_type, final_url,
-        assertions, extracted_vars, truncated,
+        assertions, extracted_vars, cookies, truncated,
     })
+}
+
+pub async fn execute_http_request_with_cookies(
+    spec: &HttpRequestSpec,
+    env_vars: &[EnvVariable],
+    cookie_jar: Option<&CookieJar>,
+    max_body_bytes: usize,
+) -> Result<HttpResponseData, ApiForgeError> {
+    let client = shared_client_with_tls(spec.follow_redirects, spec.verify_tls)?;
+    execute_http_request_with_client(client, spec, env_vars, cookie_jar, max_body_bytes).await
+}
+
+pub async fn execute_http_request_with_limit(
+    spec: &HttpRequestSpec,
+    env_vars: &[EnvVariable],
+    max_body_bytes: usize,
+) -> Result<HttpResponseData, ApiForgeError> {
+    execute_http_request_with_cookies(spec, env_vars, None, max_body_bytes).await
 }
 
 pub async fn execute_http_request(

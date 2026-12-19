@@ -14,6 +14,7 @@ import type {
   MockServerStatus,
   ProxyStatus,
   ProxyTrafficEntry,
+  StoredCookie,
   StreamFrame,
 } from "../types/api";
 import { computeLatencySummary } from "../utils/format";
@@ -37,6 +38,7 @@ let memProxyEntries: ProxyTrafficEntry[] = [];
 let memMockRunning = false;
 let memMockPort = 9099;
 let memMockRules: MockRule[] = structuredClone(DEFAULT_MOCK_RULES);
+let memCookies: StoredCookie[] = [];
 
 export function previewSnapshot() {
   return {
@@ -96,6 +98,7 @@ export async function previewSendHttp(
     body,
     contentType: "application/json",
     finalUrl: resolved.url,
+    cookies: [],
     assertions: request.assertions
       .filter((a) => a.enabled)
       .map((a) => ({
@@ -224,6 +227,48 @@ export function previewUpdateMockRules(rules: MockRule[]): MockServerStatus {
   memMockRules = structuredClone(rules);
   return previewMockStatus();
 }
+
+export function previewMockGenerateFromCollection(collectionId: string): MockServerStatus {
+  const col = memCollections.find((c) => c.id === collectionId);
+  if (!col) return previewMockStatus();
+  const seen = new Set(memMockRules.map((r) => `${r.method.toUpperCase()} ${r.path}`));
+  for (const req of col.requests) {
+    let p = (req.url.split(/[?#]/)[0] ?? "/api/mock")
+      .replace(/^[a-zA-Z][a-zA-Z0-9+.-]*:\/\/[^/]*/, "")
+      .replace(/^\{\{[^}]+\}\}/, "");
+    if (!p.startsWith("/")) p = `/${p}`;
+    const m = req.method.toUpperCase();
+    if (seen.has(`${m} ${p}`)) continue;
+    seen.add(`${m} ${p}`);
+    memMockRules.push({
+      id: `mock-gen-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
+      name: req.name, method: m, path: p, matchPrefix: false,
+      status: m === "POST" ? 201 : 200, delayMs: 0,
+      headers: [{ key: "Content-Type", value: "application/json", enabled: true }],
+      body: JSON.stringify({ ok: true, endpoint: req.name, method: m, path: p }, null, 2),
+      enabled: true, hitCount: 0,
+    });
+  }
+  return previewMockStatus();
+}
+
+export function previewListCookies(): StoredCookie[] { return structuredClone(memCookies); }
+
+export function previewUpsertCookie(cookie: StoredCookie): StoredCookie[] {
+  const next: StoredCookie = { ...cookie, id: cookie.id || `ck-${Date.now()}-${Math.random().toString(36).slice(2, 5)}` };
+  const idx = memCookies.findIndex(
+    (c) => c.id === next.id || (c.domain === next.domain && c.path === next.path && c.name === next.name)
+  );
+  if (idx >= 0) memCookies[idx] = next; else memCookies.push(next);
+  return previewListCookies();
+}
+
+export function previewDeleteCookie(id: string): StoredCookie[] {
+  memCookies = memCookies.filter((c) => c.id !== id);
+  return previewListCookies();
+}
+
+export function previewClearCookies(): StoredCookie[] { memCookies = []; return []; }
 
 export function previewConnectStream(
   protocol: "ws" | "sse",

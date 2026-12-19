@@ -1,10 +1,15 @@
 use serde_json::Value;
 
 use crate::error::ApiForgeError;
-use crate::models::{AuthConfig, BodyConfig, CollectionFile, HttpRequestSpec, KeyValueItem};
+use crate::models::{
+    AuthConfig, BodyConfig, CollectionFile, HttpRequestSpec, KeyValueItem, MultipartField,
+};
+use crate::workspace::import_har::import_har;
+use crate::workspace::import_openapi::import_openapi_3;
+use crate::workspace::import_swagger::import_swagger_2;
 use crate::workspace::yaml_store::sanitize_file_stem;
 
-/// Auto-detects Postman v2.1 JSON or OpenAPI 3.0 (JSON/YAML) and converts to a `CollectionFile`.
+/// Auto-detects Postman v2.1, OpenAPI 3.0, Swagger 2.0, or HAR and converts to `CollectionFile`.
 pub fn import_api_spec(raw: &str) -> Result<CollectionFile, ApiForgeError> {
     let trimmed = raw.trim();
     if trimmed.is_empty() {
@@ -14,17 +19,44 @@ pub fn import_api_spec(raw: &str) -> Result<CollectionFile, ApiForgeError> {
         .or_else(|_| serde_yaml::from_str(trimmed))
         .map_err(|e| ApiForgeError::InvalidInput(format!("not valid JSON or YAML: {e}")))?;
 
+    if val
+        .get("log")
+        .and_then(|l| l.get("entries"))
+        .and_then(|e| e.as_array())
+        .is_some()
+    {
+        return import_har(&val);
+    }
     if val.get("info").and_then(|i| i.get("_postman_id")).is_some()
         || val.get("item").and_then(|i| i.as_array()).is_some()
     {
         return import_postman_v21(&val);
     }
+    if val
+        .get("swagger")
+        .and_then(|s| s.as_str())
+        .is_some_and(|s| s.starts_with("2."))
+    {
+        return import_swagger_2(&val);
+    }
     if val.get("openapi").is_some() || val.get("paths").is_some() {
         return import_openapi_3(&val);
     }
     Err(ApiForgeError::InvalidInput(
-        "unrecognized spec format (expected Postman v2.1 or OpenAPI 3.0)".into(),
+        "unrecognized spec format (expected Postman v2.1, OpenAPI 3.0, Swagger 2.0, or HAR)".into(),
     ))
+}
+
+fn extract_postman_description(val: Option<&Value>) -> String {
+    match val {
+        Some(Value::String(s)) => s.clone(),
+        Some(Value::Object(obj)) => obj
+            .get("content")
+            .and_then(|c| c.as_str())
+            .unwrap_or("")
+            .to_string(),
+        _ => String::new(),
+    }
 }
 
 fn import_postman_v21(root: &Value) -> Result<CollectionFile, ApiForgeError> {
@@ -34,12 +66,8 @@ fn import_postman_v21(root: &Value) -> Result<CollectionFile, ApiForgeError> {
         .and_then(|n| n.as_str())
         .unwrap_or("Imported Postman Collection")
         .to_string();
-    let description = root
-        .get("info")
-        .and_then(|i| i.get("description"))
-        .and_then(|d| d.as_str())
-        .unwrap_or("")
-        .to_string();
+    let description =
+        extract_postman_description(root.get("info").and_then(|i| i.get("description")));
     let mut requests = Vec::new();
     if let Some(items) = root.get("item").and_then(|i| i.as_array()) {
         collect_postman_items(items, "", &mut requests);
@@ -73,29 +101,18 @@ fn collect_postman_items(items: &[Value], prefix: &str, out: &mut Vec<HttpReques
             .and_then(|m| m.as_str())
             .unwrap_or("GET")
             .to_ascii_uppercase();
-        let (url, params) = extract_postman_url(req.get("url"));
-        let headers = req
-            .get("header")
-            .and_then(|h| h.as_array())
-            .map(|arr| {
-                arr.iter()
-                    .filter_map(|h| {
-                        let key = h.get("key")?.as_str()?.to_string();
-                        let value = h.get("value").and_then(|v| v.as_str()).unwrap_or("").to_string();
-                        let enabled = !h.get("disabled").and_then(|d| d.as_bool()).unwrap_or(false);
-                        Some(KeyValueItem { key, value, enabled })
-                    })
-                    .collect()
-            })
-            .unwrap_or_default();
+        let (url, params, path_params) = extract_postman_url(req.get("url"));
+        let headers = parse_pm_kv_array(req.get("header").and_then(|h| h.as_array()));
         let body = extract_postman_body(req.get("body"));
         let auth = extract_postman_auth(req.get("auth"));
+        let description = extract_postman_description(req.get("description"));
 
         out.push(HttpRequestSpec {
             id: uuid::Uuid::new_v4().to_string(),
             name: full_name,
             method,
             url,
+            path_params,
             params,
             headers,
             auth,
@@ -104,42 +121,46 @@ fn collect_postman_items(items: &[Value], prefix: &str, out: &mut Vec<HttpReques
             extractors: Vec::new(),
             timeout_ms: 15_000,
             follow_redirects: true,
+            verify_tls: true,
+            use_cookie_jar: true,
+            description,
         });
     }
 }
 
-fn extract_postman_url(url_val: Option<&Value>) -> (String, Vec<KeyValueItem>) {
+fn parse_pm_kv_array(arr: Option<&Vec<Value>>) -> Vec<KeyValueItem> {
+    arr.map(|list| {
+        list.iter()
+            .filter_map(|item| {
+                let key = item.get("key")?.as_str()?.to_string();
+                let value = item.get("value").and_then(|v| v.as_str()).unwrap_or("").to_string();
+                let enabled = !item.get("disabled").and_then(|d| d.as_bool()).unwrap_or(false);
+                Some(KeyValueItem { key, value, enabled })
+            })
+            .collect()
+    })
+    .unwrap_or_default()
+}
+
+fn extract_postman_url(url_val: Option<&Value>) -> (String, Vec<KeyValueItem>, Vec<KeyValueItem>) {
     let Some(v) = url_val else {
-        return (String::new(), Vec::new());
+        return (String::new(), Vec::new(), Vec::new());
     };
     if let Some(s) = v.as_str() {
-        return (s.to_string(), Vec::new());
+        return (s.to_string(), Vec::new(), Vec::new());
     }
     let raw = v.get("raw").and_then(|r| r.as_str()).unwrap_or("").to_string();
     let base = raw.split('?').next().unwrap_or(&raw).to_string();
-    let params = v
-        .get("query")
-        .and_then(|q| q.as_array())
-        .map(|arr| {
-            arr.iter()
-                .filter_map(|q| {
-                    let key = q.get("key")?.as_str()?.to_string();
-                    let value = q.get("value").and_then(|val| val.as_str()).unwrap_or("").to_string();
-                    let enabled = !q.get("disabled").and_then(|d| d.as_bool()).unwrap_or(false);
-                    Some(KeyValueItem { key, value, enabled })
-                })
-                .collect()
-        })
-        .unwrap_or_default();
-    (base, params)
+    let params = parse_pm_kv_array(v.get("query").and_then(|q| q.as_array()));
+    let path_params = parse_pm_kv_array(v.get("variable").and_then(|q| q.as_array()));
+    (base, params, path_params)
 }
 
 fn extract_postman_body(body_val: Option<&Value>) -> BodyConfig {
     let Some(b) = body_val else {
         return BodyConfig::None;
     };
-    let mode = b.get("mode").and_then(|m| m.as_str()).unwrap_or("");
-    match mode {
+    match b.get("mode").and_then(|m| m.as_str()).unwrap_or("") {
         "raw" => {
             let content = b.get("raw").and_then(|r| r.as_str()).unwrap_or("").to_string();
             let lang = b
@@ -151,29 +172,50 @@ fn extract_postman_body(body_val: Option<&Value>) -> BodyConfig {
             if lang == "json" || content.trim_start().starts_with('{') {
                 BodyConfig::Json { content }
             } else {
-                BodyConfig::Raw {
-                    content,
-                    content_type: "text/plain".into(),
-                }
+                BodyConfig::Raw { content, content_type: "text/plain".into() }
             }
         }
-        "urlencoded" => {
+        "urlencoded" => BodyConfig::Form {
+            fields: parse_pm_kv_array(b.get("urlencoded").and_then(|u| u.as_array())),
+        },
+        "formdata" => {
             let fields = b
-                .get("urlencoded")
+                .get("formdata")
                 .and_then(|u| u.as_array())
                 .map(|arr| {
                     arr.iter()
                         .filter_map(|f| {
-                            Some(KeyValueItem {
-                                key: f.get("key")?.as_str()?.to_string(),
-                                value: f.get("value").and_then(|v| v.as_str()).unwrap_or("").to_string(),
-                                enabled: !f.get("disabled").and_then(|d| d.as_bool()).unwrap_or(false),
+                            let key = f.get("key")?.as_str()?.to_string();
+                            let raw_type = f.get("type").and_then(|t| t.as_str()).unwrap_or("text");
+                            let is_file = raw_type.eq_ignore_ascii_case("file");
+                            let value = if is_file {
+                                f.get("src")
+                                    .and_then(|s| {
+                                        s.as_str().or_else(|| s.as_array()?.first()?.as_str())
+                                    })
+                                    .unwrap_or("")
+                                    .to_string()
+                            } else {
+                                f.get("value").and_then(|v| v.as_str()).unwrap_or("").to_string()
+                            };
+                            let content_type = f
+                                .get("contentType")
+                                .and_then(|c| c.as_str())
+                                .unwrap_or("")
+                                .to_string();
+                            let enabled = !f.get("disabled").and_then(|d| d.as_bool()).unwrap_or(false);
+                            Some(MultipartField {
+                                key,
+                                value,
+                                field_type: if is_file { "file".into() } else { "text".into() },
+                                content_type,
+                                enabled,
                             })
                         })
                         .collect()
                 })
                 .unwrap_or_default();
-            BodyConfig::Form { fields }
+            BodyConfig::Multipart { fields }
         }
         "graphql" => {
             let gql = b.get("graphql");
@@ -186,152 +228,54 @@ fn extract_postman_body(body_val: Option<&Value>) -> BodyConfig {
     }
 }
 
-fn extract_postman_auth(auth_val: Option<&Value>) -> AuthConfig {
-    let Some(a) = auth_val else {
-        return AuthConfig::None;
+fn pm_auth_field(section: Option<&Value>, key: &str) -> String {
+    let Some(sec) = section else {
+        return String::new();
     };
-    if a.get("type").and_then(|t| t.as_str()) == Some("bearer") {
-        let token = a
-            .get("bearer")
-            .and_then(|arr| arr.as_array())
-            .and_then(|arr| arr.iter().find(|i| i.get("key").and_then(|k| k.as_str()) == Some("token")))
+    if let Some(arr) = sec.as_array() {
+        return arr
+            .iter()
+            .find(|i| i.get("key").and_then(|k| k.as_str()) == Some(key))
             .and_then(|i| i.get("value"))
             .and_then(|v| v.as_str())
             .unwrap_or("")
             .to_string();
-        return AuthConfig::Bearer { token };
     }
-    AuthConfig::None
+    sec.get(key)
+        .and_then(|v| v.as_str())
+        .unwrap_or("")
+        .to_string()
 }
 
-fn import_openapi_3(root: &Value) -> Result<CollectionFile, ApiForgeError> {
-    let title = root
-        .get("info")
-        .and_then(|i| i.get("title"))
-        .and_then(|t| t.as_str())
-        .unwrap_or("Imported OpenAPI Spec")
-        .to_string();
-    let description = root
-        .get("info")
-        .and_then(|i| i.get("description"))
-        .and_then(|d| d.as_str())
-        .unwrap_or("")
-        .to_string();
-    let server_url = root
-        .get("servers")
-        .and_then(|s| s.as_array())
-        .and_then(|arr| arr.first())
-        .and_then(|s| s.get("url"))
-        .and_then(|u| u.as_str())
-        .unwrap_or("{{baseUrl}}")
-        .trim_end_matches('/');
-
-    let mut requests = Vec::new();
-    let http_methods = ["get", "post", "put", "patch", "delete", "head", "options"];
-    if let Some(paths) = root.get("paths").and_then(|p| p.as_object()) {
-        for (path_key, path_item) in paths {
-            let Some(obj) = path_item.as_object() else {
-                continue;
-            };
-            for method_lc in http_methods {
-                let Some(op) = obj.get(method_lc) else {
-                    continue;
-                };
-                let summary = op
-                    .get("summary")
-                    .or_else(|| op.get("operationId"))
-                    .and_then(|s| s.as_str())
-                    .unwrap_or(path_key);
-                let mut params = Vec::new();
-                if let Some(param_list) = op.get("parameters").and_then(|p| p.as_array()) {
-                    for p in param_list {
-                        if p.get("in").and_then(|i| i.as_str()) == Some("query") {
-                            if let Some(k) = p.get("name").and_then(|n| n.as_str()) {
-                                params.push(KeyValueItem {
-                                    key: k.to_string(),
-                                    value: String::new(),
-                                    enabled: true,
-                                });
-                            }
-                        }
-                    }
-                }
-                let has_json_body = op
-                    .get("requestBody")
-                    .and_then(|rb| rb.get("content"))
-                    .and_then(|c| c.get("application/json"))
-                    .is_some();
-                let body = if has_json_body {
-                    BodyConfig::Json {
-                        content: "{\n  \n}".to_string(),
-                    }
+fn extract_postman_auth(auth_val: Option<&Value>) -> AuthConfig {
+    let Some(a) = auth_val else {
+        return AuthConfig::None;
+    };
+    match a.get("type").and_then(|t| t.as_str()).unwrap_or("") {
+        "bearer" => AuthConfig::Bearer {
+            token: pm_auth_field(a.get("bearer"), "token"),
+        },
+        "basic" => AuthConfig::Basic {
+            username: pm_auth_field(a.get("basic"), "username"),
+            password: pm_auth_field(a.get("basic"), "password"),
+        },
+        "apikey" => {
+            let sec = a.get("apikey");
+            let loc = pm_auth_field(sec, "in");
+            AuthConfig::ApiKey {
+                key: pm_auth_field(sec, "key"),
+                value: pm_auth_field(sec, "value"),
+                in_location: if loc.eq_ignore_ascii_case("query") {
+                    "query".into()
                 } else {
-                    BodyConfig::None
-                };
-                requests.push(HttpRequestSpec {
-                    id: uuid::Uuid::new_v4().to_string(),
-                    name: summary.to_string(),
-                    method: method_lc.to_ascii_uppercase(),
-                    url: format!("{server_url}{path_key}"),
-                    params,
-                    headers: vec![KeyValueItem {
-                        key: "Accept".into(),
-                        value: "application/json".into(),
-                        enabled: true,
-                    }],
-                    auth: AuthConfig::None,
-                    body,
-                    assertions: Vec::new(),
-                    extractors: Vec::new(),
-                    timeout_ms: 15_000,
-                    follow_redirects: true,
-                });
+                    "header".into()
+                },
             }
         }
+        _ => AuthConfig::None,
     }
-
-    Ok(CollectionFile {
-        id: uuid::Uuid::new_v4().to_string(),
-        file_name: format!("{}.yaml", sanitize_file_stem(&title)),
-        name: title,
-        description,
-        requests,
-    })
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn imports_postman_v21_collection() {
-        let json = r#"{
-            "info": { "_postman_id": "abc", "name": "Demo Postman" },
-            "item": [{
-                "name": "Users",
-                "item": [{
-                    "name": "List Users",
-                    "request": {
-                        "method": "GET",
-                        "url": { "raw": "https://api.test/users?page=1", "query": [{"key":"page","value":"1"}] },
-                        "header": [{"key":"Accept","value":"application/json"}]
-                    }
-                }]
-            }]
-        }"#;
-        let col = import_api_spec(json).expect("import postman");
-        assert_eq!(col.name, "Demo Postman");
-        assert_eq!(col.requests.len(), 1);
-        assert_eq!(col.requests[0].name, "Users / List Users");
-        assert_eq!(col.requests[0].params[0].key, "page");
-    }
-
-    #[test]
-    fn imports_openapi_3_yaml() {
-        let yaml = "openapi: 3.0.3\ninfo:\n  title: Pet API\nservers:\n  - url: https://pets.dev\npaths:\n  /pets:\n    get:\n      summary: List Pets\n    post:\n      summary: Create Pet\n      requestBody:\n        content:\n          application/json: {}\n";
-        let col = import_api_spec(yaml).expect("import openapi");
-        assert_eq!(col.name, "Pet API");
-        assert_eq!(col.requests.len(), 2);
-        assert!(col.requests.iter().any(|r| r.method == "POST" && matches!(r.body, BodyConfig::Json { .. })));
-    }
-}
+#[path = "import_tests.rs"]
+mod tests;

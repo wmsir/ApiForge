@@ -1,7 +1,10 @@
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use crate::models::{AuthConfig, BodyConfig, EnvVariable, HttpRequestSpec, KeyValueItem};
-use crate::workspace::env::redact_secrets_in_text;
+use crate::models::KeyValueItem;
+
+#[path = "redact_request.rs"]
+mod redact_request;
+pub use redact_request::redact_request_for_history;
 
 pub const REDACTED_VALUE: &str = "[REDACTED]";
 
@@ -111,131 +114,62 @@ fn redact_raw_query_segment(query: &str) -> String {
         .join("&")
 }
 
+fn redact_fallback_userinfo(raw: &str) -> String {
+    let Some(scheme_pos) = raw.find("://") else {
+        return raw.to_string();
+    };
+    let auth_start = scheme_pos + 3;
+    let rest = &raw[auth_start..];
+    let auth_end = rest.find(['/', '?', '#']).unwrap_or(rest.len());
+    let authority = &rest[..auth_end];
+    let Some(at_rel) = authority.rfind('@') else {
+        return raw.to_string();
+    };
+    let userinfo = &authority[..at_rel];
+    let safe_userinfo = if let Some((user, pass)) = userinfo.split_once(':') {
+        if pass.is_empty() {
+            format!("{REDACTED_VALUE}:")
+        } else {
+            format!("{user}:{REDACTED_VALUE}")
+        }
+    } else if !userinfo.is_empty() {
+        REDACTED_VALUE.to_string()
+    } else {
+        String::new()
+    };
+    format!(
+        "{}{}{}",
+        &raw[..auth_start],
+        safe_userinfo,
+        &rest[at_rel..]
+    )
+}
+
 /// Redacts sensitive query parameters and URL userinfo passwords while preserving non-sensitive params.
 pub fn redact_url_query(raw_url: &str) -> String {
-    if let Ok(mut parsed) = url::Url::parse(raw_url) {
-        if parsed.password().is_some() {
-            let _ = parsed.set_password(Some(REDACTED_VALUE));
+    if !raw_url.contains("{{") {
+        if let Ok(mut parsed) = url::Url::parse(raw_url) {
+            if parsed.password().is_some() {
+                let _ = parsed.set_password(Some(REDACTED_VALUE));
+            } else if !parsed.username().is_empty() {
+                let _ = parsed.set_username(REDACTED_VALUE);
+            }
+            if let Some(q) = parsed.query() {
+                let redacted_q = redact_raw_query_segment(q);
+                parsed.set_query(Some(&redacted_q));
+            }
+            return parsed.to_string();
         }
-        if let Some(q) = parsed.query() {
-            let redacted_q = redact_raw_query_segment(q);
-            parsed.set_query(Some(&redacted_q));
-        }
-        return parsed.to_string();
     }
 
-    let Some((before_q, after_q)) = raw_url.split_once('?') else {
-        return raw_url.to_string();
+    let cleaned = redact_fallback_userinfo(raw_url);
+    let Some((before_q, after_q)) = cleaned.split_once('?') else {
+        return cleaned;
     };
     if let Some((query_part, frag)) = after_q.split_once('#') {
         format!("{before_q}?{}#{frag}", redact_raw_query_segment(query_part))
     } else {
         format!("{before_q}?{}", redact_raw_query_segment(after_q))
-    }
-}
-
-/// Produces a sanitized copy of `HttpRequestSpec` safe to store in Request History.
-pub fn redact_request_for_history(
-    request: &HttpRequestSpec,
-    env_vars: &[EnvVariable],
-) -> HttpRequestSpec {
-    let url = redact_url_query(&redact_secrets_in_text(&request.url, env_vars));
-    let params = redact_query_params(
-        request
-            .params
-            .iter()
-            .map(|p| KeyValueItem {
-                key: p.key.clone(),
-                value: redact_secrets_in_text(&p.value, env_vars),
-                enabled: p.enabled,
-            })
-            .collect(),
-    );
-    let headers = redact_headers(
-        request
-            .headers
-            .iter()
-            .map(|h| KeyValueItem {
-                key: h.key.clone(),
-                value: redact_secrets_in_text(&h.value, env_vars),
-                enabled: h.enabled,
-            })
-            .collect(),
-    );
-    let auth = match &request.auth {
-        AuthConfig::None => AuthConfig::None,
-        AuthConfig::Bearer { token } => AuthConfig::Bearer {
-            token: if token.is_empty() {
-                String::new()
-            } else {
-                REDACTED_VALUE.to_string()
-            },
-        },
-        AuthConfig::Basic { username, password } => AuthConfig::Basic {
-            username: username.clone(),
-            password: if password.is_empty() {
-                String::new()
-            } else {
-                REDACTED_VALUE.to_string()
-            },
-        },
-        AuthConfig::ApiKey {
-            key,
-            value,
-            in_location,
-        } => AuthConfig::ApiKey {
-            key: key.clone(),
-            value: if value.is_empty() {
-                String::new()
-            } else {
-                REDACTED_VALUE.to_string()
-            },
-            in_location: in_location.clone(),
-        },
-    };
-    let body = match &request.body {
-        BodyConfig::None => BodyConfig::None,
-        BodyConfig::Json { content } => BodyConfig::Json {
-            content: redact_secrets_in_text(content, env_vars),
-        },
-        BodyConfig::Raw {
-            content,
-            content_type,
-        } => BodyConfig::Raw {
-            content: redact_secrets_in_text(content, env_vars),
-            content_type: content_type.clone(),
-        },
-        BodyConfig::Form { fields } => BodyConfig::Form {
-            fields: redact_query_params(
-                fields
-                    .iter()
-                    .map(|f| KeyValueItem {
-                        key: f.key.clone(),
-                        value: redact_secrets_in_text(&f.value, env_vars),
-                        enabled: f.enabled,
-                    })
-                    .collect(),
-            ),
-        },
-        BodyConfig::Graphql { query, variables } => BodyConfig::Graphql {
-            query: redact_secrets_in_text(query, env_vars),
-            variables: redact_secrets_in_text(variables, env_vars),
-        },
-    };
-
-    HttpRequestSpec {
-        id: request.id.clone(),
-        name: request.name.clone(),
-        method: request.method.clone(),
-        url,
-        params,
-        headers,
-        auth,
-        body,
-        assertions: request.assertions.clone(),
-        extractors: request.extractors.clone(),
-        timeout_ms: request.timeout_ms,
-        follow_redirects: request.follow_redirects,
     }
 }
 

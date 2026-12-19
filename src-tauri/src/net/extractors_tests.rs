@@ -78,3 +78,13 @@ fn rejects_pathological_regex_exceeding_size_limit() {
         "expected regex size limit rejection, got: {err}"
     );
 }
+
+#[test]
+fn caps_recursive_jsonpath_exponential_fanout() {
+    let mut node = serde_json::json!({"a": 1});
+    for _ in 0..12 {
+        node = serde_json::json!({"a": [node.clone(), node]});
+    }
+    let res = query_json_path(&node, "$..a..a..a");
+    assert!(res.is_err(), "expected JSONPath safety limit error");
+}

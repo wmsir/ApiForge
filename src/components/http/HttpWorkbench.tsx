@@ -1,5 +1,6 @@
-import { Check, Code2, Copy, Save, Send } from "lucide-react";
+import { Check, Code2, Cookie, Copy, Save, Send } from "lucide-react";
 import { useMemo, useState } from "react";
+import type { RequestTab } from "../../hooks/useRequestTabs";
 import type { I18nDict } from "../../i18n";
 import type {
   EnvVariable,
@@ -9,17 +10,26 @@ import type {
   Locale,
 } from "../../types/api";
 import { interpolatePreviewUrl } from "../../utils/interpolation";
+import { syncPathParams } from "../../utils/pathParams";
 import { CodeSnippetModal } from "./CodeSnippetModal";
 import { DynamicVarPopover } from "./DynamicVarPopover";
 import { RequestTabs } from "./RequestTabs";
 import type { PinnedBaseline } from "./ResponseDiffView";
 import { ResponsePanel } from "./ResponsePanel";
+import { TabStrip } from "./TabStrip";
 
 const METHODS = ["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"];
 
 interface HttpWorkbenchProps {
   dict: I18nDict;
   locale: Locale;
+  tabs: RequestTab[];
+  activeTabId: string;
+  onSelectTab: (tabId: string) => void;
+  onCloseTab: (tabId: string) => void;
+  onNewTab: () => void;
+  cookieCount: number;
+  onOpenCookieJar: () => void;
   request: HttpRequestSpec;
   envVariables: EnvVariable[];
   currentEnvName: string;
@@ -42,6 +52,13 @@ interface HttpWorkbenchProps {
 export function HttpWorkbench({
   dict,
   locale,
+  tabs,
+  activeTabId,
+  onSelectTab,
+  onCloseTab,
+  onNewTab,
+  cookieCount,
+  onOpenCookieJar,
   request,
   envVariables,
   currentEnvName,
@@ -64,9 +81,14 @@ export function HttpWorkbench({
   const [showCode, setShowCode] = useState(false);
 
   const previewUrl = useMemo(
-    () => interpolatePreviewUrl(request.url, request.params, envVariables),
-    [request.url, request.params, envVariables]
+    () => interpolatePreviewUrl(request.url, request.params, envVariables, request.pathParams ?? []),
+    [request.url, request.params, request.pathParams, envVariables]
   );
+
+  const handleUrlChange = (nextUrl: string) => {
+    const synced = syncPathParams(nextUrl, request.pathParams ?? []);
+    onChange({ ...request, url: nextUrl, pathParams: synced });
+  };
 
   const handleCopy = async () => {
     await onCopyCurl();
@@ -96,6 +118,15 @@ export function HttpWorkbench({
 
   return (
     <div className="flex-1 flex flex-col min-h-0 min-w-0">
+      <TabStrip
+        dict={dict}
+        tabs={tabs}
+        activeTabId={activeTabId}
+        onSelectTab={onSelectTab}
+        onCloseTab={onCloseTab}
+        onNewTab={onNewTab}
+      />
+
       <div className="p-3 border-b border-slate-800 bg-slate-900/70 space-y-2">
         <div className="flex items-center gap-2 flex-wrap">
           <input
@@ -110,8 +141,21 @@ export function HttpWorkbench({
           <DynamicVarPopover
             dict={dict}
             locale={locale}
-            onSelect={(token) => onChange({ ...request, url: `${request.url}${token}` })}
+            onSelect={(token) => handleUrlChange(`${request.url}${token}`)}
           />
+          <button
+            type="button"
+            onClick={onOpenCookieJar}
+            className="px-2.5 py-1 text-xs rounded-md border border-slate-700 bg-slate-950 text-slate-300 hover:border-indigo-500/60 hover:text-indigo-400 flex items-center gap-1 cursor-pointer"
+          >
+            <Cookie className="w-3.5 h-3.5 text-amber-400" />
+            <span>{dict.cookieJarButton}</span>
+            {cookieCount > 0 && (
+              <span className="text-[10px] px-1 rounded-full bg-indigo-950 text-indigo-300 font-mono">
+                {cookieCount}
+              </span>
+            )}
+          </button>
           <button
             type="button"
             onClick={() => setShowCode(true)}
@@ -154,7 +198,7 @@ export function HttpWorkbench({
           <input
             aria-label={dict.requestUrlLabel}
             value={request.url}
-            onChange={(e) => onChange({ ...request, url: e.target.value })}
+            onChange={(e) => handleUrlChange(e.target.value)}
             onKeyDown={(e) => e.key === "Enter" && onSend()}
             placeholder="https://api.example.com/v1/resource"
             className="h-9 flex-1 px-3 rounded-lg border border-slate-700 bg-slate-950 text-xs font-mono text-slate-100 outline-none focus:border-indigo-500"
@@ -190,6 +234,7 @@ export function HttpWorkbench({
             onApplyExtractedVars={onApplyExtractedVars}
             autoApplyExtractors={autoApplyExtractors}
             onToggleAutoApply={onToggleAutoApply}
+            onNotify={onNotify}
           />
         </div>
       </div>

@@ -3,6 +3,7 @@ use serde_json::{json, Map, Value};
 use crate::error::ApiForgeError;
 use crate::models::{AuthConfig, BodyConfig, CollectionFile};
 use crate::net::redact::is_sensitive_header;
+use crate::workspace::export::{mask_param_if_needed, mask_url_if_needed};
 
 pub fn export_openapi_30(col: &CollectionFile, mask_secrets: bool) -> Result<String, ApiForgeError> {
     let mut server_url = String::new();
@@ -10,22 +11,36 @@ pub fn export_openapi_30(col: &CollectionFile, mask_secrets: bool) -> Result<Str
     let mut security_schemes = Map::new();
 
     for req in &col.requests {
-        let (origin, path) = split_origin_and_path(&req.url);
+        let safe_url = mask_url_if_needed(&req.url, mask_secrets);
+        let (origin, raw_path) = split_origin_and_path(&safe_url);
+        let path = normalize_openapi_path(&raw_path);
         if server_url.is_empty() && !origin.is_empty() {
             server_url = origin;
         }
         let method_lc = req.method.trim().to_ascii_lowercase();
         let mut operation = Map::new();
         operation.insert("summary".into(), Value::String(req.name.clone()));
+        if !req.description.trim().is_empty() {
+            operation.insert("description".into(), Value::String(req.description.clone()));
+        }
 
         let mut parameters = Vec::new();
+        for p in req.path_params.iter().filter(|p| p.enabled && !p.key.trim().is_empty()) {
+            parameters.push(json!({
+                "name": p.key,
+                "in": "path",
+                "required": true,
+                "schema": { "type": "string" },
+                "example": mask_param_if_needed(&p.key, &p.value, mask_secrets)
+            }));
+        }
         for p in req.params.iter().filter(|p| p.enabled && !p.key.trim().is_empty()) {
             parameters.push(json!({
                 "name": p.key,
                 "in": "query",
                 "required": false,
                 "schema": { "type": "string" },
-                "example": p.value
+                "example": mask_param_if_needed(&p.key, &p.value, mask_secrets)
             }));
         }
         for h in req.headers.iter().filter(|h| h.enabled && !h.key.trim().is_empty()) {
@@ -49,7 +64,7 @@ pub fn export_openapi_30(col: &CollectionFile, mask_secrets: bool) -> Result<Str
 
         register_security(&req.auth, &mut security_schemes, &mut operation);
 
-        if let Some(rb) = build_request_body(&req.body) {
+        if let Some(rb) = build_request_body(&req.body, mask_secrets) {
             operation.insert("requestBody".into(), rb);
         }
 
@@ -92,6 +107,20 @@ pub fn export_openapi_30(col: &CollectionFile, mask_secrets: bool) -> Result<Str
     }
 
     Ok(serde_yaml::to_string(&Value::Object(root))?)
+}
+
+fn normalize_openapi_path(path: &str) -> String {
+    path.split('/')
+        .map(|seg| {
+            if let Some(name) = seg.strip_prefix(':') {
+                if !name.is_empty() {
+                    return format!("{{{name}}}");
+                }
+            }
+            seg.to_string()
+        })
+        .collect::<Vec<_>>()
+        .join("/")
 }
 
 fn split_origin_and_path(raw_url: &str) -> (String, String) {
@@ -159,7 +188,7 @@ fn register_security(
     }
 }
 
-fn build_request_body(body: &BodyConfig) -> Option<Value> {
+fn build_request_body(body: &BodyConfig, mask_secrets: bool) -> Option<Value> {
     match body {
         BodyConfig::None => None,
         BodyConfig::Json { content } => {
@@ -186,12 +215,38 @@ fn build_request_body(body: &BodyConfig) -> Option<Value> {
         BodyConfig::Form { fields } => {
             let mut props = Map::new();
             for f in fields.iter().filter(|f| f.enabled && !f.key.trim().is_empty()) {
-                props.insert(f.key.clone(), json!({ "type": "string", "example": f.value }));
+                let ex = mask_param_if_needed(&f.key, &f.value, mask_secrets);
+                props.insert(f.key.clone(), json!({ "type": "string", "example": ex }));
             }
             Some(json!({
                 "required": true,
                 "content": {
                     "application/x-www-form-urlencoded": {
+                        "schema": { "type": "object", "properties": Value::Object(props) }
+                    }
+                }
+            }))
+        }
+        BodyConfig::Multipart { fields } => {
+            let mut props = Map::new();
+            for f in fields.iter().filter(|f| f.enabled && !f.key.trim().is_empty()) {
+                if f.field_type.eq_ignore_ascii_case("file") {
+                    props.insert(
+                        f.key.clone(),
+                        json!({ "type": "string", "format": "binary" }),
+                    );
+                } else {
+                    let ex = mask_param_if_needed(&f.key, &f.value, mask_secrets);
+                    props.insert(
+                        f.key.clone(),
+                        json!({ "type": "string", "example": ex }),
+                    );
+                }
+            }
+            Some(json!({
+                "required": true,
+                "content": {
+                    "multipart/form-data": {
                         "schema": { "type": "object", "properties": Value::Object(props) }
                     }
                 }

@@ -14,6 +14,7 @@ fn base_request(url: String) -> HttpRequestSpec {
         name: "Auth & Query Test".into(),
         method: "GET".into(),
         url,
+        path_params: vec![],
         params: vec![],
         headers: vec![],
         auth: AuthConfig::None,
@@ -22,6 +23,9 @@ fn base_request(url: String) -> HttpRequestSpec {
         extractors: vec![],
         timeout_ms: 15_000,
         follow_redirects: true,
+        verify_tls: true,
+        use_cookie_jar: true,
+        description: String::new(),
     }
 }
 
@@ -190,42 +194,43 @@ async fn settings_follow_redirects_and_default_timeout_configure_http_client() {
 
     let state = AppState::new(None);
     let mut cfg = state.settings.get();
-    cfg.follow_redirects = false;
     cfg.default_timeout_ms = 5_000;
-    state.settings.save(cfg.clone()).expect("save no-redirect");
+    state.settings.save(cfg.clone()).expect("save default timeout");
 
-    let no_follow_resp = execute_and_record_history(
-        &state,
-        base_request(format!("http://{addr}/redirect")),
-        vec![],
-    )
-    .await
-    .expect("302 response");
+    let mut no_follow_req = base_request(format!("http://{addr}/redirect"));
+    no_follow_req.follow_redirects = false;
+    let no_follow_resp = execute_and_record_history(&state, no_follow_req, vec![])
+        .await
+        .expect("302 response");
     assert_eq!(no_follow_resp.status, 302);
 
-    cfg.follow_redirects = true;
-    state.settings.save(cfg.clone()).expect("save follow");
-    let follow_resp = execute_and_record_history(
-        &state,
-        base_request(format!("http://{addr}/redirect")),
-        vec![],
-    )
-    .await
-    .expect("200 response after redirect");
+    let mut follow_req = base_request(format!("http://{addr}/redirect"));
+    follow_req.follow_redirects = true;
+    let follow_resp = execute_and_record_history(&state, follow_req, vec![])
+        .await
+        .expect("200 response after redirect");
     assert_eq!(follow_resp.status, 200);
     assert_eq!(follow_resp.body, "ok");
 
+    // timeout_ms == 0 falls back to settings.default_timeout_ms
     cfg.default_timeout_ms = 500;
-    state.settings.save(cfg).expect("save short timeout");
+    state.settings.save(cfg.clone()).expect("save short fallback timeout");
     let started = Instant::now();
-    let timed_out = execute_and_record_history(
-        &state,
-        base_request(format!("http://{addr}/slow")),
-        vec![],
-    )
-    .await;
-    assert!(timed_out.is_err(), "expected timeout error");
+    let mut fallback_timeout_req = base_request(format!("http://{addr}/slow"));
+    fallback_timeout_req.timeout_ms = 0;
+    let timed_out = execute_and_record_history(&state, fallback_timeout_req, vec![]).await;
+    assert!(timed_out.is_err(), "expected fallback timeout error");
     assert!(started.elapsed() < Duration::from_millis(1300));
+
+    // per-request timeout_ms > 0 takes precedence over settings.default_timeout_ms
+    cfg.default_timeout_ms = 10_000;
+    state.settings.save(cfg).expect("save long fallback timeout");
+    let started2 = Instant::now();
+    let mut per_req_timeout = base_request(format!("http://{addr}/slow"));
+    per_req_timeout.timeout_ms = 500;
+    let timed_out2 = execute_and_record_history(&state, per_req_timeout, vec![]).await;
+    assert!(timed_out2.is_err(), "expected per-request timeout error");
+    assert!(started2.elapsed() < Duration::from_millis(1300));
 
     server.abort();
 }

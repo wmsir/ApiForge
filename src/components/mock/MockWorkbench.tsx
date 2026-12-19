@@ -1,21 +1,22 @@
-import { Play, Plus, Save, Square, Trash2 } from "lucide-react";
-import { useState } from "react";
-import { formatNumberLocale, type I18nDict, type Locale } from "../../i18n";
+import { Play, Plus, Save, Sparkles, Square, Trash2, Wand2 } from "lucide-react";
+import { useEffect, useState } from "react";
+import { fmt, formatNumberLocale, type I18nDict, type Locale } from "../../i18n";
 import {
   extractErrorMessage,
+  mockGenerateFromCollection,
   mockStart,
   mockStop,
   mockUpdateRules,
 } from "../../services/tauriBridge";
-import type { MockRule, MockServerStatus } from "../../types/api";
+import type { CollectionFile, MockRule, MockServerStatus } from "../../types/api";
 import { ProGateBanner } from "../ProGateBanner";
-
-const MOCK_METHODS = ["GET", "POST", "PUT", "PATCH", "DELETE", "ANY"];
+import { MockRuleEditor } from "./MockRuleEditor";
 
 interface MockWorkbenchProps {
   dict: I18nDict;
   locale: Locale;
   isPro: boolean;
+  collections: CollectionFile[];
   status: MockServerStatus;
   onStatusChange: (status: MockServerStatus) => void;
   onUnlockPro: () => void;
@@ -26,6 +27,7 @@ export function MockWorkbench({
   dict,
   locale,
   isPro,
+  collections,
   status,
   onStatusChange,
   onUnlockPro,
@@ -33,7 +35,23 @@ export function MockWorkbench({
 }: MockWorkbenchProps) {
   const [port, setPort] = useState(status.port || 9099);
   const [rules, setRules] = useState<MockRule[]>(status.rules);
+  const [dirty, setDirty] = useState(false);
   const [selectedId, setSelectedId] = useState<string>(status.rules[0]?.id ?? "");
+  const [genColId, setGenColId] = useState<string>(collections[0]?.id ?? "");
+  const [generating, setGenerating] = useState(false);
+
+  useEffect(() => {
+    if (!dirty) {
+      setRules(status.rules);
+      setSelectedId((cur) =>
+        status.rules.some((r) => r.id === cur) ? cur : (status.rules[0]?.id ?? "")
+      );
+    }
+  }, [status.rules, dirty]);
+
+  const activeColId = collections.some((c) => c.id === genColId)
+    ? genColId
+    : (collections[0]?.id ?? "");
 
   const effectiveRules = rules.map((r) => {
     const live = status.rules.find((sr) => sr.id === r.id);
@@ -48,6 +66,7 @@ export function MockWorkbench({
         onStatusChange(await mockStop());
       } else {
         await mockUpdateRules(rules);
+        setDirty(false);
         onStatusChange(await mockStart(port));
       }
     } catch (err) {
@@ -59,8 +78,28 @@ export function MockWorkbench({
     setRules(nextRules);
     try {
       onStatusChange(await mockUpdateRules(nextRules));
+      setDirty(false);
     } catch (err) {
       onNotify(extractErrorMessage(err));
+    }
+  };
+
+  const handleGenerate = async () => {
+    if (!activeColId) return;
+    setGenerating(true);
+    try {
+      const beforeCount = rules.length;
+      const nextStatus = await mockGenerateFromCollection(activeColId);
+      setRules(nextStatus.rules);
+      setDirty(false);
+      onStatusChange(nextStatus);
+      if (!selectedId && nextStatus.rules[0]) setSelectedId(nextStatus.rules[0].id);
+      const added = Math.max(0, nextStatus.rules.length - beforeCount);
+      onNotify(fmt(dict.toastMockGenerated, { count: added || nextStatus.rules.length }));
+    } catch (err) {
+      onNotify(extractErrorMessage(err));
+    } finally {
+      setGenerating(false);
     }
   };
 
@@ -85,6 +124,7 @@ export function MockWorkbench({
 
   const updateSelected = (patch: Partial<MockRule>) => {
     if (!selected) return;
+    setDirty(true);
     setRules((prev) => prev.map((r) => (r.id === selected.id ? { ...r, ...patch } : r)));
   };
 
@@ -98,59 +138,91 @@ export function MockWorkbench({
     <div className="flex-1 flex flex-col min-h-0 min-w-0">
       {!isPro && <ProGateBanner dict={dict} onUnlock={onUnlockPro} />}
 
-      <div className="p-3 border-b border-slate-800 bg-slate-900/70 flex items-center justify-between gap-2 flex-wrap">
-        <div className="flex items-center gap-2">
-          <span className="text-xs font-semibold text-slate-200">{dict.mockTitle}</span>
-          <label className="text-xs text-slate-400 flex items-center gap-1.5">
-            <span>{dict.mockPort}</span>
-            <input
-              type="number"
-              min={1024}
-              max={65535}
-              value={port}
-              disabled={status.running}
-              onChange={(e) => setPort(Number(e.target.value) || 9099)}
-              className="w-20 px-2 py-1 text-xs font-mono rounded border border-slate-700 bg-slate-950 text-slate-100"
-            />
-          </label>
-          <button
-            type="button"
-            onClick={handleToggle}
-            className={`px-3 py-1.5 rounded-md text-xs font-semibold text-white flex items-center gap-1 cursor-pointer ${
-              status.running ? "bg-rose-500 hover:bg-rose-600" : "bg-indigo-500 hover:bg-indigo-600"
-            }`}
-          >
-            {status.running ? <Square className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5" />}
-            <span>{status.running ? dict.stopMock : dict.startMock}</span>
-          </button>
-          <span
-            className={`px-2 py-0.5 rounded-full text-[11px] font-medium border ${
-              status.running
-                ? "bg-emerald-950 text-emerald-400 border-emerald-500/40"
-                : "bg-slate-800 text-slate-400 border-slate-700"
-            }`}
-          >
-            {status.running ? `http://127.0.0.1:${status.port}` : dict.mockStopped}
-          </span>
+      <div className="p-3 border-b border-slate-800 bg-slate-900/70 space-y-2">
+        <div className="flex items-center justify-between gap-2 flex-wrap">
+          <div className="flex items-center gap-2 flex-wrap">
+            <span className="text-xs font-semibold text-slate-200">{dict.mockTitle}</span>
+            <label className="text-xs text-slate-400 flex items-center gap-1.5">
+              <span>{dict.mockPort}</span>
+              <input
+                type="number"
+                min={1024}
+                max={65535}
+                value={port}
+                disabled={status.running}
+                onChange={(e) => setPort(Number(e.target.value) || 9099)}
+                className="w-20 px-2 py-1 text-xs font-mono rounded border border-slate-700 bg-slate-950 text-slate-100"
+              />
+            </label>
+            <button
+              type="button"
+              onClick={handleToggle}
+              className={`px-3 py-1.5 rounded-md text-xs font-semibold text-white flex items-center gap-1 cursor-pointer ${
+                status.running ? "bg-rose-500 hover:bg-rose-600" : "bg-indigo-500 hover:bg-indigo-600"
+              }`}
+            >
+              {status.running ? <Square className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5" />}
+              <span>{status.running ? dict.stopMock : dict.startMock}</span>
+            </button>
+            <span
+              className={`px-2 py-0.5 rounded-full text-[11px] font-medium border ${
+                status.running
+                  ? "bg-emerald-950 text-emerald-400 border-emerald-500/40"
+                  : "bg-slate-800 text-slate-400 border-slate-700"
+              }`}
+            >
+              {status.running ? `http://127.0.0.1:${status.port}` : dict.mockStopped}
+            </span>
+          </div>
+
+          <div className="flex items-center gap-1.5 flex-wrap">
+            {collections.length > 0 && (
+              <div className="flex items-center rounded-md border border-slate-700 bg-slate-950 overflow-hidden">
+                <select
+                  aria-label={dict.runnerSelectCollection}
+                  value={activeColId}
+                  onChange={(e) => setGenColId(e.target.value)}
+                  className="bg-transparent px-2 py-1 text-xs text-slate-200 outline-none max-w-36 cursor-pointer"
+                >
+                  {collections.map((c) => (
+                    <option key={c.id} value={c.id} className="bg-slate-900">
+                      {c.name}
+                    </option>
+                  ))}
+                </select>
+                <button
+                  type="button"
+                  disabled={generating || !activeColId}
+                  onClick={() => void handleGenerate()}
+                  className="px-2.5 py-1.5 border-s border-slate-700 text-xs text-indigo-300 hover:bg-indigo-950 disabled:opacity-40 flex items-center gap-1 cursor-pointer"
+                >
+                  <Wand2 className="w-3.5 h-3.5" />
+                  <span>{generating ? dict.generating : dict.mockGenerateFromCol}</span>
+                </button>
+              </div>
+            )}
+            <button
+              type="button"
+              onClick={addRule}
+              className="px-2.5 py-1.5 rounded-md border border-slate-700 bg-slate-950 text-xs text-slate-200 hover:border-indigo-500/60 flex items-center gap-1 cursor-pointer"
+            >
+              <Plus className="w-3.5 h-3.5 text-indigo-400" />
+              <span>{dict.addMockRule}</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => void handleSync(rules)}
+              className="px-2.5 py-1.5 rounded-md bg-indigo-500 hover:bg-indigo-600 text-white text-xs font-semibold flex items-center gap-1 cursor-pointer"
+            >
+              <Save className="w-3.5 h-3.5" />
+              <span>{dict.saveMockRules}</span>
+            </button>
+          </div>
         </div>
 
-        <div className="flex items-center gap-2">
-          <button
-            type="button"
-            onClick={addRule}
-            className="px-2.5 py-1.5 rounded-md border border-slate-700 bg-slate-950 text-xs text-slate-200 hover:border-indigo-500/60 flex items-center gap-1 cursor-pointer"
-          >
-            <Plus className="w-3.5 h-3.5 text-indigo-400" />
-            <span>{dict.addMockRule}</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => void handleSync(rules)}
-            className="px-2.5 py-1.5 rounded-md bg-indigo-500 hover:bg-indigo-600 text-white text-xs font-semibold flex items-center gap-1 cursor-pointer"
-          >
-            <Save className="w-3.5 h-3.5" />
-            <span>{dict.saveMockRules}</span>
-          </button>
+        <div className="flex items-center gap-1.5 text-[11px] text-indigo-300/90 bg-indigo-950/30 border border-indigo-500/20 rounded-md px-2.5 py-1">
+          <Sparkles className="w-3.5 h-3.5 text-indigo-400 shrink-0" />
+          <span>{dict.mockDynamicHint}</span>
         </div>
       </div>
 
@@ -196,87 +268,7 @@ export function MockWorkbench({
           ))}
         </div>
 
-        <div className="overflow-y-auto p-4 bg-slate-900/40">
-          {selected ? (
-            <div className="space-y-3">
-              <div className="grid grid-cols-2 gap-2.5">
-                <input
-                  value={selected.name}
-                  onChange={(e) => updateSelected({ name: e.target.value })}
-                  placeholder={dict.mockRuleName}
-                  className="px-2.5 py-1.5 text-xs rounded border border-slate-700 bg-slate-950 text-slate-100"
-                />
-                <div className="flex items-center gap-2">
-                  <label className="flex items-center gap-1.5 text-xs text-slate-300 cursor-pointer">
-                    <input
-                      type="checkbox"
-                      checked={selected.enabled}
-                      onChange={(e) => updateSelected({ enabled: e.target.checked })}
-                      className="accent-indigo-500"
-                    />
-                    <span>{dict.enabled}</span>
-                  </label>
-                  <label className="flex items-center gap-1.5 text-xs text-slate-300 cursor-pointer">
-                    <input
-                      type="checkbox"
-                      checked={selected.matchPrefix}
-                      onChange={(e) => updateSelected({ matchPrefix: e.target.checked })}
-                      className="accent-indigo-500"
-                    />
-                    <span>{dict.mockPrefix}</span>
-                  </label>
-                </div>
-              </div>
-
-              <div className="grid grid-cols-[100px_1fr_90px_110px] gap-2">
-                <select
-                  value={selected.method}
-                  onChange={(e) => updateSelected({ method: e.target.value })}
-                  className="px-2 py-1.5 text-xs font-mono rounded border border-slate-700 bg-slate-950 text-indigo-400"
-                >
-                  {MOCK_METHODS.map((m) => (
-                    <option key={m} value={m}>
-                      {m}
-                    </option>
-                  ))}
-                </select>
-                <input
-                  value={selected.path}
-                  onChange={(e) => updateSelected({ path: e.target.value })}
-                  placeholder="/api/path"
-                  className="px-2.5 py-1.5 text-xs font-mono rounded border border-slate-700 bg-slate-950 text-slate-100"
-                />
-                <input
-                  type="number"
-                  value={selected.status}
-                  onChange={(e) => updateSelected({ status: Number(e.target.value) || 200 })}
-                  className="px-2 py-1.5 text-xs font-mono rounded border border-slate-700 bg-slate-950 text-emerald-400"
-                />
-                <input
-                  type="number"
-                  min={0}
-                  max={30000}
-                  value={selected.delayMs}
-                  onChange={(e) => updateSelected({ delayMs: Number(e.target.value) || 0 })}
-                  title={dict.mockDelayMs}
-                  className="px-2 py-1.5 text-xs font-mono rounded border border-slate-700 bg-slate-950 text-slate-100"
-                />
-              </div>
-
-              <div className="space-y-1">
-                <div className="text-[11px] font-medium text-slate-400">{dict.mockResponseBody}</div>
-                <textarea
-                  value={selected.body}
-                  onChange={(e) => updateSelected({ body: e.target.value })}
-                  rows={12}
-                  className="w-full p-2.5 text-xs font-mono rounded-lg border border-slate-700 bg-slate-950 text-slate-100 outline-none focus:border-indigo-500"
-                />
-              </div>
-            </div>
-          ) : (
-            <div className="text-xs text-slate-500">{dict.mockEmptySelect}</div>
-          )}
-        </div>
+        <MockRuleEditor dict={dict} selected={selected} onUpdate={updateSelected} />
       </div>
     </div>
   );

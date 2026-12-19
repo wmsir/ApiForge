@@ -50,6 +50,7 @@ async fn chains_extracted_secret_token_across_steps_and_generates_reports() {
         name: "Login".into(),
         method: "POST".into(),
         url: "{{baseUrl}}/login?nonce={{$uuid}}".into(),
+        path_params: vec![],
         params: vec![],
         headers: vec![],
         auth: AuthConfig::None,
@@ -72,6 +73,9 @@ async fn chains_extracted_secret_token_across_steps_and_generates_reports() {
         }],
         timeout_ms: 5_000,
         follow_redirects: true,
+        verify_tls: true,
+        use_cookie_jar: false,
+        description: String::new(),
     };
 
     let profile_req = HttpRequestSpec {
@@ -79,6 +83,7 @@ async fn chains_extracted_secret_token_across_steps_and_generates_reports() {
         name: "Get Profile".into(),
         method: "GET".into(),
         url: "{{baseUrl}}/me".into(),
+        path_params: vec![],
         params: vec![],
         headers: vec![],
         auth: AuthConfig::Bearer { token: "{{auth_token}}".into() },
@@ -93,6 +98,9 @@ async fn chains_extracted_secret_token_across_steps_and_generates_reports() {
         extractors: vec![],
         timeout_ms: 5_000,
         follow_redirects: true,
+        verify_tls: true,
+        use_cookie_jar: false,
+        description: String::new(),
     };
 
     let runner = CollectionRunner::default();

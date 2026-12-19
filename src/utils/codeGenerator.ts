@@ -1,5 +1,6 @@
-import type { EnvVariable, HttpRequestSpec, KeyValueItem } from "../types/api";
+import type { EnvVariable, HttpRequestSpec, KeyValueItem, MultipartField } from "../types/api";
 import {
+  genCurlSnippet,
   genGoHttp,
   genJavaHttpClient,
   genPowerShell,
@@ -8,6 +9,7 @@ import {
   type PreparedRequest,
 } from "./codeGeneratorTargets";
 import { interpolateRequestSpec, redactSecrets } from "./interpolation";
+import { applyPathParams } from "./pathParams";
 
 export type CodeTarget =
   | "curl"
@@ -49,13 +51,14 @@ function encodeBase64Utf8(input: string): string {
   return btoa(binary);
 }
 
-function shellQuote(val: string): string {
-  return `'${val.replace(/'/g, `'\\''`)}'`;
-}
-
 function hasHeader(headers: KeyValueItem[], name: string): boolean {
   const lower = name.toLowerCase();
   return headers.some((h) => h.key.toLowerCase() === lower);
+}
+
+function maskAuthValue(val: string, maskSecrets: boolean): string {
+  if (!maskSecrets || !val.trim()) return val;
+  return /\{\{[^}]+\}\}/.test(val) ? val : "<REDACTED>";
 }
 
 function prepareRequest(
@@ -78,17 +81,21 @@ function prepareRequest(
     resolved.auth.in_location === "query" &&
     resolved.auth.key.trim().length > 0
   ) {
-    queryPairs.push({ key: resolved.auth.key.trim(), value: resolved.auth.value });
+    queryPairs.push({
+      key: resolved.auth.key.trim(),
+      value: maskAuthValue(resolved.auth.value, maskSecrets),
+    });
   }
 
-  let finalUrl = resolved.url.trim();
+  let finalUrl = applyPathParams(resolved.url.trim(), resolved.pathParams, maskSecrets);
   if (queryPairs.length > 0) {
     const sep = finalUrl.includes("?") ? "&" : "?";
     const qs = queryPairs
       .map((p) => {
+        const trimmedVal = p.value.trim();
         const val =
-          maskSecrets && /^\{\{[^}]+\}\}$/.test(p.value.trim())
-            ? p.value.trim()
+          maskSecrets && (trimmedVal === "<REDACTED>" || /^\{\{[^}]+\}\}$/.test(trimmedVal))
+            ? trimmedVal
             : encodeURIComponent(p.value);
         return `${encodeURIComponent(p.key)}=${val}`;
       })
@@ -104,20 +111,19 @@ function prepareRequest(
   if (resolved.auth.type === "bearer" && resolved.auth.token.trim().length > 0) {
     headers.push({
       key: "Authorization",
-      value: `Bearer ${resolved.auth.token.trim()}`,
+      value: `Bearer ${maskAuthValue(resolved.auth.token.trim(), maskSecrets)}`,
       enabled: true,
     });
   } else if (resolved.auth.type === "basic") {
     const { username, password } = resolved.auth;
-    const secretInBasic =
-      maskSecrets &&
-      (/\{\{[^}]+\}\}/.test(password) ||
-        /\{\{[^}]+\}\}/.test(username) ||
-        redactSecrets(password, vars, "<REDACTED>") !== password);
-    basicCurlUser = `${username}:${redactSecrets(password, vars, "<REDACTED>")}`;
+    const maskedPass = maskAuthValue(password, maskSecrets);
+    const shouldRedactBasic = maskSecrets && (password.length > 0 || /\{\{[^}]+\}\}/.test(username));
+    basicCurlUser = `${username}:${maskedPass}`;
     headers.push({
       key: "Authorization",
-      value: secretInBasic ? "Basic <REDACTED>" : `Basic ${encodeBase64Utf8(`${username}:${password}`)}`,
+      value: shouldRedactBasic
+        ? "Basic <REDACTED>"
+        : `Basic ${encodeBase64Utf8(`${username}:${password}`)}`,
       enabled: true,
     });
   } else if (
@@ -127,14 +133,16 @@ function prepareRequest(
   ) {
     headers.push({
       key: resolved.auth.key.trim(),
-      value: resolved.auth.value,
+      value: maskAuthValue(resolved.auth.value, maskSecrets),
       enabled: true,
     });
   }
 
   let bodyText = "";
   let formFields: KeyValueItem[] = [];
+  let multipartFields: MultipartField[] = [];
   const bodyMode = resolved.body.mode;
+  const verifyTls = resolved.verifyTls ?? true;
 
   if (resolved.body.mode === "json") {
     bodyText = resolved.body.content;
@@ -159,6 +167,8 @@ function prepareRequest(
         enabled: true,
       });
     }
+  } else if (resolved.body.mode === "multipart") {
+    multipartFields = resolved.body.fields.filter((f) => f.enabled && f.key.trim().length > 0);
   } else if (resolved.body.mode === "graphql") {
     let varsObj: unknown = {};
     try {
@@ -172,34 +182,32 @@ function prepareRequest(
     }
   }
 
-  return { method, url: finalUrl, headers, basicCurlUser, bodyMode, bodyText, formFields };
-}
-
-function genCurl(p: PreparedRequest): string {
-  const firstLine =
-    p.method !== "GET" ? `curl -X ${p.method} ${shellQuote(p.url)}` : `curl ${shellQuote(p.url)}`;
-  const lines: string[] = [firstLine];
-
-  for (const h of p.headers) {
-    if (p.basicCurlUser !== null && h.key.toLowerCase() === "authorization") continue;
-    lines.push(`-H ${shellQuote(`${h.key}: ${h.value}`)}`);
-  }
-  if (p.basicCurlUser !== null) {
-    lines.push(`-u ${shellQuote(p.basicCurlUser)}`);
-  }
-  if (p.bodyMode === "form" && p.formFields.length > 0) {
-    for (const f of p.formFields) {
-      lines.push(`--data-urlencode ${shellQuote(`${f.key}=${f.value}`)}`);
-    }
-  } else if (p.bodyMode !== "none" && p.bodyText.length > 0) {
-    lines.push(`--data-raw ${shellQuote(p.bodyText)}`);
-  }
-  return lines.join(" \\\n  ");
+  return {
+    method,
+    url: finalUrl,
+    headers,
+    basicCurlUser,
+    bodyMode,
+    bodyText,
+    formFields,
+    multipartFields,
+    verifyTls,
+  };
 }
 
 function genJsFetch(p: PreparedRequest): string {
   const lines: string[] = [];
-  if (p.bodyMode === "form" && p.formFields.length > 0) {
+  if (p.bodyMode === "multipart" && p.multipartFields.length > 0) {
+    lines.push("const body = new FormData();");
+    for (const f of p.multipartFields) {
+      const valExpr =
+        f.fieldType === "file"
+          ? `new Blob([""]), ${JSON.stringify(f.value)}`
+          : JSON.stringify(f.value);
+      lines.push(`body.append(${JSON.stringify(f.key)}, ${valExpr});`);
+    }
+    lines.push("");
+  } else if (p.bodyMode === "form" && p.formFields.length > 0) {
     lines.push("const body = new URLSearchParams({");
     for (const f of p.formFields) {
       lines.push(`  ${JSON.stringify(f.key)}: ${JSON.stringify(f.value)},`);
@@ -210,12 +218,13 @@ function genJsFetch(p: PreparedRequest): string {
   lines.push(`  method: ${JSON.stringify(p.method)},`);
   if (p.headers.length > 0) {
     lines.push("  headers: {");
-    for (const h of p.headers) {
-      lines.push(`    ${JSON.stringify(h.key)}: ${JSON.stringify(h.value)},`);
-    }
+    for (const h of p.headers) lines.push(`    ${JSON.stringify(h.key)}: ${JSON.stringify(h.value)},`);
     lines.push("  },");
   }
-  if (p.bodyMode === "form" && p.formFields.length > 0) {
+  if (
+    (p.bodyMode === "multipart" && p.multipartFields.length > 0) ||
+    (p.bodyMode === "form" && p.formFields.length > 0)
+  ) {
     lines.push("  body,");
   } else if (p.bodyMode === "json" || p.bodyMode === "graphql") {
     try {
@@ -235,7 +244,17 @@ function genJsFetch(p: PreparedRequest): string {
 
 function genTsAxios(p: PreparedRequest): string {
   const lines: string[] = ['import axios from "axios";', ""];
-  if (p.bodyMode === "form" && p.formFields.length > 0) {
+  if (p.bodyMode === "multipart" && p.multipartFields.length > 0) {
+    lines.push("const formData = new FormData();");
+    for (const f of p.multipartFields) {
+      const valExpr =
+        f.fieldType === "file"
+          ? `new Blob([""]), ${JSON.stringify(f.value)}`
+          : JSON.stringify(f.value);
+      lines.push(`formData.append(${JSON.stringify(f.key)}, ${valExpr});`);
+    }
+    lines.push("");
+  } else if (p.bodyMode === "form" && p.formFields.length > 0) {
     lines.push("const formData = new URLSearchParams({");
     for (const f of p.formFields) {
       lines.push(`  ${JSON.stringify(f.key)}: ${JSON.stringify(f.value)},`);
@@ -247,12 +266,13 @@ function genTsAxios(p: PreparedRequest): string {
   lines.push(`  url: ${JSON.stringify(p.url)},`);
   if (p.headers.length > 0) {
     lines.push("  headers: {");
-    for (const h of p.headers) {
-      lines.push(`    ${JSON.stringify(h.key)}: ${JSON.stringify(h.value)},`);
-    }
+    for (const h of p.headers) lines.push(`    ${JSON.stringify(h.key)}: ${JSON.stringify(h.value)},`);
     lines.push("  },");
   }
-  if (p.bodyMode === "form" && p.formFields.length > 0) {
+  if (
+    (p.bodyMode === "multipart" && p.multipartFields.length > 0) ||
+    (p.bodyMode === "form" && p.formFields.length > 0)
+  ) {
     lines.push("  data: formData,");
   } else if (p.bodyMode === "json" || p.bodyMode === "graphql") {
     try {
@@ -280,7 +300,7 @@ export function generateCodeSnippet(
   let snippet: string;
   switch (target) {
     case "curl":
-      snippet = genCurl(prepared);
+      snippet = genCurlSnippet(prepared);
       break;
     case "powershell":
       snippet = genPowerShell(prepared);

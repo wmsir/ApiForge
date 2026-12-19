@@ -78,6 +78,7 @@ async fn localhost_mock_server_http_client_and_assertions_roundtrip() {
         name: "Health Check".into(),
         method: "GET".into(),
         url: "{{baseUrl}}/api/health".into(),
+        path_params: vec![],
         params: vec![KeyValueItem {
             key: "probe".into(),
             value: "1".into(),
@@ -132,6 +133,9 @@ async fn localhost_mock_server_http_client_and_assertions_roundtrip() {
         extractors: vec![],
         timeout_ms: 5000,
         follow_redirects: true,
+        verify_tls: true,
+        use_cookie_jar: true,
+        description: String::new(),
     };
 
     let resp = execute_http_request(&req, &env_vars)
@@ -237,6 +241,7 @@ async fn localhost_benchmark_computes_histogram_and_percentiles() {
             name: "Bench Health".into(),
             method: "GET".into(),
             url: format!("http://127.0.0.1:{}/api/health", mock_status.port),
+            path_params: vec![],
             params: vec![],
             headers: vec![],
             auth: AuthConfig::None,
@@ -245,6 +250,9 @@ async fn localhost_benchmark_computes_histogram_and_percentiles() {
             extractors: vec![],
             timeout_ms: 5000,
             follow_redirects: false,
+            verify_tls: true,
+            use_cookie_jar: false,
+            description: String::new(),
         },
         concurrency: 4,
         total_requests: 20,

@@ -5,7 +5,7 @@ use std::time::{Duration, Instant};
 use reqwest::header::{HeaderMap, HeaderName, HeaderValue};
 use tokio::io::AsyncWriteExt;
 use tokio::net::{TcpListener, TcpStream};
-use tokio::sync::watch;
+use tokio::sync::{watch, Semaphore};
 
 use crate::error::ApiForgeError;
 use crate::models::{KeyValueItem, ProxyStatus, ProxyTrafficEntry};
@@ -18,11 +18,12 @@ use crate::net::proxy_tunnel::{
     MAX_PREVIEW_BYTES,
 };
 use crate::net::redact::{
-    now_ms, redact_header_value, sanitize_header_name, sanitize_header_value,
+    now_ms, redact_header_value, redact_url_query, sanitize_header_name, sanitize_header_value,
 };
 use crate::settings::default_proxy_exclude_hosts;
 
 const PROXY_UPSTREAM_TIMEOUT: Duration = Duration::from_secs(30);
+const MAX_PROXY_CONNS: usize = 64;
 
 struct RunningProxy {
     port: u16,
@@ -118,6 +119,8 @@ impl ProxyService {
             callback: Arc::new(on_entry),
         });
 
+        let conn_limit = Arc::new(Semaphore::new(MAX_PROXY_CONNS));
+
         tokio::spawn(async move {
             loop {
                 tokio::select! {
@@ -129,8 +132,13 @@ impl ProxyService {
                     accepted = listener.accept() => {
                         match accepted {
                             Ok((stream, _)) => {
+                                let Ok(permit) = Arc::clone(&conn_limit).try_acquire_owned() else {
+                                    drop(stream);
+                                    continue;
+                                };
                                 let conn_ctx = Arc::clone(&ctx);
                                 tokio::spawn(async move {
+                                    let _permit = permit;
                                     let _ = handle_proxy_conn(stream, conn_ctx).await;
                                 });
                             }
@@ -229,13 +237,14 @@ async fn handle_http_forward(
         }
     }
 
+    let req_body_preview = preview_bytes(&req.body);
     let started = Instant::now();
     let upstream = ctx
         .client
         .request(method, &full_url)
         .timeout(PROXY_UPSTREAM_TIMEOUT)
         .headers(forward_headers)
-        .body(req.body.clone())
+        .body(req.body)
         .send()
         .await;
 
@@ -267,12 +276,12 @@ async fn handle_http_forward(
             id: uuid::Uuid::new_v4().to_string(),
             timestamp_ms: now_ms(),
             method: req.method,
-            url: full_url,
+            url: redact_url_query(&full_url),
             status: status_code,
             duration_ms,
             request_headers: redacted_req_headers,
             response_headers: redacted_resp_headers,
-            request_body_preview: preview_bytes(&req.body),
+            request_body_preview: req_body_preview,
             response_body_preview: preview_bytes(&preview_bytes_buf),
             size_bytes,
         });

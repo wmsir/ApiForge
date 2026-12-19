@@ -1,15 +1,9 @@
-import { Plus, Trash2 } from "lucide-react";
+import { CheckCircle2, Minimize2, Sparkles, XCircle } from "lucide-react";
+import { useMemo } from "react";
 import type { I18nDict } from "../../i18n";
-import type { AssertionKind, AssertionRule, AuthConfig, BodyConfig, HttpRequestSpec } from "../../types/api";
+import type { AuthConfig, BodyConfig, HttpRequestSpec } from "../../types/api";
 import { KeyValueEditor } from "../KeyValueEditor";
-
-const ASSERTION_KINDS: AssertionKind[] = [
-  "status_equals",
-  "duration_lt",
-  "body_contains",
-  "header_exists",
-  "json_field_equals",
-];
+import { MultipartEditor } from "./MultipartEditor";
 
 interface EditorProps {
   dict: I18nDict;
@@ -161,33 +155,98 @@ export function BodyEditor({ dict, request, onChange }: EditorProps) {
     else if (mode === "raw")
       onChange({ ...request, body: { mode: "raw", content: "", content_type: "text/plain" } });
     else if (mode === "form") onChange({ ...request, body: { mode: "form", fields: [] } });
+    else if (mode === "multipart")
+      onChange({ ...request, body: { mode: "multipart", fields: [] } });
   };
 
   const body = request.body;
 
+  const jsonValidation = useMemo(() => {
+    if (body.mode !== "json") return null;
+    const trimmed = body.content.trim();
+    if (!trimmed) return null;
+    try {
+      const parsed: unknown = JSON.parse(trimmed);
+      return { valid: true as const, parsed };
+    } catch {
+      return { valid: false as const, parsed: null };
+    }
+  }, [body]);
+
+  const formatJsonBody = (pretty: boolean) => {
+    if (body.mode !== "json" || !jsonValidation?.valid) return;
+    const formatted = pretty
+      ? JSON.stringify(jsonValidation.parsed, null, 2)
+      : JSON.stringify(jsonValidation.parsed);
+    onChange({ ...request, body: { mode: "json", content: formatted } });
+  };
+
   return (
     <div className="space-y-2.5 h-full flex flex-col">
-      <div className="flex gap-1.5">
-        {(["none", "json", "form", "raw"] as const).map((m) => (
-          <button
-            key={m}
-            type="button"
-            onClick={() => setBodyMode(m)}
-            className={`px-2.5 py-1 rounded-md text-xs border cursor-pointer ${
-              body.mode === m
-                ? "bg-indigo-500 text-white border-indigo-500"
-                : "bg-slate-950 text-slate-300 border-slate-700"
-            }`}
-          >
-            {m === "none"
-              ? dict.bodyNone
-              : m === "json"
-                ? dict.bodyJson
-                : m === "form"
-                  ? dict.bodyForm
-                  : dict.bodyRaw}
-          </button>
-        ))}
+      <div className="flex items-center justify-between gap-2 flex-wrap">
+        <div className="flex gap-1.5 flex-wrap">
+          {(["none", "json", "form", "multipart", "raw"] as const).map((m) => (
+            <button
+              key={m}
+              type="button"
+              onClick={() => setBodyMode(m)}
+              className={`px-2.5 py-1 rounded-md text-xs border cursor-pointer ${
+                body.mode === m
+                  ? "bg-indigo-500 text-white border-indigo-500"
+                  : "bg-slate-950 text-slate-300 border-slate-700"
+              }`}
+            >
+              {m === "none"
+                ? dict.bodyNone
+                : m === "json"
+                  ? dict.bodyJson
+                  : m === "form"
+                    ? dict.bodyForm
+                    : m === "multipart"
+                      ? dict.bodyMultipart
+                      : dict.bodyRaw}
+            </button>
+          ))}
+        </div>
+
+        {body.mode === "json" && (
+          <div className="flex items-center gap-1.5">
+            {jsonValidation && (
+              <span
+                className={`px-2 py-0.5 rounded text-[11px] font-medium inline-flex items-center gap-1 border ${
+                  jsonValidation.valid
+                    ? "bg-emerald-950/60 text-emerald-400 border-emerald-500/30"
+                    : "bg-rose-950/60 text-rose-400 border-rose-500/30"
+                }`}
+              >
+                {jsonValidation.valid ? (
+                  <CheckCircle2 className="w-3 h-3" />
+                ) : (
+                  <XCircle className="w-3 h-3" />
+                )}
+                <span>{jsonValidation.valid ? dict.jsonValid : dict.jsonInvalid}</span>
+              </span>
+            )}
+            <button
+              type="button"
+              disabled={!jsonValidation?.valid}
+              onClick={() => formatJsonBody(true)}
+              className="px-2 py-0.5 text-[11px] rounded border border-slate-700 bg-slate-950 text-slate-300 hover:border-indigo-500/60 hover:text-indigo-400 disabled:opacity-40 inline-flex items-center gap-1 cursor-pointer"
+            >
+              <Sparkles className="w-3 h-3" />
+              <span>{dict.beautifyJson}</span>
+            </button>
+            <button
+              type="button"
+              disabled={!jsonValidation?.valid}
+              onClick={() => formatJsonBody(false)}
+              className="px-2 py-0.5 text-[11px] rounded border border-slate-700 bg-slate-950 text-slate-300 hover:border-indigo-500/60 hover:text-indigo-400 disabled:opacity-40 inline-flex items-center gap-1 cursor-pointer"
+            >
+              <Minimize2 className="w-3 h-3" />
+              <span>{dict.minifyJson}</span>
+            </button>
+          </div>
+        )}
       </div>
 
       {body.mode === "json" && (
@@ -236,108 +295,19 @@ export function BodyEditor({ dict, request, onChange }: EditorProps) {
           valuePlaceholder={dict.valueLabel}
           addLabel={dict.addRow}
           removeLabel={dict.removeRow}
+          bulkEditLabel={dict.bulkEdit}
+          keyValueLabel={dict.keyValueEdit}
+          bulkPlaceholder={dict.bulkEditPlaceholder}
         />
       )}
-    </div>
-  );
-}
 
-export function AssertionsEditor({ dict, request, onChange }: EditorProps) {
-  const addAssertion = () => {
-    const rule: AssertionRule = {
-      id: `a-${Date.now()}`,
-      kind: "status_equals",
-      target: "",
-      expected: "200",
-      enabled: true,
-    };
-    onChange({ ...request, assertions: [...request.assertions, rule] });
-  };
-
-  return (
-    <div className="space-y-2">
-      {request.assertions.map((rule, idx) => (
-        <div key={rule.id} className="flex items-center gap-1.5">
-          <input
-            type="checkbox"
-            checked={rule.enabled}
-            onChange={(e) =>
-              onChange({
-                ...request,
-                assertions: request.assertions.map((r, i) =>
-                  i === idx ? { ...r, enabled: e.target.checked } : r
-                ),
-              })
-            }
-            className="accent-indigo-500"
-          />
-          <select
-            value={rule.kind}
-            onChange={(e) =>
-              onChange({
-                ...request,
-                assertions: request.assertions.map((r, i) =>
-                  i === idx ? { ...r, kind: e.target.value as AssertionKind } : r
-                ),
-              })
-            }
-            className="px-2 py-1.5 text-xs font-mono rounded border border-slate-700 bg-slate-950 text-slate-100"
-          >
-            {ASSERTION_KINDS.map((k) => (
-              <option key={k} value={k}>
-                {k}
-              </option>
-            ))}
-          </select>
-          <input
-            value={rule.target}
-            onChange={(e) =>
-              onChange({
-                ...request,
-                assertions: request.assertions.map((r, i) =>
-                  i === idx ? { ...r, target: e.target.value } : r
-                ),
-              })
-            }
-            placeholder={dict.assertionTargetPlaceholder}
-            className="flex-1 px-2 py-1.5 text-xs font-mono rounded border border-slate-700 bg-slate-950 text-slate-100"
-          />
-          <input
-            value={rule.expected}
-            onChange={(e) =>
-              onChange({
-                ...request,
-                assertions: request.assertions.map((r, i) =>
-                  i === idx ? { ...r, expected: e.target.value } : r
-                ),
-              })
-            }
-            placeholder={dict.assertionExpectedPlaceholder}
-            className="flex-1 px-2 py-1.5 text-xs font-mono rounded border border-slate-700 bg-slate-950 text-slate-100"
-          />
-          <button
-            type="button"
-            onClick={() =>
-              onChange({
-                ...request,
-                assertions: request.assertions.filter((_, i) => i !== idx),
-              })
-            }
-            aria-label={dict.removeRow}
-            className="p-1.5 text-slate-500 hover:text-rose-400 cursor-pointer"
-          >
-            <Trash2 className="w-3.5 h-3.5" />
-          </button>
-        </div>
-      ))}
-      <button
-        type="button"
-        onClick={addAssertion}
-        className="px-2.5 py-1 text-xs text-indigo-400 hover:bg-indigo-950 rounded-md border border-dashed border-indigo-500/40 inline-flex items-center gap-1 cursor-pointer"
-      >
-        <Plus className="w-3.5 h-3.5" />
-        <span>{dict.addRow}</span>
-      </button>
+      {body.mode === "multipart" && (
+        <MultipartEditor
+          dict={dict}
+          fields={body.fields}
+          onChange={(fields) => onChange({ ...request, body: { mode: "multipart", fields } })}
+        />
+      )}
     </div>
   );
 }

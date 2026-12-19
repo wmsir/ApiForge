@@ -1,0 +1,125 @@
+import { CheckCircle2, ShieldAlert, XCircle } from "lucide-react";
+import type { I18nDict } from "../../i18n";
+import type { AssertionResult, KeyValueItem, ResponseCookie } from "../../types/api";
+
+export function ResponseHeadersView({
+  dict,
+  headers,
+}: {
+  dict: I18nDict;
+  headers: KeyValueItem[];
+}) {
+  return (
+    <div className="flex-1 overflow-auto p-3 space-y-2">
+      <div className="flex items-center gap-1.5 text-[11px] text-amber-400 bg-amber-950/60 border border-amber-500/30 rounded-md px-2.5 py-1.5">
+        <ShieldAlert className="w-3.5 h-3.5 shrink-0" />
+        <span>{dict.redactedHint}</span>
+      </div>
+      <table className="w-full text-xs font-mono border-collapse">
+        <tbody>
+          {headers.map((h, idx) => (
+            <tr key={idx} className="border-b border-slate-800/70">
+              <td className="py-1.5 pr-3 text-indigo-400 font-medium whitespace-nowrap">{h.key}</td>
+              <td className="py-1.5 text-slate-200 break-all">{h.value}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+export function ResponseCookiesView({
+  dict,
+  cookies,
+}: {
+  dict: I18nDict;
+  cookies: ResponseCookie[];
+}) {
+  if (cookies.length === 0) {
+    return (
+      <div className="flex-1 flex items-center justify-center text-xs text-slate-500 p-6 text-center">
+        {dict.noResponseCookies}
+      </div>
+    );
+  }
+  return (
+    <div className="flex-1 overflow-auto p-3">
+      <table className="w-full text-xs font-mono border-collapse">
+        <thead>
+          <tr className="border-b border-slate-800 text-[11px] font-sans text-slate-400 text-start">
+            <th className="py-1.5 pr-3 font-medium text-start">{dict.cookieName}</th>
+            <th className="py-1.5 pr-3 font-medium text-start">{dict.cookieValue}</th>
+            <th className="py-1.5 pr-3 font-medium text-start">{dict.cookieDomain}</th>
+            <th className="py-1.5 pr-3 font-medium text-start">{dict.cookiePath}</th>
+            <th className="py-1.5 font-medium text-start">Flags</th>
+          </tr>
+        </thead>
+        <tbody>
+          {cookies.map((c, idx) => {
+            const flags: string[] = [];
+            if (c.secure) flags.push(dict.cookieSecure);
+            if (c.httpOnly) flags.push(dict.cookieHttpOnly);
+            if (c.sameSite) flags.push(`SameSite=${c.sameSite}`);
+            if (c.expires) flags.push(c.expires);
+            return (
+              <tr key={`${c.name}-${idx}`} className="border-b border-slate-800/70">
+                <td className="py-1.5 pr-3 text-indigo-400 font-medium whitespace-nowrap">
+                  {c.name}
+                </td>
+                <td className="py-1.5 pr-3 text-slate-200 break-all max-w-48">{c.value}</td>
+                <td className="py-1.5 pr-3 text-slate-300 whitespace-nowrap">{c.domain || "-"}</td>
+                <td className="py-1.5 pr-3 text-slate-300 whitespace-nowrap">{c.path || "/"}</td>
+                <td className="py-1.5 text-slate-400 text-[11px]">{flags.join(" · ") || "-"}</td>
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+export function ResponseAssertionsView({
+  dict,
+  assertions,
+}: {
+  dict: I18nDict;
+  assertions: AssertionResult[];
+}) {
+  return (
+    <div className="flex-1 overflow-auto p-3 space-y-1.5">
+      {assertions.length === 0 ? (
+        <div className="text-xs text-slate-500 text-center py-6">{dict.noAssertionsConfigured}</div>
+      ) : (
+        assertions.map((a) => (
+          <div
+            key={a.ruleId}
+            className={`p-2.5 rounded-lg border flex items-center justify-between gap-2 text-xs ${
+              a.passed
+                ? "bg-emerald-950/50 border-emerald-500/30 text-emerald-300"
+                : "bg-rose-950/50 border-rose-500/30 text-rose-300"
+            }`}
+          >
+            <div className="flex items-center gap-2 min-w-0">
+              {a.passed ? (
+                <CheckCircle2 className="w-4 h-4 shrink-0 text-emerald-400" />
+              ) : (
+                <XCircle className="w-4 h-4 shrink-0 text-rose-400" />
+              )}
+              <span className="font-mono font-semibold">{a.kind}</span>
+              {a.target && <span className="font-mono text-slate-300">[{a.target}]</span>}
+              <span className="text-slate-400 truncate">
+                {dict.assertionExpected}: {a.expected || dict.assertionExists} ·{" "}
+                {dict.assertionActual}: {a.actual}
+              </span>
+            </div>
+            <span className="font-mono font-bold text-[11px]">
+              {a.passed ? dict.passed : dict.failed}
+            </span>
+          </div>
+        ))
+      )}
+    </div>
+  );
+}

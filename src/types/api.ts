@@ -5,11 +5,26 @@ export * from "./runner";
 export type { Locale };
 
 export type ThemeMode = "light" | "eyecare" | "dark";
-export type WorkbenchMode = "http" | "runner" | "stream" | "proxy" | "mock" | "benchmark";
+export type WorkbenchMode =
+  | "http"
+  | "runner"
+  | "stream"
+  | "proxy"
+  | "mock"
+  | "benchmark"
+  | "mcp";
 
 export interface KeyValueItem {
   key: string;
   value: string;
+  enabled: boolean;
+}
+
+export interface MultipartField {
+  key: string;
+  value: string;
+  fieldType: "text" | "file";
+  contentType: string;
   enabled: boolean;
 }
 
@@ -24,14 +39,21 @@ export type BodyConfig =
   | { mode: "json"; content: string }
   | { mode: "raw"; content: string; content_type: string }
   | { mode: "form"; fields: KeyValueItem[] }
+  | { mode: "multipart"; fields: MultipartField[] }
   | { mode: "graphql"; query: string; variables: string };
 
 export type AssertionKind =
   | "status_equals"
+  | "status_in"
   | "duration_lt"
   | "body_contains"
+  | "body_matches_regex"
   | "header_exists"
-  | "json_field_equals";
+  | "header_equals"
+  | "json_field_equals"
+  | "json_field_not_equals"
+  | "json_field_exists"
+  | "json_array_length";
 
 export interface AssertionRule {
   id: string;
@@ -50,11 +72,35 @@ export interface AssertionResult {
   passed: boolean;
 }
 
+export interface ResponseCookie {
+  name: string;
+  value: string;
+  domain: string;
+  path: string;
+  expires: string;
+  httpOnly: boolean;
+  secure: boolean;
+  sameSite: string;
+}
+
+export interface StoredCookie {
+  id: string;
+  name: string;
+  value: string;
+  domain: string;
+  path: string;
+  expiresAtMs: number | null;
+  httpOnly: boolean;
+  secure: boolean;
+  sameSite: string;
+}
+
 export interface HttpRequestSpec {
   id: string;
   name: string;
   method: string;
   url: string;
+  pathParams?: KeyValueItem[];
   params: KeyValueItem[];
   headers: KeyValueItem[];
   auth: AuthConfig;
@@ -63,6 +109,9 @@ export interface HttpRequestSpec {
   extractors?: ResponseExtractor[];
   timeoutMs: number;
   followRedirects: boolean;
+  verifyTls?: boolean;
+  useCookieJar?: boolean;
+  description?: string;
 }
 
 export interface HttpResponseData {
@@ -77,6 +126,7 @@ export interface HttpResponseData {
   assertions: AssertionResult[];
   extractedVars?: ExtractedVarResult[];
   truncated?: boolean;
+  cookies?: ResponseCookie[];
 }
 
 export interface CollectionFile {

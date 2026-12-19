@@ -1,5 +1,5 @@
-import { X } from "lucide-react";
-import { useId, useState } from "react";
+import { FolderOpen, X } from "lucide-react";
+import { useId, useRef, useState } from "react";
 import type { I18nDict } from "../../i18n";
 
 interface ImportModalProps {
@@ -11,6 +11,7 @@ interface ImportModalProps {
 
 export function ImportModal({ dict, onImportCurl, onImportSpec, onClose }: ImportModalProps) {
   const titleId = useId();
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
   const [raw, setRaw] = useState("");
   const [busy, setBusy] = useState(false);
 
@@ -23,6 +24,12 @@ export function ImportModal({ dict, onImportCurl, onImportSpec, onClose }: Impor
     } finally {
       setBusy(false);
     }
+  };
+
+  const handleFileChange = async (file: File | undefined) => {
+    if (!file) return;
+    const text = await file.text();
+    setRaw(text);
   };
 
   return (
@@ -39,7 +46,7 @@ export function ImportModal({ dict, onImportCurl, onImportSpec, onClose }: Impor
         aria-labelledby={titleId}
         className="w-full max-w-2xl rounded-xl border border-slate-700 bg-slate-900 shadow-2xl overflow-hidden"
       >
-        <div className="px-4 py-3 border-b border-slate-800 flex items-center justify-between">
+        <div className="px-4 py-3 border-b border-slate-800 flex items-center justify-between gap-2">
           <h3 id={titleId} className="text-sm font-semibold text-slate-100">
             {dict.importTitle}
           </h3>
@@ -54,6 +61,17 @@ export function ImportModal({ dict, onImportCurl, onImportSpec, onClose }: Impor
         </div>
 
         <div className="p-4 space-y-3">
+          <input
+            ref={fileInputRef}
+            type="file"
+            accept=".json,.yaml,.yml,.har,.txt"
+            onChange={(e) => {
+              const file = e.target.files?.[0];
+              void handleFileChange(file);
+              e.target.value = "";
+            }}
+            className="hidden"
+          />
           <textarea
             value={raw}
             onChange={(e) => setRaw(e.target.value)}
@@ -62,30 +80,40 @@ export function ImportModal({ dict, onImportCurl, onImportSpec, onClose }: Impor
             aria-label={dict.importTitle}
             className="w-full p-3 text-xs font-mono rounded-lg border border-slate-700 bg-slate-950 text-slate-100 outline-none focus:border-indigo-500"
           />
-          <div className="flex justify-end gap-2">
+          <div className="flex items-center justify-between gap-2 flex-wrap">
             <button
               type="button"
-              onClick={onClose}
-              className="px-3 py-1.5 text-xs rounded-md border border-slate-700 text-slate-300 cursor-pointer"
+              onClick={() => fileInputRef.current?.click()}
+              className="px-3 py-1.5 text-xs rounded-md border border-slate-700 bg-slate-950 text-slate-200 hover:border-indigo-500/60 hover:text-indigo-400 inline-flex items-center gap-1.5 cursor-pointer"
             >
-              {dict.cancel}
+              <FolderOpen className="w-3.5 h-3.5 text-indigo-400" />
+              <span>{dict.importFromFile}</span>
             </button>
-            <button
-              type="button"
-              disabled={busy || !raw.trim()}
-              onClick={() => void run(() => onImportCurl(raw))}
-              className="px-3 py-1.5 text-xs rounded-md border border-indigo-500/50 bg-indigo-950 text-indigo-300 font-semibold disabled:opacity-40 cursor-pointer"
-            >
-              {dict.importAsCurl}
-            </button>
-            <button
-              type="button"
-              disabled={busy || !raw.trim()}
-              onClick={() => void run(() => onImportSpec(raw))}
-              className="px-3.5 py-1.5 text-xs rounded-md bg-indigo-500 hover:bg-indigo-600 text-white font-semibold disabled:opacity-40 cursor-pointer"
-            >
-              {dict.importAsSpec}
-            </button>
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={onClose}
+                className="px-3 py-1.5 text-xs rounded-md border border-slate-700 text-slate-300 cursor-pointer"
+              >
+                {dict.cancel}
+              </button>
+              <button
+                type="button"
+                disabled={busy || !raw.trim()}
+                onClick={() => void run(() => onImportCurl(raw))}
+                className="px-3 py-1.5 text-xs rounded-md border border-indigo-500/50 bg-indigo-950 text-indigo-300 font-semibold disabled:opacity-40 cursor-pointer"
+              >
+                {dict.importAsCurl}
+              </button>
+              <button
+                type="button"
+                disabled={busy || !raw.trim()}
+                onClick={() => void run(() => onImportSpec(raw))}
+                className="px-3.5 py-1.5 text-xs rounded-md bg-indigo-500 hover:bg-indigo-600 text-white font-semibold disabled:opacity-40 cursor-pointer"
+              >
+                {dict.importAsSpec}
+              </button>
+            </div>
           </div>
         </div>
       </div>

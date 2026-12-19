@@ -1,4 +1,5 @@
 use super::*;
+use crate::models::{AuthConfig, BodyConfig, EnvVariable, HttpRequestSpec, MultipartField};
 
 #[test]
 fn redacts_sensitive_headers_only() {
@@ -14,8 +15,8 @@ fn redacts_sensitive_headers_only() {
         KeyValueItem { key: "Content-Type".into(), value: "application/json".into(), enabled: true },
     ];
     let redacted = redact_headers(headers);
-    for idx in 0..8 {
-        assert_eq!(redacted[idx].value, REDACTED_VALUE, "header {idx} must be redacted");
+    for (idx, item) in redacted.iter().enumerate().take(8) {
+        assert_eq!(item.value, REDACTED_VALUE, "header {idx} must be redacted");
     }
     assert_eq!(redacted[8].value, "application/json");
 }
@@ -38,6 +39,12 @@ fn redacts_secret_query_params_in_urls_and_preserves_safe_params() {
         templated_out,
         "{{baseUrl}}/v1/items?access_token=[REDACTED]&sort=asc#top"
     );
+
+    let fallback_userinfo = "https://alice:pw99@{{host}}/v1?token=abc";
+    let fu_out = redact_url_query(fallback_userinfo);
+    assert!(!fu_out.contains("pw99"));
+    assert!(!fu_out.contains("abc"));
+    assert!(fu_out.contains("alice:[REDACTED]@{{host}}"));
 }
 
 #[test]
@@ -52,4 +59,75 @@ fn encodes_basic_auth_header() {
 fn strips_crlf_from_headers() {
     assert_eq!(sanitize_header_name(" X-Test:\r\nEvil "), "X-TestEvil");
     assert_eq!(sanitize_header_value("ok\r\nSet-Cookie: bad=1"), "okSet-Cookie: bad=1");
+}
+
+#[test]
+fn redacts_path_params_and_multipart_secrets_while_preserving_file_metadata() {
+    let vars = vec![EnvVariable {
+        key: "sec".into(),
+        value: "top-secret-99".into(),
+        secret: true,
+        enabled: true,
+    }];
+    let req = HttpRequestSpec {
+        id: "r1".into(),
+        name: "Upload".into(),
+        method: "POST".into(),
+        url: "https://api.test/users/:token".into(),
+        path_params: vec![
+            KeyValueItem { key: "token".into(), value: "secret-path-tok".into(), enabled: true },
+            KeyValueItem { key: "id".into(), value: "42".into(), enabled: true },
+        ],
+        params: vec![],
+        headers: vec![],
+        auth: AuthConfig::None,
+        body: BodyConfig::Multipart {
+            fields: vec![
+                MultipartField {
+                    key: "password".into(),
+                    value: "my-pass".into(),
+                    field_type: "text".into(),
+                    content_type: String::new(),
+                    enabled: true,
+                },
+                MultipartField {
+                    key: "note".into(),
+                    value: "contains top-secret-99".into(),
+                    field_type: "text".into(),
+                    content_type: String::new(),
+                    enabled: true,
+                },
+                MultipartField {
+                    key: "avatar".into(),
+                    value: "/tmp/avatar.png".into(),
+                    field_type: "file".into(),
+                    content_type: "image/png".into(),
+                    enabled: true,
+                },
+            ],
+        },
+        assertions: vec![],
+        extractors: vec![],
+        timeout_ms: 5_000,
+        follow_redirects: true,
+        verify_tls: false,
+        use_cookie_jar: false,
+        description: "uses top-secret-99".into(),
+    };
+
+    let safe = redact_request_for_history(&req, &vars);
+    assert_eq!(safe.path_params[0].value, REDACTED_VALUE);
+    assert_eq!(safe.path_params[1].value, "42");
+    assert!(!safe.verify_tls);
+    assert!(!safe.use_cookie_jar);
+    assert!(!safe.description.contains("top-secret-99"));
+    match safe.body {
+        BodyConfig::Multipart { fields } => {
+            assert_eq!(fields[0].value, REDACTED_VALUE);
+            assert!(!fields[1].value.contains("top-secret-99"));
+            assert_eq!(fields[2].value, "/tmp/avatar.png");
+            assert_eq!(fields[2].content_type, "image/png");
+        }
+        other => panic!("expected multipart, got {other:?}"),
+    }
 }

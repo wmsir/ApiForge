@@ -1,6 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
-import { save } from "@tauri-apps/plugin-dialog";
+import { open, save } from "@tauri-apps/plugin-dialog";
 import type {
   CollectionFile,
   CollectionRunProgress,
@@ -10,6 +10,8 @@ import type {
   EnvVariable,
   ExportFormat,
   ExportSpecResult,
+  MockServerStatus,
+  StoredCookie,
 } from "../types/api";
 import { interpolateRequestSpec, redactSecrets, SECRET_MASK } from "../utils/interpolation";
 import { evaluateJsonPath } from "../utils/jsonPath";
@@ -69,6 +71,40 @@ export async function saveTextWithDialog(
   const picked = await save({ defaultPath: suggestedFilename });
   if (!picked) return null;
   return invoke<string>("save_exported_spec", { filePath: picked, content });
+}
+
+export async function pickLocalFile(): Promise<string | null> {
+  if (!inTauri()) return null;
+  const selected = await open({ multiple: false });
+  return typeof selected === "string" ? selected : null;
+}
+
+export async function listCookies(): Promise<StoredCookie[]> {
+  if (!inTauri()) return fb.previewListCookies();
+  return invoke<StoredCookie[]>("list_cookies");
+}
+
+export async function upsertCookie(cookie: StoredCookie): Promise<StoredCookie[]> {
+  if (!inTauri()) return fb.previewUpsertCookie(cookie);
+  const res = await invoke<unknown>("upsert_cookie", { cookie });
+  return Array.isArray(res) ? (res as StoredCookie[]) : listCookies();
+}
+
+export async function deleteCookie(id: string): Promise<StoredCookie[]> {
+  if (!inTauri()) return fb.previewDeleteCookie(id);
+  const res = await invoke<unknown>("delete_cookie", { id });
+  return Array.isArray(res) ? (res as StoredCookie[]) : listCookies();
+}
+
+export async function clearCookies(): Promise<StoredCookie[]> {
+  if (!inTauri()) return fb.previewClearCookies();
+  const res = await invoke<unknown>("clear_cookies");
+  return Array.isArray(res) ? (res as StoredCookie[]) : listCookies();
+}
+
+export async function mockGenerateFromCollection(collectionId: string): Promise<MockServerStatus> {
+  if (!inTauri()) return fb.previewMockGenerateFromCollection(collectionId);
+  return invoke<MockServerStatus>("mock_generate_from_collection", { collectionId });
 }
 
 async function previewRunCollection(req: CollectionRunRequest): Promise<CollectionRunReport> {

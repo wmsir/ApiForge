@@ -2,6 +2,24 @@
 
 All notable changes to **ApiForge (棱镜接口)** will be documented in this file.
 
+## [Unreleased]
+
+### Added — Postman & Apifox Workbench Parity
+- **Multi-Tab Request Workbench & Sidebar Productivity**: Open up to 12 simultaneous request tabs keyed by `(collectionId, requestId)` with O(1) precomputed dirty indicators, per-tab response/error/baseline/loading isolation, sidebar quick search, inline collection rename, and one-click duplicate/delete request actions.
+- **Path Variables (`:param` / `{param}`) & Bulk Key-Value Edit**: Auto-detects path variables in URLs (preserving ports and `{{envVar}}` tokens), percent-encodes segments cleanly across HTTP execution, cURL, and 8-language code snippets, and adds a Postman/Apifox-style Bulk Edit toggle (`key: value` / `key=value`, `#` to disable) to all key-value tables.
+- **Multipart Form-Data File Uploads & JSON Toolbar**: Pure-Rust RFC 7578 `multipart/form-data` builder (text + file fields, MIME inference, `spawn_blocking` offloaded I/O, single-open regular-file validation, 50 MiB cap, zero-copy single-request body submission), plus JSON Beautify/Minify/Validation controls.
+- **Session Cookie Manager & Per-Request Settings**: Thread-safe Cookie Jar with RFC 6265 `Set-Cookie` parsing, subdomain/path/expiry matching, strict HTTPS-only `Secure` enforcement, TLD supercookie rejection, Response Cookies tab, Copy/Save Response Body buttons, and per-request Settings (`description`, `timeoutMs`, `followRedirects`, `verifyTls`, `useCookieJar`).
+- **11-Operator Assertions, Smart Mock & Extended Spec Importers**: Expanded assertions with full JSONPath (`status_in`, `header_equals`, ReDoS-bounded `body_matches_regex`, `json_field_exists`, `json_field_not_equals`, `json_array_length`) + quick presets; added `:param`/`{param}` + dynamic template Smart Mock rendering and 1-click Generate Mock Rules from Collection; added Import from File, Swagger 2.0, HAR, and enhanced Postman v2.1 (`basic`/`apikey`/`formdata`) & cURL (`-F`/`-k`) support.
+- **17-Locale i18n Parity**: Synchronized all 97 new UI strings (365 total keys) natively across all 17 supported locales.
+
+### Added — AI MCP Studio (Built-in MCP Server & MCP Client Debugger)
+- **Built-in Local AI MCP Server (Streamable HTTP `2025-03-26`)**: Zero-external-dependency local MCP server (`127.0.0.1:<port>/mcp`) exposing 11 practical API tools (`list_collections`, `search_endpoints`, `get_endpoint_detail`, `list_environments`, `export_collection_openapi`, `generate_code_snippet`, `list_recent_history`, opt-in `upsert_endpoint`/`upsert_mock_rule`, and opt-in `send_saved_request`/`run_collection_tests`), 2 resources (`apiforge://collections/<id>`, `apiforge://environments`), and 3 prompts, with 1-click config copy for Cursor, Claude Code, VS Code, Windsurf, Antigravity, and Claude Desktop plus live RAF-batched audit logs.
+- **MCP Client Inspector & Debugger**: Interactive Streamable HTTP + SSE MCP debugger with `{{envVar}}` header interpolation, `Mcp-Session-Id` lifecycle, 1-click "Use Local Server", Tools/Resources/Prompts explorers with schema-generated JSON argument templates, and a 60fps `@tanstack/react-virtual` JSON-RPC timeline log.
+
+### Security & Performance Hardening
+- **MCP Zero-Trust Guardrails**: Hardcoded loopback binding (`127.0.0.1`), 256-bit OS-CSPRNG Bearer token with constant-time verification, strict `Host`/`Origin` anti-DNS-rebinding (`403`) without wildcard CORS, read-only default scope, hard block on multipart `file` exfiltration via MCP, single-pass base interpolation blocking caller-override and redirect `Location` `{{secret}}` injection, cross-origin redirect auth/body stripping, fail-closed DNS-pinned SSRF protection blocking cloud metadata (AWS/GCP/Azure/Tencent/Alibaba, IPv6 NAT64/6to4/Teredo) and internal MCP/Proxy local ports across both single and runner executions, 1 MiB request / 64 KiB output caps, 16-connection semaphore, and sliding-window rate limiting.
+- **Core Parser, Redaction & UI Stability**: Fixed UTF-8 `Set-Cookie` `Expires` slicing safety, infinite chunked trailer loops, Slowloris total read deadlines & write timeouts, TE+CL request smuggling, JSONPath exponential recursive fanout (50k visits / 10k matches cap), longest-first secret redaction across assertions/exports/history/search, Unix `0600` atomic file writes, 2 MiB auto-format guard on large responses, and 100 KB preview guard on MCP tool outputs.
+
 ## [0.2.1] - 2026-12-18
 
 ### Performance & Memory Safety

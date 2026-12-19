@@ -1,4 +1,6 @@
 use std::collections::{HashMap, HashSet};
+use std::future::Future;
+use std::pin::Pin;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -8,11 +10,22 @@ use crate::models::{
     CollectionRunProgress, CollectionRunReport, CollectionRunRequest, CollectionRunStepResult,
     EnvVariable, ExtractedVarResult, HttpRequestSpec,
 };
-use crate::net::http_client::execute_http_request;
+use crate::net::http_client::{
+    execute_http_request_with_client, execute_http_request_with_limit, MAX_RESPONSE_BODY_BYTES,
+};
 use crate::net::runner_report::{format_junit_xml, format_markdown_report, ReportSummary};
 use crate::workspace::env::{interpolate_text, redact_secrets_in_text, SECRET_MASK};
 
 const MAX_PREVIEW_CHARS: usize = 600;
+
+pub type StepValidator = Arc<
+    dyn Fn(
+            &HttpRequestSpec,
+            &[EnvVariable],
+        ) -> Pin<Box<dyn Future<Output = Result<Option<reqwest::Client>, String>> + Send>>
+        + Send
+        + Sync,
+>;
 
 #[derive(Default)]
 pub struct CollectionRunner {
@@ -46,6 +59,20 @@ impl CollectionRunner {
     pub async fn run<F>(
         &self,
         req: CollectionRunRequest,
+        on_progress: F,
+    ) -> Result<CollectionRunReport, ApiForgeError>
+    where
+        F: Fn(CollectionRunProgress) + Send + Sync,
+    {
+        self.run_with_options(req, MAX_RESPONSE_BODY_BYTES, None, on_progress)
+            .await
+    }
+
+    pub async fn run_with_options<F>(
+        &self,
+        req: CollectionRunRequest,
+        max_body_bytes: usize,
+        step_validator: Option<StepValidator>,
         on_progress: F,
     ) -> Result<CollectionRunReport, ApiForgeError>
     where
@@ -90,7 +117,29 @@ impl CollectionRunner {
             }
             let step_started = Instant::now();
 
-            let step_result = match execute_http_request(step_spec, &run_vars).await {
+            let outcome = if let Some(validator) = &step_validator {
+                match validator(step_spec, &run_vars).await {
+                    Ok(Some(pinned)) => execute_http_request_with_client(
+                        &pinned,
+                        step_spec,
+                        &run_vars,
+                        None,
+                        max_body_bytes,
+                    )
+                    .await
+                    .map_err(|e| e.to_string()),
+                    Ok(None) => execute_http_request_with_limit(step_spec, &run_vars, max_body_bytes)
+                        .await
+                        .map_err(|e| e.to_string()),
+                    Err(msg) => Err(msg),
+                }
+            } else {
+                execute_http_request_with_limit(step_spec, &run_vars, max_body_bytes)
+                    .await
+                    .map_err(|e| e.to_string())
+            };
+
+            let step_result = match outcome {
                 Ok(resp) => {
                     for ext in &resp.extracted_vars {
                         if let (true, Some(val)) = (ext.matched, &ext.value) {
@@ -153,7 +202,7 @@ impl CollectionRunner {
                         duration_ms: step_started.elapsed().as_millis() as u64,
                         size_bytes: 0,
                         passed: false,
-                        error: Some(redact_secrets_in_text(&err.to_string(), &run_vars)),
+                        error: Some(redact_secrets_in_text(&err, &run_vars)),
                         assertions: Vec::new(),
                         extracted_vars: Vec::new(),
                         response_preview: String::new(),

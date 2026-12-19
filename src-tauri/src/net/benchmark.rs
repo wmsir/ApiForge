@@ -9,7 +9,8 @@ use tokio::sync::Semaphore;
 use crate::error::ApiForgeError;
 use crate::models::{BenchmarkConfig, BenchmarkProgress, BenchmarkReport, EnvVariable, HttpRequestSpec};
 use crate::net::http_client::{
-    build_request, prepare_request, shared_client, PreparedHttpRequest, MAX_RESPONSE_BODY_BYTES,
+    build_request, prepare_request, shared_client_with_tls, PreparedHttpRequest,
+    MAX_RESPONSE_BODY_BYTES,
 };
 use crate::workspace::env::{interpolate_request, request_has_dynamic_vars};
 
@@ -21,7 +22,7 @@ struct BenchmarkStats {
 enum PreparedTarget {
     Static(PreparedHttpRequest),
     Dynamic {
-        spec: HttpRequestSpec,
+        spec: Box<HttpRequestSpec>,
         env_vars: Vec<EnvVariable>,
     },
 }
@@ -34,7 +35,7 @@ impl PreparedTarget {
     ) -> Result<Self, ApiForgeError> {
         if request_has_dynamic_vars(&spec) {
             let _ = build_request(client, &spec, &env_vars)?;
-            Ok(Self::Dynamic { spec, env_vars })
+            Ok(Self::Dynamic { spec: Box::new(spec), env_vars })
         } else {
             let resolved = interpolate_request(&spec, &env_vars);
             let prepared = prepare_request(&resolved)?;
@@ -45,7 +46,7 @@ impl PreparedTarget {
     fn build(&self, client: &reqwest::Client) -> Result<reqwest::RequestBuilder, ApiForgeError> {
         match self {
             Self::Static(prepared) => Ok(prepared.to_builder(client)),
-            Self::Dynamic { spec, env_vars } => build_request(client, spec, env_vars),
+            Self::Dynamic { spec, env_vars } => build_request(client, spec.as_ref(), env_vars),
         }
     }
 }
@@ -84,7 +85,11 @@ impl BenchmarkManager {
     {
         let concurrency = config.concurrency.clamp(1, 64);
         let total = config.total_requests.clamp(1, 2000);
-        let client = shared_client(config.request.follow_redirects)?.clone();
+        let client = shared_client_with_tls(
+            config.request.follow_redirects,
+            config.request.verify_tls,
+        )?
+        .clone();
         let target = Arc::new(PreparedTarget::from_config(
             &client,
             config.request,

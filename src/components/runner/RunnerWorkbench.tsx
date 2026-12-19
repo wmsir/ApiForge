@@ -1,5 +1,5 @@
 import { ListChecks, Play, Square } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { I18nDict, Locale } from "../../i18n";
 import * as api from "../../services/tauriBridge";
 import type {
@@ -49,12 +49,35 @@ export function RunnerWorkbench({
   const [reportFormat, setReportFormat] = useState<"markdown" | "junit">("markdown");
 
   const checkedSet = useMemo(() => new Set(checkedIds), [checkedIds]);
+  const prevColIdRef = useRef<string | null>(null);
+  const prevKnownIdsRef = useRef<Set<string>>(new Set());
 
   useEffect(() => {
-    if (collection) {
-      setCheckedIds(collection.requests.map((r) => r.id));
+    if (!collection) {
+      prevColIdRef.current = null;
+      prevKnownIdsRef.current = new Set();
+      setCheckedIds([]);
+      return;
     }
-  }, [collection?.id]);
+    const reqIds = collection.requests.map((r) => r.id);
+    const nextSet = new Set(reqIds);
+    if (prevColIdRef.current !== collection.id) {
+      prevColIdRef.current = collection.id;
+      prevKnownIdsRef.current = nextSet;
+      setCheckedIds(reqIds);
+      return;
+    }
+    const prevKnown = prevKnownIdsRef.current;
+    const added = reqIds.filter((id) => !prevKnown.has(id));
+    prevKnownIdsRef.current = nextSet;
+    setCheckedIds((prev) => {
+      const kept = prev.filter((id) => nextSet.has(id));
+      const keptSet = new Set(kept);
+      const next = [...kept, ...added.filter((id) => !keptSet.has(id))];
+      if (next.length === prev.length && next.every((id, i) => id === prev[i])) return prev;
+      return next;
+    });
+  }, [collection]);
 
   useEffect(() => {
     let active = true;

@@ -69,7 +69,7 @@ impl SettingsStore {
         let legacy_temp = legacy_temp_workspace_dir();
         let trimmed = settings.workspace_path.trim();
         let needs_persistent_default =
-            trimmed.is_empty() || PathBuf::from(trimmed) == legacy_temp;
+            trimmed.is_empty() || std::path::Path::new(trimmed) == legacy_temp;
         if needs_persistent_default {
             settings.workspace_path = default_workspace.to_string_lossy().to_string();
         }

@@ -1,6 +1,7 @@
 import { formatDecimalLocale, formatNumberLocale, type Locale } from "../i18n";
 
 export const MAX_DISPLAY_CHARS = 250_000;
+export const MAX_AUTO_FORMAT_CHARS = 2 * 1024 * 1024;
 
 export interface ParsedJsonFormatResult {
   formatted: string;
@@ -8,7 +9,10 @@ export interface ParsedJsonFormatResult {
   isJson: boolean;
 }
 
-export function parseAndFormatJson(raw: string): ParsedJsonFormatResult {
+export function parseAndFormatJson(raw: string, maxChars?: number): ParsedJsonFormatResult {
+  if (maxChars !== undefined && raw.length > maxChars) {
+    return { formatted: raw, parsed: null, isJson: false };
+  }
   const trimmed = raw.trim();
   if (!trimmed) return { formatted: "", parsed: null, isJson: false };
   try {

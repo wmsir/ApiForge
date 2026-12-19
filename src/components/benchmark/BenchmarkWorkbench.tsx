@@ -1,5 +1,5 @@
 import { Play, Square } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { formatDecimalLocale, formatNumberLocale, type I18nDict, type Locale } from "../../i18n";
 import {
   cancelBenchmark,
@@ -39,8 +39,24 @@ export function BenchmarkWorkbench({
   const [running, setRunning] = useState(false);
   const [progress, setProgress] = useState<BenchmarkProgress | null>(null);
   const [report, setReport] = useState<BenchmarkReport | null>(null);
+  const mountedRef = useRef(true);
+  const activeRunIdRef = useRef<string | null>(null);
+  const cancelRequestedRef = useRef(false);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      cancelRequestedRef.current = true;
+      if (activeRunIdRef.current) {
+        void cancelBenchmark(activeRunIdRef.current);
+      }
+    };
+  }, []);
 
   const handleStart = async () => {
+    activeRunIdRef.current = null;
+    cancelRequestedRef.current = false;
     setRunning(true);
     setProgress(null);
     setReport(null);
@@ -52,19 +68,28 @@ export function BenchmarkWorkbench({
           totalRequests: Math.max(1, Math.min(2000, totalRequests)),
           envVariables,
         },
-        (p) => setProgress(p)
+        (p) => {
+          activeRunIdRef.current = p.runId;
+          if (cancelRequestedRef.current) {
+            void cancelBenchmark(p.runId);
+          }
+          if (mountedRef.current) setProgress(p);
+        }
       );
-      setReport(res);
+      if (mountedRef.current) setReport(res);
     } catch (err) {
-      onNotify(extractErrorMessage(err));
+      if (mountedRef.current) onNotify(extractErrorMessage(err));
     } finally {
-      setRunning(false);
+      activeRunIdRef.current = null;
+      if (mountedRef.current) setRunning(false);
     }
   };
 
   const handleCancel = async () => {
-    if (progress?.runId) {
-      await cancelBenchmark(progress.runId);
+    cancelRequestedRef.current = true;
+    const runId = activeRunIdRef.current ?? progress?.runId;
+    if (runId) {
+      await cancelBenchmark(runId);
     }
   };
 

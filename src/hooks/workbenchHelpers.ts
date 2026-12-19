@@ -54,6 +54,7 @@ export function buildReplayRequestSpec(
     name: `${replayPrefix} ${entry.method}`,
     method: entry.method,
     url: entry.url,
+    pathParams: [],
     params: [],
     headers: entry.requestHeaders.filter((h) => h.value !== "[REDACTED]"),
     auth: { type: "none" },
@@ -64,5 +65,8 @@ export function buildReplayRequestSpec(
     extractors: [],
     timeoutMs: settings.defaultTimeoutMs,
     followRedirects: settings.followRedirects,
+    verifyTls: true,
+    useCookieJar: true,
+    description: "",
   };
 }

@@ -5,6 +5,8 @@ use crate::models::{ExtractedVarResult, ExtractorSource, KeyValueItem, ResponseE
 
 const REGEX_SIZE_LIMIT: usize = 1 << 20;
 const REGEX_DFA_SIZE_LIMIT: usize = 1 << 20;
+const MAX_JSONPATH_VISITS: usize = 50_000;
+const MAX_JSONPATH_MATCHES: usize = 10_000;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum PathToken {
@@ -148,31 +150,49 @@ fn parse_bracket(bytes: &[char], start: usize, recursive: bool) -> Result<(PathT
     Ok((PathToken::Index(idx), i + 1))
 }
 
-fn collect_recursive<'a>(node: &'a Value, target: &str, out: &mut Vec<&'a Value>) {
+fn collect_recursive<'a>(
+    node: &'a Value,
+    target: &str,
+    out: &mut Vec<&'a Value>,
+    visits: &mut usize,
+) -> Result<(), String> {
+    *visits = visits.saturating_add(1);
+    if *visits > MAX_JSONPATH_VISITS {
+        return Err("JSONPath query exceeded visit safety limit".into());
+    }
     match node {
         Value::Object(map) => {
             if let Some(v) = map.get(target) {
+                if out.len() >= MAX_JSONPATH_MATCHES {
+                    return Err("JSONPath query exceeded match safety limit".into());
+                }
                 out.push(v);
             }
             for v in map.values() {
-                collect_recursive(v, target, out);
+                collect_recursive(v, target, out, visits)?;
             }
         }
         Value::Array(arr) => {
             for item in arr {
-                collect_recursive(item, target, out);
+                collect_recursive(item, target, out, visits)?;
             }
         }
         _ => {}
     }
+    Ok(())
 }
 
 pub fn query_json_path<'a>(root: &'a Value, expr: &str) -> Result<Vec<&'a Value>, String> {
     let tokens = parse_json_path(expr)?;
     let mut current = vec![root];
+    let mut visits = 0usize;
     for tok in tokens {
         let mut next = Vec::new();
         for node in current {
+            visits = visits.saturating_add(1);
+            if visits > MAX_JSONPATH_VISITS {
+                return Err("JSONPath query exceeded visit safety limit".into());
+            }
             match &tok {
                 PathToken::Key(k) => {
                     if let Value::Object(map) = node {
@@ -204,7 +224,10 @@ pub fn query_json_path<'a>(root: &'a Value, expr: &str) -> Result<Vec<&'a Value>
                     Value::Object(map) => next.extend(map.values()),
                     _ => {}
                 },
-                PathToken::RecursiveKey(k) => collect_recursive(node, k, &mut next),
+                PathToken::RecursiveKey(k) => collect_recursive(node, k, &mut next, &mut visits)?,
+            }
+            if next.len() > MAX_JSONPATH_MATCHES {
+                return Err("JSONPath query exceeded match safety limit".into());
             }
         }
         current = next;

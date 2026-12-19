@@ -55,6 +55,9 @@ pub enum BodyConfig {
     Form {
         fields: Vec<KeyValueItem>,
     },
+    Multipart {
+        fields: Vec<MultipartField>,
+    },
     Graphql {
         query: String,
         variables: String,
@@ -65,10 +68,16 @@ pub enum BodyConfig {
 #[serde(rename_all = "snake_case")]
 pub enum AssertionKind {
     StatusEquals,
+    StatusIn,
     DurationLt,
     BodyContains,
+    BodyMatchesRegex,
     HeaderExists,
+    HeaderEquals,
     JsonFieldEquals,
+    JsonFieldNotEquals,
+    JsonFieldExists,
+    JsonArrayLength,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -102,6 +111,8 @@ pub struct HttpRequestSpec {
     pub method: String,
     pub url: String,
     #[serde(default)]
+    pub path_params: Vec<KeyValueItem>,
+    #[serde(default)]
     pub params: Vec<KeyValueItem>,
     #[serde(default)]
     pub headers: Vec<KeyValueItem>,
@@ -117,6 +128,12 @@ pub struct HttpRequestSpec {
     pub timeout_ms: u64,
     #[serde(default = "default_true")]
     pub follow_redirects: bool,
+    #[serde(default = "default_true")]
+    pub verify_tls: bool,
+    #[serde(default = "default_true")]
+    pub use_cookie_jar: bool,
+    #[serde(default)]
+    pub description: String,
 }
 
 fn default_timeout_ms() -> u64 {
@@ -137,6 +154,8 @@ pub struct HttpResponseData {
     pub assertions: Vec<AssertionResult>,
     #[serde(default)]
     pub extracted_vars: Vec<ExtractedVarResult>,
+    #[serde(default)]
+    pub cookies: Vec<ResponseCookie>,
     #[serde(default)]
     pub truncated: bool,
 }

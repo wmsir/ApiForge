@@ -1,0 +1,91 @@
+import { Plus, X } from "lucide-react";
+import { isTabDirty, type RequestTab } from "../../hooks/useRequestTabs";
+import type { I18nDict } from "../../i18n";
+import { methodBadgeClass } from "../../utils/format";
+
+interface TabStripProps {
+  dict: I18nDict;
+  tabs: RequestTab[];
+  activeTabId: string;
+  onSelectTab: (tabId: string) => void;
+  onCloseTab: (tabId: string) => void;
+  onNewTab: () => void;
+}
+
+export function TabStrip({
+  dict,
+  tabs,
+  activeTabId,
+  onSelectTab,
+  onCloseTab,
+  onNewTab,
+}: TabStripProps) {
+  return (
+    <div className="flex items-center border-b border-slate-800 bg-slate-950/80 px-1.5 pt-1 gap-1 overflow-x-auto shrink-0 select-none">
+      {tabs.map((tab) => {
+        const active = tab.tabId === activeTabId;
+        const dirty = isTabDirty(tab);
+        return (
+          <div
+            key={tab.tabId}
+            onAuxClick={(e) => {
+              if (e.button === 1) {
+                e.preventDefault();
+                onCloseTab(tab.tabId);
+              }
+            }}
+            className={`group flex items-center gap-1.5 max-w-52 shrink-0 rounded-t-md border border-b-0 px-2 py-1 text-xs transition-colors ${
+              active
+                ? "bg-slate-900 text-slate-100 border-slate-700"
+                : "bg-slate-950/40 text-slate-400 border-transparent hover:bg-slate-900/60 hover:text-slate-200"
+            }`}
+          >
+            <button
+              type="button"
+              onClick={() => onSelectTab(tab.tabId)}
+              className="flex items-center gap-1.5 min-w-0 flex-1 text-start cursor-pointer"
+            >
+              <span
+                className={`text-[9px] font-mono font-bold px-1 py-0.5 rounded border shrink-0 leading-none ${methodBadgeClass(tab.request.method)}`}
+              >
+                {tab.request.method}
+              </span>
+              <span className="truncate font-medium">
+                {tab.request.name.trim() || dict.newRequest}
+              </span>
+              {dirty && (
+                <span
+                  title={dict.unsavedChanges}
+                  aria-label={dict.unsavedChanges}
+                  className="w-1.5 h-1.5 rounded-full bg-indigo-400 shrink-0"
+                />
+              )}
+            </button>
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                onCloseTab(tab.tabId);
+              }}
+              title={dict.closeTab}
+              aria-label={dict.closeTab}
+              className="p-0.5 rounded text-slate-500 hover:text-slate-100 hover:bg-slate-800 opacity-70 group-hover:opacity-100 cursor-pointer shrink-0"
+            >
+              <X className="w-3 h-3" />
+            </button>
+          </div>
+        );
+      })}
+
+      <button
+        type="button"
+        onClick={onNewTab}
+        title={dict.newTab}
+        aria-label={dict.newTab}
+        className="p-1.5 mb-0.5 rounded-md text-slate-400 hover:text-indigo-400 hover:bg-slate-900 cursor-pointer shrink-0"
+      >
+        <Plus className="w-3.5 h-3.5" />
+      </button>
+    </div>
+  );
+}

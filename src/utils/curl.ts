@@ -1,5 +1,13 @@
-import type { AuthConfig, BodyConfig, EnvVariable, HttpRequestSpec, KeyValueItem } from "../types/api";
+import type {
+  AuthConfig,
+  BodyConfig,
+  EnvVariable,
+  HttpRequestSpec,
+  KeyValueItem,
+  MultipartField,
+} from "../types/api";
 import { interpolateRequestSpec, redactSecrets } from "./interpolation";
+import { applyPathParams, syncPathParams } from "./pathParams";
 
 export function tokenizeShell(input: string): string[] {
   const normalized = input.replace(/\\\r?\n/g, " ");
@@ -67,7 +75,9 @@ export function parseCurlClient(command: string): HttpRequestSpec {
   const headers: KeyValueItem[] = [];
   let auth: AuthConfig = { type: "none" };
   const dataParts: string[] = [];
+  const multipartFields: MultipartField[] = [];
   let forceGet = false;
+  let verifyTls = true;
 
   while (idx < tokens.length) {
     const tok = tokens[idx] ?? "";
@@ -109,6 +119,34 @@ export function parseCurlClient(command: string): HttpRequestSpec {
       idx += 2;
       continue;
     }
+    if ((tok === "-F" || tok === "--form") && next !== undefined) {
+      const eq = next.indexOf("=");
+      if (eq > 0) {
+        const key = next.slice(0, eq).trim();
+        let val = next.slice(eq + 1);
+        let contentType = "";
+        const typeIdx = val.toLowerCase().indexOf(";type=");
+        if (typeIdx >= 0) {
+          contentType = val.slice(typeIdx + 6).trim();
+          val = val.slice(0, typeIdx);
+        }
+        const isFile = val.startsWith("@");
+        multipartFields.push({
+          key,
+          value: isFile ? val.slice(1) : val,
+          fieldType: isFile ? "file" : "text",
+          contentType,
+          enabled: true,
+        });
+      }
+      idx += 2;
+      continue;
+    }
+    if (tok === "-k" || tok === "--insecure") {
+      verifyTls = false;
+      idx += 1;
+      continue;
+    }
     if (tok === "-G" || tok === "--get") {
       forceGet = true;
       idx += 1;
@@ -136,15 +174,22 @@ export function parseCurlClient(command: string): HttpRequestSpec {
     parsed.searchParams.forEach((v, k) => {
       params.push({ key: k, value: v, enabled: true });
     });
-    parsed.search = "";
-    cleanUrl = parsed.toString();
+    const qIdx = rawUrl.indexOf("?");
+    if (qIdx >= 0) {
+      const hIdx = rawUrl.indexOf("#", qIdx);
+      cleanUrl = hIdx >= 0 ? `${rawUrl.slice(0, qIdx)}${rawUrl.slice(hIdx)}` : rawUrl.slice(0, qIdx);
+    }
   } catch {
     // Allow templated URLs like {{baseUrl}}/path
   }
 
-  const finalMethod = forceGet ? "GET" : method ?? (dataParts.length > 0 ? "POST" : "GET");
+  const finalMethod = forceGet
+    ? "GET"
+    : method ?? (dataParts.length > 0 || multipartFields.length > 0 ? "POST" : "GET");
   let body: BodyConfig = { mode: "none" };
-  if (!forceGet && dataParts.length > 0) {
+  if (!forceGet && multipartFields.length > 0) {
+    body = { mode: "multipart", fields: multipartFields };
+  } else if (!forceGet && dataParts.length > 0) {
     const joined = dataParts.join("&");
     const looksJson =
       joined.trimStart().startsWith("{") ||
@@ -162,6 +207,7 @@ export function parseCurlClient(command: string): HttpRequestSpec {
     name: `${finalMethod} ${cleanUrl.split("/").pop() || "Imported"}`,
     method: finalMethod,
     url: cleanUrl,
+    pathParams: syncPathParams(cleanUrl, []),
     params,
     headers,
     auth,
@@ -170,6 +216,9 @@ export function parseCurlClient(command: string): HttpRequestSpec {
     extractors: [],
     timeoutMs: 15000,
     followRedirects: true,
+    verifyTls,
+    useCookieJar: true,
+    description: "",
   };
 }
 
@@ -188,11 +237,26 @@ export function buildCurlClient(
     parts.push("-X", resolved.method.toUpperCase());
   }
 
-  let finalUrl = resolved.url;
-  const activeParams = resolved.params.filter((p) => p.enabled && p.key.trim());
-  if (activeParams.length > 0) {
+  if (resolved.verifyTls === false) {
+    parts.push("-k");
+  }
+
+  let finalUrl = applyPathParams(resolved.url, resolved.pathParams);
+  const queryPairs: { key: string; value: string }[] = resolved.params
+    .filter((p) => p.enabled && p.key.trim())
+    .map((p) => ({ key: p.key.trim(), value: p.value }));
+  if (
+    resolved.auth.type === "api_key" &&
+    resolved.auth.in_location === "query" &&
+    resolved.auth.key.trim()
+  ) {
+    queryPairs.push({ key: resolved.auth.key.trim(), value: resolved.auth.value });
+  }
+  if (queryPairs.length > 0) {
     const sep = finalUrl.includes("?") ? "&" : "?";
-    finalUrl = `${finalUrl}${sep}${activeParams.map((p) => `${p.key}=${p.value}`).join("&")}`;
+    finalUrl = `${finalUrl}${sep}${queryPairs
+      .map((p) => `${encodeURIComponent(p.key)}=${encodeURIComponent(p.value)}`)
+      .join("&")}`;
   }
   parts.push(shellQuote(finalUrl));
 
@@ -222,6 +286,12 @@ export function buildCurlClient(
       .map((f) => `${f.key}=${f.value}`)
       .join("&");
     if (encoded) parts.push("-d", shellQuote(encoded));
+  } else if (resolved.body.mode === "multipart") {
+    for (const f of resolved.body.fields.filter((x) => x.enabled && x.key.trim())) {
+      const val = f.fieldType === "file" ? `@${f.value}` : f.value;
+      const suffix = f.contentType.trim() ? `;type=${f.contentType.trim()}` : "";
+      parts.push("-F", shellQuote(`${f.key}=${val}${suffix}`));
+    }
   } else if (resolved.body.mode === "graphql") {
     let varsObj: unknown = {};
     try {

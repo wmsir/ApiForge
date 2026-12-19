@@ -94,6 +94,25 @@ pub fn mock_update_rules(
 }
 
 #[tauri::command]
+pub fn mock_generate_from_collection(
+    state: State<'_, AppState>,
+    collection_id: String,
+) -> Result<MockServerStatus, ApiForgeError> {
+    state.license.require_pro(&["mock_generate_from_collection"])?;
+    let root = state.workspace_root();
+    crate::workspace::yaml_store::ensure_workspace_dir(&root)?;
+    let cols = crate::workspace::yaml_store::list_collections(&root)?;
+    let col = cols
+        .into_iter()
+        .find(|c| c.id == collection_id || c.file_name == collection_id)
+        .ok_or_else(|| {
+            ApiForgeError::Workspace(format!("collection not found: {collection_id}"))
+        })?;
+    let generated = crate::net::mock_server::generate_rules_from_collection(&col);
+    Ok(state.mock.merge_rules(generated))
+}
+
+#[tauri::command]
 pub async fn run_benchmark(
     state: State<'_, AppState>,
     mut config: BenchmarkConfig,

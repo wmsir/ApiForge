@@ -1,5 +1,6 @@
 import {
   Activity,
+  Cpu,
   Crown,
   Eye,
   Gauge,
@@ -60,6 +61,7 @@ export function TopBar({
     { id: "http", label: dict.modeHttp, icon: Globe },
     { id: "runner", label: dict.modeRunner, icon: ListChecks },
     { id: "stream", label: dict.modeStream, icon: Radio },
+    { id: "mcp", label: dict.modeMcp, icon: Cpu },
     { id: "proxy", label: dict.modeProxy, icon: Activity, pro: true },
     { id: "mock", label: dict.modeMock, icon: Server, pro: true },
     { id: "benchmark", label: dict.modeBenchmark, icon: Gauge, pro: true },
