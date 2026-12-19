@@ -184,7 +184,9 @@ export function interpolateRequestSpec(
               value: interpolateTemplate(req.auth.value, vars, options),
               in_location: req.auth.in_location,
             }
-          : { type: "none" as const };
+          : req.auth.type === "inherit"
+            ? { type: "inherit" as const }
+            : { type: "none" as const };
 
   const body =
     req.body.mode === "json"

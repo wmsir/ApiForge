@@ -1,5 +1,6 @@
 import { DEFAULT_COLLECTIONS, DEFAULT_ENVIRONMENTS, DEFAULT_MOCK_RULES } from "../data/defaults";
 import type {
+  AuthConfig,
   BenchmarkConfig,
   BenchmarkProgress,
   BenchmarkReport,
@@ -9,6 +10,7 @@ import type {
   HistoryEntry,
   HttpRequestSpec,
   HttpResponseData,
+  KeyValueItem,
   LicenseStatus,
   MockRule,
   MockServerStatus,
@@ -70,9 +72,19 @@ export function previewSaveEnvironments(envs: EnvironmentsFile): EnvironmentsFil
 
 export async function previewSendHttp(
   request: HttpRequestSpec,
-  envVariables: EnvVariable[]
+  envVariables: EnvVariable[],
+  collectionAuth?: AuthConfig | null,
+  collectionHeaders?: KeyValueItem[] | null
 ): Promise<HttpResponseData> {
-  const resolved = interpolateRequestSpec(request, envVariables);
+  const effectiveReq: HttpRequestSpec = {
+    ...request,
+    auth:
+      request.auth.type === "inherit" && collectionAuth && collectionAuth.type !== "inherit"
+        ? collectionAuth
+        : request.auth,
+    headers: [...(collectionHeaders ?? []), ...request.headers],
+  };
+  const resolved = interpolateRequestSpec(effectiveReq, envVariables);
   const started = performance.now();
   await new Promise((r) => setTimeout(r, 90));
   const durationMs = Math.max(12, Math.round(performance.now() - started));

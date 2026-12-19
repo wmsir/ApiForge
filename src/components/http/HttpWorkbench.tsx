@@ -45,6 +45,7 @@ interface HttpWorkbenchProps {
   onPinBaseline: (formattedBody: string) => void;
   onClearBaseline: () => void;
   onApplyExtractedVars: (vars: ExtractedVarResult[]) => void;
+  onSaveEnvVar?: (key: string, value: string, secret: boolean) => Promise<void>;
   onToggleAutoApply: (next: boolean) => void;
   onNotify: (msg: string) => void;
 }
@@ -74,6 +75,7 @@ export function HttpWorkbench({
   onPinBaseline,
   onClearBaseline,
   onApplyExtractedVars,
+  onSaveEnvVar,
   onToggleAutoApply,
   onNotify,
 }: HttpWorkbenchProps) {
@@ -217,7 +219,14 @@ export function HttpWorkbench({
 
       <div className="flex-1 grid grid-rows-2 lg:grid-rows-1 lg:grid-cols-2 min-h-0 divide-y lg:divide-y-0 lg:divide-x divide-slate-800">
         <div className="flex flex-col min-h-0 bg-slate-900/40">
-          <RequestTabs dict={dict} request={request} onChange={onChange} />
+          <RequestTabs
+            dict={dict}
+            request={request}
+            envVariables={envVariables}
+            onSaveEnvVar={onSaveEnvVar}
+            onNotify={onNotify}
+            onChange={onChange}
+          />
         </div>
         <div className="flex flex-col min-h-0 bg-slate-950/40">
           <ResponsePanel

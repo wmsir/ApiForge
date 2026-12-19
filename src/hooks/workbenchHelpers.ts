@@ -44,6 +44,36 @@ export function mergeExtractedIntoEnvironments(
   };
 }
 
+export function upsertEnvVarInEnvironments(
+  environments: EnvironmentsFile,
+  activeProfileId: string,
+  key: string,
+  value: string,
+  secret: boolean
+): EnvironmentsFile {
+  const target =
+    environments.profiles.find((p) => p.id === activeProfileId) ??
+    environments.profiles[0] ??
+    null;
+  const trimmedKey = key.trim();
+  if (!target || !trimmedKey) return environments;
+  const nextVars = structuredClone(target.variables);
+  const existing = nextVars.find((v) => v.key.trim() === trimmedKey);
+  if (existing) {
+    existing.value = value;
+    existing.enabled = true;
+    if (secret) existing.secret = true;
+  } else {
+    nextVars.push({ key: trimmedKey, value, secret, enabled: true });
+  }
+  return {
+    ...environments,
+    profiles: environments.profiles.map((p) =>
+      p.id === target.id ? { ...p, variables: nextVars } : p
+    ),
+  };
+}
+
 export function buildReplayRequestSpec(
   entry: ProxyTrafficEntry,
   replayPrefix: string,

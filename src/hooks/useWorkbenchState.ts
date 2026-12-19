@@ -10,18 +10,8 @@ import { fmt, formatTimeLocale, type I18nDict, type Locale } from "../i18n";
 import { subscribeMcpWorkspaceChanged } from "../services/mcpBridge";
 import * as api from "../services/tauriBridge";
 import type {
-  AppInfo,
-  AppSettings,
-  CollectionFile,
-  EnvironmentsFile,
-  ExtractedVarResult,
-  HistoryEntry,
-  HttpRequestSpec,
-  LicenseStatus,
-  MockServerStatus,
-  ProxyStatus,
-  ProxyTrafficEntry,
-  WorkbenchMode,
+  AppInfo, AppSettings, CollectionFile, EnvironmentsFile, ExtractedVarResult, HistoryEntry,
+  HttpRequestSpec, LicenseStatus, MockServerStatus, ProxyStatus, ProxyTrafficEntry, WorkbenchMode,
 } from "../types/api";
 import { createBatchQueue, prependBounded } from "../utils/batchQueue";
 import { useCollectionActions } from "./useCollectionActions";
@@ -268,7 +258,13 @@ export function useWorkbenchState(dict: I18nDict, locale: Locale) {
         verifyTls: req.verifyTls ?? true,
         useCookieJar: req.useCookieJar ?? true,
       };
-      const res = await api.sendHttpRequest(effectiveReq, activeEnvVars);
+      const activeCol = collections.find((c) => c.id === activeCollectionId) ?? null;
+      const res = await api.sendHttpRequest(
+        effectiveReq,
+        activeEnvVars,
+        activeCol?.auth ?? null,
+        activeCol?.headers ?? null
+      );
       if (sendSeqRef.current[targetTabId] === seq) {
         tabs.setTabResult(targetTabId, res, null);
       }

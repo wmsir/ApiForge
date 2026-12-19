@@ -11,6 +11,8 @@ import type {
   ExportFormat,
   ExportSpecResult,
   MockServerStatus,
+  OAuth2TokenRequest,
+  OAuth2TokenResponse,
   StoredCookie,
 } from "../types/api";
 import { interpolateRequestSpec, redactSecrets, SECRET_MASK } from "../utils/interpolation";
@@ -128,6 +130,20 @@ export async function clearCookies(): Promise<StoredCookie[]> {
 export async function mockGenerateFromCollection(collectionId: string): Promise<MockServerStatus> {
   if (!isDesktopOrHarmonyRuntime()) return fb.previewMockGenerateFromCollection(collectionId);
   return invokeNative<MockServerStatus>("mock_generate_from_collection", { collectionId });
+}
+
+export async function fetchOAuth2Token(
+  request: OAuth2TokenRequest
+): Promise<OAuth2TokenResponse> {
+  if (!isDesktopOrHarmonyRuntime()) {
+    return {
+      accessToken: `preview_oauth2_${Date.now().toString(36)}`,
+      tokenType: "Bearer",
+      expiresIn: 3600,
+      scope: request.scope.trim() || null,
+    };
+  }
+  return invokeNative<OAuth2TokenResponse>("fetch_oauth2_token", { request });
 }
 
 async function previewRunCollection(req: CollectionRunRequest): Promise<CollectionRunReport> {

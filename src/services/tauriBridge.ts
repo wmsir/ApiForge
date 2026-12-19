@@ -6,6 +6,7 @@ import { DEFAULT_SETTINGS } from "../data/defaults";
 import type {
   AppInfo,
   AppSettings,
+  AuthConfig,
   BenchmarkConfig,
   BenchmarkProgress,
   BenchmarkReport,
@@ -147,10 +148,19 @@ export function saveEnvironments(environments: EnvironmentsFile): Promise<Enviro
 
 export function sendHttpRequest(
   request: HttpRequestSpec,
-  envVariables: EnvVariable[]
+  envVariables: EnvVariable[],
+  collectionAuth?: AuthConfig | null,
+  collectionHeaders?: KeyValueItem[] | null
 ): Promise<HttpResponseData> {
-  return route("send_http_request", { request, envVariables }, () =>
-    fb.previewSendHttp(request, envVariables)
+  return route(
+    "send_http_request",
+    {
+      request,
+      envVariables,
+      collectionAuth: collectionAuth ?? null,
+      collectionHeaders: collectionHeaders ?? null,
+    },
+    () => fb.previewSendHttp(request, envVariables, collectionAuth, collectionHeaders)
   );
 }
 

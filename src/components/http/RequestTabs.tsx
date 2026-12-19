@@ -1,6 +1,6 @@
 import { useState } from "react";
 import type { I18nDict } from "../../i18n";
-import type { HttpRequestSpec, KeyValueItem } from "../../types/api";
+import type { EnvVariable, HttpRequestSpec, KeyValueItem } from "../../types/api";
 import { KeyValueEditor } from "../KeyValueEditor";
 import { AssertionsEditor } from "./AssertionsEditor";
 import { AuthEditor, BodyEditor } from "./AuthBodyEditors";
@@ -19,10 +19,20 @@ type TabId =
 interface RequestTabsProps {
   dict: I18nDict;
   request: HttpRequestSpec;
+  envVariables?: EnvVariable[];
+  onSaveEnvVar?: (key: string, value: string, secret: boolean) => Promise<void>;
+  onNotify?: (msg: string) => void;
   onChange: (next: HttpRequestSpec) => void;
 }
 
-export function RequestTabs({ dict, request, onChange }: RequestTabsProps) {
+export function RequestTabs({
+  dict,
+  request,
+  envVariables = [],
+  onSaveEnvVar,
+  onNotify,
+  onChange,
+}: RequestTabsProps) {
   const [tab, setTab] = useState<TabId>("params");
   const pathParams = request.pathParams ?? [];
 
@@ -143,7 +153,16 @@ export function RequestTabs({ dict, request, onChange }: RequestTabsProps) {
           />
         )}
 
-        {tab === "auth" && <AuthEditor dict={dict} request={request} onChange={onChange} />}
+        {tab === "auth" && (
+          <AuthEditor
+            dict={dict}
+            request={request}
+            envVariables={envVariables}
+            onSaveEnvVar={onSaveEnvVar}
+            onNotify={onNotify}
+            onChange={onChange}
+          />
+        )}
 
         {tab === "body" && <BodyEditor dict={dict} request={request} onChange={onChange} />}
 

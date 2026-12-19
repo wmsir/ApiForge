@@ -229,9 +229,20 @@ function shellQuote(val: string): string {
 export function buildCurlClient(
   req: HttpRequestSpec,
   vars: EnvVariable[],
-  maskSecrets = true
+  maskSecrets = true,
+  collectionAuth?: AuthConfig | null
 ): string {
-  const resolved = interpolateRequestSpec(req, vars);
+  const effectiveReq: HttpRequestSpec =
+    req.auth.type === "inherit"
+      ? {
+          ...req,
+          auth:
+            collectionAuth && collectionAuth.type !== "inherit"
+              ? collectionAuth
+              : { type: "none" },
+        }
+      : req;
+  const resolved = interpolateRequestSpec(effectiveReq, vars);
   const parts: string[] = ["curl"];
   if (resolved.method.toUpperCase() !== "GET") {
     parts.push("-X", resolved.method.toUpperCase());

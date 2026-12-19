@@ -29,6 +29,8 @@ fn yaml_workspace_roundtrip_and_path_traversal_guard() {
         name: "Orders Service".into(),
         file_name: String::new(),
         description: "Order endpoints".into(),
+        auth: AuthConfig::None,
+        headers: Vec::new(),
         requests: vec![],
     };
     let saved = yaml_store::save_collection(tmp.path(), &custom).expect("save");

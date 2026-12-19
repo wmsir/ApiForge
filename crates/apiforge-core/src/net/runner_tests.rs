@@ -120,6 +120,8 @@ async fn chains_extracted_secret_token_across_steps_and_generates_reports() {
                 delay_ms: 0,
                 stop_on_failure: true,
                 persist_extracted_vars: true,
+                collection_auth: None,
+                collection_headers: None,
             },
             |_| {},
         )

@@ -16,7 +16,7 @@ pub(crate) fn export_postman_v21(
         .map(|req| build_postman_item(req, mask_secrets))
         .collect();
 
-    let doc = json!({
+    let mut doc = json!({
         "info": {
             "_postman_id": col.id,
             "name": col.name,
@@ -25,6 +25,9 @@ pub(crate) fn export_postman_v21(
         },
         "item": items
     });
+    if let Some(auth_val) = build_postman_auth(&col.auth, mask_secrets) {
+        doc["auth"] = auth_val;
+    }
     Ok(serde_json::to_string_pretty(&doc)?)
 }
 
@@ -109,7 +112,7 @@ fn build_postman_item(req: &HttpRequestSpec, mask_secrets: bool) -> Value {
 
 fn build_postman_auth(auth: &AuthConfig, mask_secrets: bool) -> Option<Value> {
     match auth {
-        AuthConfig::None => None,
+        AuthConfig::None | AuthConfig::Inherit => None,
         AuthConfig::Bearer { token } => Some(json!({
             "type": "bearer",
             "bearer": [{ "key": "token", "value": mask_value_if_needed(token, mask_secrets), "type": "string" }]

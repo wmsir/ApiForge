@@ -17,6 +17,7 @@ use crate::models::{
 };
 use crate::models_mcp::McpServerConfig;
 use crate::net::http_client::{apply_path_params, execute_http_request_with_client};
+use crate::net::http_exec::apply_collection_defaults;
 use crate::net::redact::{is_sensitive_header, redact_headers, redact_url_query};
 use crate::net::runner::StepValidator;
 use crate::workspace::env::{interpolate_request, interpolate_text};
@@ -93,8 +94,9 @@ pub async fn handle_send_saved_request(
         return tool_denied("send_saved_request", "multipart file upload is forbidden via MCP".into(), &all_vars);
     }
 
-    // Interpolate ONLY the saved request ONCE before applying AI overrides.
-    let mut spec = interpolate_request(base_spec, &active_vars);
+    // Apply collection-level auth & base headers, then interpolate ONCE before AI overrides.
+    let merged = apply_collection_defaults(base_spec, Some(&col.auth), Some(&col.headers));
+    let mut spec = interpolate_request(&merged, &active_vars);
     if let Some(ov) = parse_kv_opt(args.get("path_params_override")) {
         merge_kv(&mut spec.path_params, ov);
     }
@@ -228,7 +230,7 @@ pub async fn handle_run_collection_tests(
         if has_disallowed_multipart_file(req) {
             return tool_denied("run_collection_tests", format!("step '{}' blocked: multipart file upload is forbidden via MCP", req.name), &all_vars);
         }
-        let mut s = req.clone();
+        let mut s = apply_collection_defaults(req, Some(&col.auth), Some(&col.headers));
         s.use_cookie_jar = false;
         s.follow_redirects = false;
         s.timeout_ms = s.timeout_ms.clamp(1000, 30_000);
@@ -259,7 +261,7 @@ pub async fn handle_run_collection_tests(
     let run_req = CollectionRunRequest {
         collection_id: col.id.clone(), collection_name: col.name.clone(), requests: steps,
         selected_request_ids: Vec::new(), env_variables: active_vars, delay_ms: 0,
-        stop_on_failure, persist_extracted_vars: false,
+        stop_on_failure, persist_extracted_vars: false, collection_auth: None, collection_headers: None,
     };
     let report = match ctx.runner.run_with_options(run_req, MAX_MCP_HTTP_BODY, Some(step_validator), |_| {}).await {
         Ok(r) => r,

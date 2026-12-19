@@ -2,20 +2,39 @@ import { AbilityConstant, UIAbility, Want } from '@kit.AbilityKit';
 import { display, KeyboardAvoidMode, window } from '@kit.ArkUI';
 import { deviceInfo } from '@kit.BasicServicesKit';
 import { hilog } from '@kit.PerformanceAnalysisKit';
+import nativeCore from 'libapiforge_ohos.so';
 import {
   applyWindowTheme,
   ensureNativeInitialized,
   ohosHostState,
-  shutdownNativeRuntime
+  shutdownNativeRuntime,
+  stageIncomingImportUri
 } from '../common/OhosHostState';
 
 const DOMAIN = 0x0000;
 const TAG = 'ApiForgeAbility';
 
 export default class EntryAbility extends UIAbility {
-  onCreate(_want: Want, _launchParam: AbilityConstant.LaunchParam): void {
+  onCreate(want: Want, _launchParam: AbilityConstant.LaunchParam): void {
     ensureNativeInitialized(this.context);
+    if (want.uri) {
+      stageIncomingImportUri(want.uri);
+    }
     hilog.info(DOMAIN, TAG, 'EntryAbility onCreate (deviceType=%{public}s)', deviceInfo.deviceType);
+  }
+
+  onNewWant(want: Want, _launchParam: AbilityConstant.LaunchParam): void {
+    ensureNativeInitialized(this.context);
+    if (want.uri) {
+      const payload: string = stageIncomingImportUri(want.uri);
+      if (payload) {
+        try {
+          nativeCore.emitClientEvent('main', 'apiforge://launch-import', payload);
+        } catch (err) {
+          hilog.warn(DOMAIN, TAG, 'Failed to emit launch-import event: %{private}s', String(err));
+        }
+      }
+    }
   }
 
   onWindowStageCreate(windowStage: window.WindowStage): void {

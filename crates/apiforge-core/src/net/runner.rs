@@ -13,6 +13,7 @@ use crate::models::{
 use crate::net::http_client::{
     execute_http_request_with_client, execute_http_request_with_limit, MAX_RESPONSE_BODY_BYTES,
 };
+use crate::net::http_exec::apply_collection_defaults;
 use crate::net::runner_report::{format_junit_xml, format_markdown_report, ReportSummary};
 use crate::workspace::env::{interpolate_text, redact_secrets_in_text, SECRET_MASK};
 
@@ -78,6 +79,8 @@ impl CollectionRunner {
     where
         F: Fn(CollectionRunProgress) + Send + Sync,
     {
+        let col_auth = req.collection_auth.as_ref();
+        let col_headers = req.collection_headers.as_deref();
         let selected: Vec<HttpRequestSpec> = if req.selected_request_ids.is_empty() {
             req.requests
         } else {
@@ -87,7 +90,10 @@ impl CollectionRunner {
                 .into_iter()
                 .filter(|r| allowed.contains(r.id.as_str()))
                 .collect()
-        };
+        }
+        .into_iter()
+        .map(|spec| apply_collection_defaults(&spec, col_auth, col_headers))
+        .collect();
         if selected.is_empty() {
             return Err(ApiForgeError::InvalidInput(
                 "no requests selected to run".into(),

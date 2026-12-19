@@ -109,6 +109,8 @@ fn export_markdown(col: &CollectionFile, mask_secrets: bool) -> String {
         "> Exported by **ApiForge** · {} endpoint(s)\n\n",
         col.requests.len()
     ));
+    append_md_auth(&mut md, &col.auth, mask_secrets);
+    append_md_kv(&mut md, "Collection Headers", &col.headers, mask_secrets, true);
 
     if !col.requests.is_empty() {
         md.push_str("## Table of Contents\n\n");
@@ -173,6 +175,9 @@ fn export_markdown(col: &CollectionFile, mask_secrets: bool) -> String {
 fn append_md_auth(md: &mut String, auth: &AuthConfig, mask_secrets: bool) {
     match auth {
         AuthConfig::None => {}
+        AuthConfig::Inherit => {
+            md.push_str("**Auth**: Inherit from collection\n\n");
+        }
         AuthConfig::Bearer { token } => {
             md.push_str(&format!(
                 "**Auth**: Bearer Token (`{}`)\n\n",

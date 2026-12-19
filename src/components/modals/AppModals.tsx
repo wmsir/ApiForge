@@ -6,6 +6,7 @@ import type {
   EnvironmentsFile,
   LicenseStatus,
 } from "../../types/api";
+import { CollectionSettingsModal } from "./CollectionSettingsModal";
 import { ConfirmModal } from "./ConfirmModal";
 import { CookieJarModal } from "./CookieJarModal";
 import { EnvModal } from "./EnvModal";
@@ -20,7 +21,10 @@ interface AppModalsProps {
   showEnv: boolean;
   onCloseEnv: () => void;
   showImport: boolean;
+  initialImportContent?: string;
   onCloseImport: () => void;
+  settingsCol: CollectionFile | null;
+  onCloseCollectionSettings: () => void;
   exportColId: string | null;
   onCloseExport: () => void;
   showLicense: boolean;
@@ -39,6 +43,7 @@ interface AppModalsProps {
   onSaveEnvironments: (next: EnvironmentsFile) => Promise<void>;
   onImportCurl: (cmd: string) => Promise<void>;
   onImportSpec: (raw: string) => Promise<void>;
+  onSaveCollectionSettings: (next: CollectionFile) => Promise<void>;
   onLicenseChange: (next: LicenseStatus) => void;
   onSaveSettings: (next: AppSettings) => Promise<void>;
   onCookiesChanged: (count: number) => void;
@@ -52,7 +57,10 @@ export function AppModals({
   showEnv,
   onCloseEnv,
   showImport,
+  initialImportContent,
   onCloseImport,
+  settingsCol,
+  onCloseCollectionSettings,
   exportColId,
   onCloseExport,
   showLicense,
@@ -71,6 +79,7 @@ export function AppModals({
   onSaveEnvironments,
   onImportCurl,
   onImportSpec,
+  onSaveCollectionSettings,
   onLicenseChange,
   onSaveSettings,
   onCookiesChanged,
@@ -85,6 +94,7 @@ export function AppModals({
           locale={locale}
           environments={environments}
           onSave={onSaveEnvironments}
+          onNotify={onNotify}
           onClose={onCloseEnv}
         />
       )}
@@ -92,9 +102,19 @@ export function AppModals({
       {showImport && (
         <ImportModal
           dict={dict}
+          initialContent={initialImportContent}
           onImportCurl={onImportCurl}
           onImportSpec={onImportSpec}
           onClose={onCloseImport}
+        />
+      )}
+
+      {settingsCol && (
+        <CollectionSettingsModal
+          dict={dict}
+          collection={settingsCol}
+          onSave={onSaveCollectionSettings}
+          onClose={onCloseCollectionSettings}
         />
       )}
 

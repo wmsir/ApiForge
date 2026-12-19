@@ -77,6 +77,8 @@ fn import_postman_v21(root: &Value) -> Result<CollectionFile, ApiForgeError> {
         file_name: format!("{}.yaml", sanitize_file_stem(&name)),
         name,
         description,
+        auth: extract_postman_auth(root.get("auth")),
+        headers: Vec::new(),
         requests,
     })
 }

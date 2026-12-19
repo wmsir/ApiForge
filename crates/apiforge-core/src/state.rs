@@ -15,9 +15,12 @@ use crate::net::sse::SseManager;
 use crate::net::websocket::WebSocketManager;
 use crate::settings::SettingsStore;
 
-pub use crate::net::http_exec::{apply_runtime_http_settings, execute_and_record_history};
+pub use crate::net::http_exec::{
+    apply_collection_defaults, apply_runtime_http_settings, execute_and_record_history,
+};
 
 const MAX_HISTORY: usize = 200;
+const HISTORY_FILE: &str = "history.json";
 const APP_DATA_FOLDER: &str = "cn.fwpt.apiforge";
 
 /// Resolves a persistent OS user data directory without ever falling back to `std::env::temp_dir()`.
@@ -136,10 +139,30 @@ pub fn migrate_legacy_workspace_if_needed(target: &Path, legacy: &Path) -> bool 
     }
 }
 
+fn load_history(config_dir: Option<&Path>) -> VecDeque<HistoryEntry> {
+    let Some(dir) = config_dir else {
+        return VecDeque::new();
+    };
+    let Ok(raw) = std::fs::read_to_string(dir.join(HISTORY_FILE)) else {
+        return VecDeque::new();
+    };
+    match serde_json::from_str::<Vec<HistoryEntry>>(&raw) {
+        Ok(mut items) => {
+            items.truncate(MAX_HISTORY);
+            VecDeque::from(items)
+        }
+        Err(err) => {
+            log::warn!("stored history ignored: {err}");
+            VecDeque::new()
+        }
+    }
+}
+
 pub struct AppState {
     pub license: LicenseManager,
     pub settings: SettingsStore,
     default_workspace: PathBuf,
+    history_dir: Option<PathBuf>,
     pub history: Mutex<VecDeque<HistoryEntry>>,
     pub proxy: ProxyService,
     pub mock: MockService,
@@ -176,11 +199,14 @@ impl AppState {
         }
         let proxy = ProxyService::default();
         proxy.set_exclude_hosts(settings.get().proxy_exclude_hosts);
+        let initial_history = load_history(config_dir.as_deref());
+        let history_dir = config_dir.clone();
         Self {
             license: LicenseManager::load(config_dir),
             settings,
             default_workspace,
-            history: Mutex::new(VecDeque::new()),
+            history_dir,
+            history: Mutex::new(initial_history),
             proxy,
             mock: MockService::default(),
             ws: Arc::new(WebSocketManager::default()),
@@ -205,12 +231,28 @@ impl AppState {
         self.default_workspace.clone()
     }
 
+    fn persist_history(&self, items: &[HistoryEntry]) {
+        let Some(dir) = self.history_dir.as_deref() else {
+            return;
+        };
+        match serde_json::to_vec_pretty(items) {
+            Ok(bytes) => {
+                if let Err(err) = crate::license::write_atomic(dir, HISTORY_FILE, &bytes) {
+                    log::warn!("failed to persist request history: {err}");
+                }
+            }
+            Err(err) => log::warn!("failed to serialize request history: {err}"),
+        }
+    }
+
     pub fn push_history(&self, entry: HistoryEntry) {
         if let Ok(mut guard) = self.history.lock() {
             guard.push_front(entry);
             while guard.len() > MAX_HISTORY {
                 guard.pop_back();
             }
+            let snapshot: Vec<HistoryEntry> = guard.iter().cloned().collect();
+            self.persist_history(&snapshot);
         }
     }
 
@@ -224,6 +266,7 @@ impl AppState {
     pub fn clear_history(&self) {
         if let Ok(mut guard) = self.history.lock() {
             guard.clear();
+            self.persist_history(&[]);
         }
     }
 

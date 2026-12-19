@@ -1,7 +1,9 @@
+use std::collections::HashSet;
+
 use crate::error::ApiForgeError;
 use crate::models::{
-    CollectionRunProgress, CollectionRunReport, CollectionRunRequest, EnvVariable, HistoryEntry,
-    HttpRequestSpec, HttpResponseData,
+    AuthConfig, CollectionRunProgress, CollectionRunReport, CollectionRunRequest, EnvVariable,
+    HistoryEntry, HttpRequestSpec, HttpResponseData, KeyValueItem,
 };
 use crate::net::http_client::{execute_http_request_with_cookies, MAX_RESPONSE_BODY_BYTES};
 use crate::net::redact::{now_ms, redact_request_for_history, redact_url_query};
@@ -14,6 +16,42 @@ pub fn apply_runtime_http_settings(spec: &mut HttpRequestSpec, settings: &AppSet
     if spec.timeout_ms == 0 {
         spec.timeout_ms = settings.default_timeout_ms;
     }
+}
+
+pub fn apply_collection_defaults(
+    spec: &HttpRequestSpec,
+    col_auth: Option<&AuthConfig>,
+    col_headers: Option<&[KeyValueItem]>,
+) -> HttpRequestSpec {
+    let mut out = spec.clone();
+    if matches!(out.auth, AuthConfig::Inherit) {
+        out.auth = match col_auth {
+            Some(AuthConfig::Inherit) | Some(AuthConfig::None) | None => AuthConfig::None,
+            Some(other) => other.clone(),
+        };
+    }
+    if let Some(base_headers) = col_headers {
+        let existing: HashSet<String> = out
+            .headers
+            .iter()
+            .filter(|h| h.enabled && !h.key.trim().is_empty())
+            .map(|h| h.key.trim().to_ascii_lowercase())
+            .collect();
+        let mut merged: Vec<KeyValueItem> = base_headers
+            .iter()
+            .filter(|h| {
+                h.enabled
+                    && !h.key.trim().is_empty()
+                    && !existing.contains(&h.key.trim().to_ascii_lowercase())
+            })
+            .cloned()
+            .collect();
+        if !merged.is_empty() {
+            merged.extend(out.headers);
+            out.headers = merged;
+        }
+    }
+    out
 }
 
 pub async fn execute_and_record_history(
@@ -69,11 +107,36 @@ where
         if request.collection_name.trim().is_empty() {
             request.collection_name = col.name;
         }
+        if request.collection_auth.is_none() {
+            request.collection_auth = Some(col.auth);
+        }
+        if request.collection_headers.is_none() {
+            request.collection_headers = Some(col.headers);
+        }
         request.requests = col.requests;
+    } else if (request.collection_auth.is_none() || request.collection_headers.is_none())
+        && !request.collection_id.trim().is_empty()
+    {
+        if let Ok(cols) = yaml_store::list_collections(&root) {
+            if let Some(col) = cols
+                .into_iter()
+                .find(|c| c.id == request.collection_id || c.file_name == request.collection_id)
+            {
+                if request.collection_auth.is_none() {
+                    request.collection_auth = Some(col.auth);
+                }
+                if request.collection_headers.is_none() {
+                    request.collection_headers = Some(col.headers);
+                }
+            }
+        }
     }
 
+    let col_auth = request.collection_auth.take();
+    let col_headers = request.collection_headers.take();
     let settings = state.settings.get();
     for spec in &mut request.requests {
+        *spec = apply_collection_defaults(spec, col_auth.as_ref(), col_headers.as_deref());
         apply_runtime_http_settings(spec, &settings);
     }
 

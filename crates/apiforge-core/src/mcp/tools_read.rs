@@ -9,6 +9,7 @@ use crate::mcp::tools::{
     ToolDispatchResult, MAX_MCP_TOOL_OUTPUT_BYTES, RPC_ERR_INVALID_PARAMS,
 };
 use crate::models::{EnvVariable, ExportFormat};
+use crate::net::http_exec::apply_collection_defaults;
 use crate::net::redact::{redact_request_for_history, redact_url_query, REDACTED_VALUE};
 use crate::workspace::curl::export_curl;
 use crate::workspace::env::redact_env_for_export;
@@ -118,7 +119,8 @@ pub fn tool_generate_snippet(args: &Value, ctx: &McpContext) -> ToolDispatchResu
         })
         .unwrap_or_default();
     let forced_env = env_vars_all_enabled_for_redaction(&env_vars);
-    let safe_req = redact_request_for_history(req, &forced_env);
+    let merged = apply_collection_defaults(req, Some(&col.auth), Some(&col.headers));
+    let safe_req = redact_request_for_history(&merged, &forced_env);
     let curl = export_curl(&safe_req, &active_vars, true);
     tool_ok_text(
         "generate_code_snippet",

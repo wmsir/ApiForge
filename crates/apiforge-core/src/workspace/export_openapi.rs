@@ -2,6 +2,7 @@ use serde_json::{json, Map, Value};
 
 use crate::error::ApiForgeError;
 use crate::models::{AuthConfig, BodyConfig, CollectionFile};
+use crate::net::http_exec::apply_collection_defaults;
 use crate::net::redact::is_sensitive_header;
 use crate::workspace::export::{mask_param_if_needed, mask_url_if_needed};
 
@@ -10,7 +11,8 @@ pub fn export_openapi_30(col: &CollectionFile, mask_secrets: bool) -> Result<Str
     let mut paths = Map::new();
     let mut security_schemes = Map::new();
 
-    for req in &col.requests {
+    for raw_req in &col.requests {
+        let req = apply_collection_defaults(raw_req, Some(&col.auth), Some(&col.headers));
         let safe_url = mask_url_if_needed(&req.url, mask_secrets);
         let (origin, raw_path) = split_origin_and_path(&safe_url);
         let path = normalize_openapi_path(&raw_path);
@@ -163,7 +165,7 @@ fn register_security(
     operation: &mut Map<String, Value>,
 ) {
     match auth {
-        AuthConfig::None => {}
+        AuthConfig::None | AuthConfig::Inherit => {}
         AuthConfig::Bearer { .. } => {
             schemes.insert(
                 "bearerAuth".into(),

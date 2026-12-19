@@ -97,6 +97,7 @@ pub fn run() {
             commands::workspace::list_history,
             commands::workspace::clear_history,
             commands::http::send_http_request,
+            commands::http::fetch_oauth2_token,
             commands::http::run_collection,
             commands::http::cancel_collection_run,
             commands::cookies::list_cookies,

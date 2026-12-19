@@ -6,6 +6,7 @@ import {
   FileOutput,
   Pencil,
   Plus,
+  SlidersHorizontal,
   Trash2,
 } from "lucide-react";
 import { useState } from "react";
@@ -25,6 +26,7 @@ interface SidebarCollectionCardProps {
   onDuplicateRequest: (collectionId: string, req: HttpRequestSpec) => void;
   onDeleteRequest: (collectionId: string, requestId: string) => void;
   onRenameCollection: (collectionId: string, newName: string) => void;
+  onOpenCollectionSettings: (collection: CollectionFile) => void;
   onExportCollection: (collectionId: string) => void;
   onRequestTrashCollection: (collection: CollectionFile) => void;
 }
@@ -41,11 +43,15 @@ export function SidebarCollectionCard({
   onDuplicateRequest,
   onDeleteRequest,
   onRenameCollection,
+  onOpenCollectionSettings,
   onExportCollection,
   onRequestTrashCollection,
 }: SidebarCollectionCardProps) {
   const [renaming, setRenaming] = useState(false);
   const [draftName, setDraftName] = useState(collection.name);
+  const hasSharedConfig =
+    Boolean(collection.auth && collection.auth.type !== "none" && collection.auth.type !== "inherit") ||
+    Boolean(collection.headers?.some((h) => h.enabled && h.key.trim().length > 0));
 
   const commitRename = () => {
     const trimmed = draftName.trim();
@@ -114,6 +120,17 @@ export function SidebarCollectionCard({
               className="p-1 text-slate-400 hover:text-indigo-400 cursor-pointer"
             >
               <Pencil className="w-3 h-3" />
+            </button>
+            <button
+              type="button"
+              onClick={() => onOpenCollectionSettings(collection)}
+              title={dict.collectionSettings}
+              aria-label={dict.collectionSettings}
+              className={`p-1 cursor-pointer ${
+                hasSharedConfig ? "text-indigo-400 hover:text-indigo-300" : "text-slate-400 hover:text-indigo-400"
+              }`}
+            >
+              <SlidersHorizontal className="w-3 h-3" />
             </button>
             <button
               type="button"

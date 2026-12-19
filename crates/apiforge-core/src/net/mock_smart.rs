@@ -316,6 +316,7 @@ mod tests {
             name: "Demo".into(),
             file_name: "demo.yaml".into(),
             description: String::new(),
+            auth: AuthConfig::None, headers: Vec::new(),
             requests: vec![HttpRequestSpec {
                 id: "req-1".into(),
                 name: "Get User".into(),

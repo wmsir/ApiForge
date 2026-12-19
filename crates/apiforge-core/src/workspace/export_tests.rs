@@ -8,6 +8,8 @@ fn sample_collection() -> CollectionFile {
         name: "Payments API".into(),
         file_name: "payments-api.yaml".into(),
         description: "Payment endpoints".into(),
+        auth: AuthConfig::None,
+        headers: Vec::new(),
         requests: vec![
             HttpRequestSpec {
                 id: "r1".into(),

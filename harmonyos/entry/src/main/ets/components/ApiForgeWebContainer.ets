@@ -6,6 +6,7 @@ import { webview } from '@kit.ArkWeb';
 import nativeCore from 'libapiforge_ohos.so';
 import {
   applyWindowTheme,
+  consumePendingImportJson,
   ensureDir,
   ensureNativeInitialized,
   getThemeBgColor,
@@ -212,6 +213,10 @@ class OhosBridgeProxy {
 
   setCanConsumeBack(canConsume: boolean): void {
     setBackConsumable(canConsume);
+  }
+
+  takePendingImportText(): string {
+    return consumePendingImportJson();
   }
 
   startPickFiles(requestId: string, optionsJson: string): string {
@@ -789,6 +794,7 @@ export struct ApiForgeWebContainer {
                 'copyText',
                 'openUrl',
                 'setCanConsumeBack',
+                'takePendingImportText',
                 'startPickFiles',
                 'startPickSaveText'
               ],

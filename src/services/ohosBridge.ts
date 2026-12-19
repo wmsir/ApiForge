@@ -9,6 +9,12 @@ export interface ApiForgeOhosProxy {
   setCanConsumeBack?: (canConsume: boolean) => void;
   startPickFiles?: (requestId: string, optionsJson: string) => string;
   startPickSaveText?: (requestId: string, defaultName: string, content: string) => string;
+  takePendingImportText?: () => string;
+}
+
+export interface OhosLaunchImportItem {
+  fileName: string;
+  content: string;
 }
 
 export interface OhosPlatformInfo {
@@ -24,6 +30,7 @@ export interface OhosPlatformInfo {
 export interface OhosPickFilesOptions { directory?: boolean; multiple?: boolean; extensions?: string[]; }
 export const OHOS_STREAM_FRAME_EVENT = "apiforge://stream-frame";
 export const OHOS_BENCHMARK_PROGRESS_EVENT = "apiforge://benchmark-progress";
+export const OHOS_LAUNCH_IMPORT_EVENT = "apiforge://launch-import";
 
 declare global {
   interface Window {
@@ -245,6 +252,29 @@ export function ohosRegisterBackHandler(handler: () => boolean): () => void {
   if (typeof window === "undefined") return () => {};
   window.__APIFORGE_HANDLE_BACK__ = handler;
   return () => { if (window.__APIFORGE_HANDLE_BACK__ === handler) delete window.__APIFORGE_HANDLE_BACK__; };
+}
+function parseLaunchImport(val: unknown): OhosLaunchImportItem | null {
+  if (!val || typeof val !== "object") return null;
+  const rec = val as Record<string, unknown>;
+  if (typeof rec.content !== "string" || rec.content.length === 0) return null;
+  return {
+    fileName: typeof rec.fileName === "string" ? rec.fileName : "",
+    content: rec.content,
+  };
+}
+export function ohosTakePendingImport(): OhosLaunchImportItem | null {
+  try {
+    const raw = getProxy()?.takePendingImportText?.();
+    if (!raw || !raw.trim()) return null;
+    return parseLaunchImport(JSON.parse(raw));
+  } catch { return null; }
+}
+export function ohosOnLaunchImport(handler: (item: OhosLaunchImportItem) => void): () => void {
+  if (!isOhosRuntime()) return () => {};
+  return ohosListen<unknown>(OHOS_LAUNCH_IMPORT_EVENT, (payload) => {
+    const item = parseLaunchImport(payload);
+    if (item) handler(item);
+  });
 }
 export function resetOhosBridgeForTests(): void {
   stopPump();

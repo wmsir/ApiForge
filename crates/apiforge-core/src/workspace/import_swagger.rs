@@ -177,6 +177,8 @@ pub(crate) fn import_swagger_2(root: &Value) -> Result<CollectionFile, ApiForgeE
         file_name: format!("{}.yaml", sanitize_file_stem(&title)),
         name: title,
         description,
+        auth: AuthConfig::None,
+        headers: Vec::new(),
         requests,
     })
 }

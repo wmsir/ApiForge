@@ -11,6 +11,8 @@ fn soft_trash_moves_collection_to_trash_dir_and_handles_collisions() {
         name: "Soft Trash Test".into(),
         file_name: "soft-test.yaml".into(),
         description: "Verify non-destructive soft trash".into(),
+        auth: crate::models::AuthConfig::None,
+        headers: Vec::new(),
         requests: vec![],
     };
     save_collection(root, &sample).expect("save first");

@@ -48,6 +48,7 @@ pub fn redact_request_for_history(
     );
     let auth = match &request.auth {
         AuthConfig::None => AuthConfig::None,
+        AuthConfig::Inherit => AuthConfig::Inherit,
         AuthConfig::Bearer { token } => AuthConfig::Bearer {
             token: if token.is_empty() {
                 String::new()

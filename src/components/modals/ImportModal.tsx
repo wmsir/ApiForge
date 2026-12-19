@@ -1,19 +1,30 @@
 import { FolderOpen, X } from "lucide-react";
-import { useId, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import type { I18nDict } from "../../i18n";
 
 interface ImportModalProps {
   dict: I18nDict;
+  initialContent?: string;
   onImportCurl: (cmd: string) => Promise<void>;
   onImportSpec: (raw: string) => Promise<void>;
   onClose: () => void;
 }
 
-export function ImportModal({ dict, onImportCurl, onImportSpec, onClose }: ImportModalProps) {
+export function ImportModal({
+  dict,
+  initialContent = "",
+  onImportCurl,
+  onImportSpec,
+  onClose,
+}: ImportModalProps) {
   const titleId = useId();
   const fileInputRef = useRef<HTMLInputElement | null>(null);
-  const [raw, setRaw] = useState("");
+  const [raw, setRaw] = useState(initialContent);
   const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    if (initialContent) setRaw(initialContent);
+  }, [initialContent]);
 
   const run = async (fn: () => Promise<void>) => {
     if (!raw.trim()) return;

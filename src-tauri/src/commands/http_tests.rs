@@ -234,3 +234,97 @@ async fn settings_follow_redirects_and_default_timeout_configure_http_client() {
 
     server.abort();
 }
+
+#[tokio::test]
+async fn collection_defaults_apply_inherited_auth_and_base_headers_with_overrides() {
+    let mut spec = base_request("https://api.example.com/items".into());
+    spec.auth = AuthConfig::Inherit;
+    spec.headers = vec![KeyValueItem {
+        key: "x-tenant".into(),
+        value: "req-tenant".into(),
+        enabled: true,
+    }];
+    let col_auth = AuthConfig::Bearer { token: "col-secret-tok".into() };
+    let col_headers = vec![
+        KeyValueItem { key: "X-Tenant".into(), value: "col-tenant".into(), enabled: true },
+        KeyValueItem { key: "X-Client".into(), value: "apiforge".into(), enabled: true },
+        KeyValueItem { key: "X-Disabled".into(), value: "skip".into(), enabled: false },
+    ];
+    let merged = apply_collection_defaults(&spec, Some(&col_auth), Some(&col_headers));
+    assert_eq!(merged.auth, col_auth);
+    assert_eq!(merged.headers.len(), 2);
+    assert_eq!(merged.headers[0].key, "X-Client");
+    assert_eq!(merged.headers[1].key, "x-tenant");
+    assert_eq!(merged.headers[1].value, "req-tenant");
+
+    // Inherit with None/Inherit collection auth resolves to None.
+    assert_eq!(apply_collection_defaults(&spec, None, None).auth, AuthConfig::None);
+    assert_eq!(
+        apply_collection_defaults(&spec, Some(&AuthConfig::Inherit), None).auth,
+        AuthConfig::None
+    );
+
+    // Explicit request auth is preserved even when collection defines auth.
+    let mut explicit = base_request("https://api.example.com/open".into());
+    explicit.auth = AuthConfig::None;
+    assert_eq!(apply_collection_defaults(&explicit, Some(&col_auth), None).auth, AuthConfig::None);
+
+    // Legacy YAML without auth/headers loads backward-compatibly via yaml_store.
+    let cfg = tempfile::tempdir().expect("cfg");
+    let data = tempfile::tempdir().expect("data");
+    let state = AppState::new_with_paths(Some(cfg.path().to_path_buf()), Some(data.path().to_path_buf()), None);
+    let root = state.workspace_root();
+    crate::workspace::yaml_store::ensure_workspace_dir(&root).expect("init ws");
+    std::fs::write(root.join("collections").join("legacy.yaml"), "id: old\nname: Old\nrequests: []\n")
+        .expect("write legacy yaml");
+    let loaded = crate::workspace::yaml_store::list_collections(&root).expect("list cols");
+    let legacy_col = loaded.iter().find(|c| c.id == "old").expect("legacy col");
+    assert_eq!(legacy_col.auth, AuthConfig::None);
+    assert!(legacy_col.headers.is_empty());
+
+    // Live workspace collection runner applies saved collection auth & base headers.
+    let listener = TcpListener::bind("127.0.0.1:0").await.expect("bind");
+    let addr = listener.local_addr().expect("addr");
+    let captured = Arc::new(Mutex::new(String::new()));
+    let cap_c = Arc::clone(&captured);
+    let srv = tokio::spawn(async move {
+        if let Ok((mut sock, _)) = listener.accept().await {
+            let mut buf = [0u8; 4096];
+            let n = sock.read(&mut buf).await.unwrap_or(0);
+            *cap_c.lock().expect("lock") = String::from_utf8_lossy(&buf[..n]).into_owned();
+            let _ = sock.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok").await;
+        }
+    });
+
+    let mut step = base_request(format!("http://{addr}/inherit"));
+    step.auth = AuthConfig::Inherit;
+    step.headers = vec![KeyValueItem { key: "X-Override".into(), value: "step-val".into(), enabled: true }];
+    let col = crate::models::CollectionFile {
+        id: "col-inherit".into(),
+        name: "Inherit Col".into(),
+        file_name: "col-inherit.yaml".into(),
+        description: String::new(),
+        auth: AuthConfig::Bearer { token: "shared-col-token".into() },
+        headers: vec![
+            KeyValueItem { key: "X-Base".into(), value: "from-col".into(), enabled: true },
+            KeyValueItem { key: "x-override".into(), value: "col-val".into(), enabled: true },
+        ],
+        requests: vec![step],
+    };
+    crate::workspace::yaml_store::save_collection(&root, &col).expect("save col");
+    let run_req = CollectionRunRequest {
+        collection_id: "col-inherit".into(), collection_name: String::new(), requests: vec![],
+        selected_request_ids: vec![], env_variables: vec![], delay_ms: 0,
+        stop_on_failure: false, persist_extracted_vars: false,
+        collection_auth: None, collection_headers: None,
+    };
+    let report = apiforge_core::net::http_exec::run_collection_with_progress(&state, run_req, |_| {})
+        .await
+        .expect("run collection");
+    let _ = srv.await;
+    assert_eq!(report.passed_steps, 1);
+    let raw_req = captured.lock().expect("lock").clone();
+    assert!(raw_req.contains("Bearer shared-col-token"), "missing inherited bearer: {raw_req}");
+    assert!(raw_req.to_ascii_lowercase().contains("x-base: from-col"), "missing base header: {raw_req}");
+    assert!(raw_req.to_ascii_lowercase().contains("x-override: step-val"), "override failed: {raw_req}");
+}

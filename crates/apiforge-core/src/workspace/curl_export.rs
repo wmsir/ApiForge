@@ -168,7 +168,7 @@ pub fn export_curl(req: &HttpRequestSpec, vars: &[EnvVariable], mask_secrets: bo
         parts.push(sq(&format!("{}: {}", h.key, val)));
     }
     match &resolved.auth {
-        AuthConfig::None => {}
+        AuthConfig::None | AuthConfig::Inherit => {}
         AuthConfig::Bearer { token } if !token.is_empty() => {
             parts.push("-H".into());
             parts.push(sq(&format!("Authorization: Bearer {}", mask_val(token, mask_secrets))));

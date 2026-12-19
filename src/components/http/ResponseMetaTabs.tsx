@@ -1,6 +1,12 @@
-import { CheckCircle2, ShieldAlert, XCircle } from "lucide-react";
+import { CheckCircle2, ShieldAlert, Sparkles, XCircle } from "lucide-react";
 import type { I18nDict } from "../../i18n";
-import type { AssertionResult, KeyValueItem, ResponseCookie } from "../../types/api";
+import type {
+  AssertionResult,
+  ExtractedVarResult,
+  KeyValueItem,
+  ResponseCookie,
+} from "../../types/api";
+import { SECRET_MASK } from "../../utils/interpolation";
 
 export function ResponseHeadersView({
   dict,
@@ -120,6 +126,64 @@ export function ResponseAssertionsView({
           </div>
         ))
       )}
+    </div>
+  );
+}
+
+export function ResponseExtractedBar({
+  dict,
+  extractedVars,
+  autoApplyExtractors,
+  onToggleAutoApply,
+  onApplyExtractedVars,
+}: {
+  dict: I18nDict;
+  extractedVars: ExtractedVarResult[];
+  autoApplyExtractors: boolean;
+  onToggleAutoApply: (next: boolean) => void;
+  onApplyExtractedVars: (vars: ExtractedVarResult[]) => void;
+}) {
+  if (extractedVars.length === 0) return null;
+  const matchedExtracted = extractedVars.filter((v) => v.matched && v.value !== null);
+  return (
+    <div className="px-3 py-1.5 border-b border-slate-800/80 bg-indigo-950/20 flex items-center justify-between gap-2 flex-wrap text-[11px]">
+      <div className="flex items-center gap-1.5 flex-wrap font-mono">
+        <Sparkles className="w-3.5 h-3.5 text-indigo-400 shrink-0" />
+        <span className="font-sans font-medium text-slate-300">{dict.extractedVarsTitle}:</span>
+        {extractedVars.map((ex) => (
+          <span
+            key={ex.extractorId}
+            className={`px-1.5 py-0.5 rounded border ${
+              ex.matched
+                ? "bg-emerald-950/60 text-emerald-300 border-emerald-500/30"
+                : "bg-rose-950/60 text-rose-300 border-rose-500/30"
+            }`}
+          >
+            {ex.targetVar || ex.name} ={" "}
+            {ex.matched ? (ex.secret ? SECRET_MASK : ex.value) : dict.extractMiss}
+          </span>
+        ))}
+      </div>
+      <div className="flex items-center gap-2 shrink-0">
+        <label className="flex items-center gap-1 text-slate-400 cursor-pointer">
+          <input
+            type="checkbox"
+            checked={autoApplyExtractors}
+            onChange={(e) => onToggleAutoApply(e.target.checked)}
+            className="accent-indigo-500"
+          />
+          <span>{dict.autoApplyExtractors}</span>
+        </label>
+        {matchedExtracted.length > 0 && (
+          <button
+            type="button"
+            onClick={() => onApplyExtractedVars(matchedExtracted)}
+            className="px-2 py-0.5 rounded bg-indigo-500 hover:bg-indigo-600 text-white font-medium cursor-pointer"
+          >
+            {dict.applyToEnv}
+          </button>
+        )}
+      </div>
     </div>
   );
 }

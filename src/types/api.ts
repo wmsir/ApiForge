@@ -30,9 +30,29 @@ export interface MultipartField {
 
 export type AuthConfig =
   | { type: "none" }
+  | { type: "inherit" }
   | { type: "bearer"; token: string }
   | { type: "basic"; username: string; password: string }
   | { type: "api_key"; key: string; value: string; in_location: "header" | "query" };
+
+export interface OAuth2TokenRequest {
+  tokenUrl: string;
+  grantType: "client_credentials" | "password";
+  clientId: string;
+  clientSecret: string;
+  scope: string;
+  username: string;
+  password: string;
+  envVariables: EnvVariable[];
+  verifyTls: boolean;
+}
+
+export interface OAuth2TokenResponse {
+  accessToken: string;
+  tokenType: string;
+  expiresIn?: number | null;
+  scope?: string | null;
+}
 
 export type BodyConfig =
   | { mode: "none" }
@@ -134,6 +154,8 @@ export interface CollectionFile {
   name: string;
   fileName: string;
   description: string;
+  auth?: AuthConfig;
+  headers?: KeyValueItem[];
   requests: HttpRequestSpec[];
 }
 

@@ -71,6 +71,8 @@ pub fn default_collection() -> CollectionFile {
         name: "Starter API".into(),
         file_name: "starter-api.yaml".into(),
         description: "Git-friendly YAML collection for quick ApiForge verification.".into(),
+        auth: AuthConfig::None,
+        headers: Vec::new(),
         requests: vec![
             HttpRequestSpec {
                 id: "req-health".into(),

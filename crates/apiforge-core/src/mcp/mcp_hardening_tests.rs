@@ -180,6 +180,8 @@ async fn mcp_blocks_multipart_file_exfil_override_and_redirect_secret_leak_and_s
         name: "Sec Col".into(),
         file_name: "sec-col.yaml".into(),
         description: String::new(),
+        auth: AuthConfig::None,
+        headers: Vec::new(),
         requests: vec![
             make_spec("req-echo", "Echo", format!("http://127.0.0.1:{echo_port}/echo?token={SECRET_VAL}"), BodyConfig::Json { content: r#"{"hello":"world"}"#.into() }),
             make_spec("req-redir", "Redirect", format!("http://127.0.0.1:{echo_port}/redirect"), BodyConfig::Json { content: r#"{"a":1}"#.into() }),

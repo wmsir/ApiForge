@@ -106,6 +106,8 @@ pub(crate) fn import_openapi_3(root: &Value) -> Result<CollectionFile, ApiForgeE
         file_name: format!("{}.yaml", sanitize_file_stem(&title)),
         name: title,
         description,
+        auth: AuthConfig::None,
+        headers: Vec::new(),
         requests,
     })
 }

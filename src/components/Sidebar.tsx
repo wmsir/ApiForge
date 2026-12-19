@@ -1,5 +1,5 @@
 import { Clock, FolderGit2, FolderOpen, Import, Plus, Search, X } from "lucide-react";
-import { useMemo, useState } from "react";
+import { useMemo, useState, type RefObject } from "react";
 import type { I18nDict, Locale } from "../i18n";
 import type { CollectionFile, HistoryEntry, HttpRequestSpec } from "../types/api";
 import { formatMs, methodBadgeClass, statusBadgeClass } from "../utils/format";
@@ -10,6 +10,7 @@ interface SidebarProps {
   locale: Locale;
   mobileOpen?: boolean;
   onCloseMobile?: () => void;
+  searchInputRef?: RefObject<HTMLInputElement | null>;
   workspacePath: string;
   collections: CollectionFile[];
   history: HistoryEntry[];
@@ -20,6 +21,7 @@ interface SidebarProps {
   onDuplicateRequest: (collectionId: string, req: HttpRequestSpec) => void;
   onDeleteRequest: (collectionId: string, requestId: string) => void;
   onRenameCollection: (collectionId: string, newName: string) => void;
+  onOpenCollectionSettings: (collection: CollectionFile) => void;
   onExportCollection: (collectionId: string) => void;
   onRequestTrashCollection: (collection: CollectionFile) => void;
   onChooseWorkspace: () => void;
@@ -35,8 +37,20 @@ export function Sidebar(props: SidebarProps) {
   const [addingCol, setAddingCol] = useState(false);
   const [newColName, setNewColName] = useState("");
   const [searchQuery, setSearchQuery] = useState("");
+  const [historyQuery, setHistoryQuery] = useState("");
 
   const trimmedQuery = searchQuery.trim().toLowerCase();
+  const trimmedHistoryQuery = historyQuery.trim().toLowerCase();
+
+  const filteredHistory = useMemo(() => {
+    if (!trimmedHistoryQuery) return history;
+    return history.filter(
+      (h) =>
+        h.method.toLowerCase().includes(trimmedHistoryQuery) ||
+        h.url.toLowerCase().includes(trimmedHistoryQuery) ||
+        String(h.status).includes(trimmedHistoryQuery)
+    );
+  }, [history, trimmedHistoryQuery]);
 
   const filteredCollections = useMemo(() => {
     if (!trimmedQuery) {
@@ -132,28 +146,31 @@ export function Sidebar(props: SidebarProps) {
             </button>
           </div>
 
-          {tab === "collections" && (
-            <div className="flex items-center gap-1.5 px-2 py-1 rounded-md border border-slate-800 bg-slate-950 focus-within:border-indigo-500/60">
-              <Search className="w-3.5 h-3.5 text-slate-500 shrink-0" />
-              <input
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder={dict.searchCollections}
-                aria-label={dict.searchCollections}
-                className="flex-1 min-w-0 bg-transparent text-xs text-slate-200 outline-none placeholder:text-slate-500"
-              />
-              {searchQuery && (
-                <button
-                  type="button"
-                  onClick={() => setSearchQuery("")}
-                  aria-label={dict.close}
-                  className="text-slate-500 hover:text-slate-200 cursor-pointer"
-                >
-                  <X className="w-3 h-3" />
-                </button>
-              )}
-            </div>
-          )}
+          <div className="flex items-center gap-1.5 px-2 py-1 rounded-md border border-slate-800 bg-slate-950 focus-within:border-indigo-500/60">
+            <Search className="w-3.5 h-3.5 text-slate-500 shrink-0" />
+            <input
+              ref={props.searchInputRef}
+              value={tab === "collections" ? searchQuery : historyQuery}
+              onChange={(e) =>
+                tab === "collections"
+                  ? setSearchQuery(e.target.value)
+                  : setHistoryQuery(e.target.value)
+              }
+              placeholder={tab === "collections" ? dict.searchCollections : dict.searchHistory}
+              aria-label={tab === "collections" ? dict.searchCollections : dict.searchHistory}
+              className="flex-1 min-w-0 bg-transparent text-xs text-slate-200 outline-none placeholder:text-slate-500"
+            />
+            {(tab === "collections" ? searchQuery : historyQuery) && (
+              <button
+                type="button"
+                onClick={() => (tab === "collections" ? setSearchQuery("") : setHistoryQuery(""))}
+                aria-label={dict.close}
+                className="text-slate-500 hover:text-slate-200 cursor-pointer"
+              >
+                <X className="w-3 h-3" />
+              </button>
+            )}
+          </div>
 
           {addingCol && (
             <div className="flex gap-1">
@@ -195,6 +212,7 @@ export function Sidebar(props: SidebarProps) {
                   onDuplicateRequest={props.onDuplicateRequest}
                   onDeleteRequest={props.onDeleteRequest}
                   onRenameCollection={props.onRenameCollection}
+                  onOpenCollectionSettings={props.onOpenCollectionSettings}
                   onExportCollection={props.onExportCollection}
                   onRequestTrashCollection={props.onRequestTrashCollection}
                 />
@@ -211,10 +229,10 @@ export function Sidebar(props: SidebarProps) {
                   {dict.clearHistory}
                 </button>
               )}
-              {history.length === 0 ? (
+              {filteredHistory.length === 0 ? (
                 <p className="text-xs text-slate-500 text-center py-6">{dict.noHistory}</p>
               ) : (
-                history.map((h) => (
+                filteredHistory.map((h) => (
                   <button
                     key={h.id}
                     type="button"

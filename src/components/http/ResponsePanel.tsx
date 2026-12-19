@@ -2,12 +2,12 @@ import {
   Check,
   Copy,
   Download,
+  Eye,
   Filter,
   GitCompare,
   Pin,
   Plus,
   Search,
-  Sparkles,
 } from "lucide-react";
 import { useDeferredValue, useEffect, useMemo, useState } from "react";
 import { fmt, type I18nDict, type Locale } from "../../i18n";
@@ -21,17 +21,18 @@ import {
   parseAndFormatJson,
   statusBadgeClass,
 } from "../../utils/format";
-import { SECRET_MASK } from "../../utils/interpolation";
 import { evaluateJsonPath, suggestVarNameFromPath } from "../../utils/jsonPath";
 import { ResponseBodyView } from "./ResponseBodyView";
 import { ResponseDiffView, type PinnedBaseline } from "./ResponseDiffView";
 import {
   ResponseAssertionsView,
   ResponseCookiesView,
+  ResponseExtractedBar,
   ResponseHeadersView,
 } from "./ResponseMetaTabs";
+import { ResponsePreviewView } from "./ResponsePreviewView";
 
-type RespTab = "pretty" | "headers" | "cookies" | "assertions" | "diff" | "raw";
+type RespTab = "pretty" | "preview" | "headers" | "cookies" | "assertions" | "diff" | "raw";
 
 interface ResponsePanelProps {
   dict: I18nDict;
@@ -123,7 +124,6 @@ export function ResponsePanel({
   const passedCount = response.assertions.filter((a) => a.passed).length;
   const cookies = response.cookies ?? [];
   const extractedVars = response.extractedVars ?? [];
-  const matchedExtracted = extractedVars.filter((v) => v.matched && v.value !== null);
 
   const handleCopyBody = async () => {
     try {
@@ -149,6 +149,7 @@ export function ResponsePanel({
 
   const respTabs: { id: RespTab; label: string }[] = [
     { id: "pretty", label: dict.respPretty },
+    { id: "preview", label: dict.respPreview },
     { id: "headers", label: `${dict.respHeaders} (${response.headers.length})` },
     { id: "cookies", label: `${dict.respCookies} (${cookies.length})` },
     { id: "assertions", label: `${dict.respAssertions} (${passedCount}/${response.assertions.length})` },
@@ -171,6 +172,7 @@ export function ResponsePanel({
                   : "text-slate-400 hover:text-slate-100"
               }`}
             >
+              {t.id === "preview" && <Eye className="w-3 h-3" />}
               {t.id === "diff" && <GitCompare className="w-3 h-3" />}
               <span>{t.label}</span>
             </button>
@@ -220,47 +222,13 @@ export function ResponsePanel({
         </div>
       </div>
 
-      {extractedVars.length > 0 && (
-        <div className="px-3 py-1.5 border-b border-slate-800/80 bg-indigo-950/20 flex items-center justify-between gap-2 flex-wrap text-[11px]">
-          <div className="flex items-center gap-1.5 flex-wrap font-mono">
-            <Sparkles className="w-3.5 h-3.5 text-indigo-400 shrink-0" />
-            <span className="font-sans font-medium text-slate-300">{dict.extractedVarsTitle}:</span>
-            {extractedVars.map((ex) => (
-              <span
-                key={ex.extractorId}
-                className={`px-1.5 py-0.5 rounded border ${
-                  ex.matched
-                    ? "bg-emerald-950/60 text-emerald-300 border-emerald-500/30"
-                    : "bg-rose-950/60 text-rose-300 border-rose-500/30"
-                }`}
-              >
-                {ex.targetVar || ex.name} ={" "}
-                {ex.matched ? (ex.secret ? SECRET_MASK : ex.value) : dict.extractMiss}
-              </span>
-            ))}
-          </div>
-          <div className="flex items-center gap-2 shrink-0">
-            <label className="flex items-center gap-1 text-slate-400 cursor-pointer">
-              <input
-                type="checkbox"
-                checked={autoApplyExtractors}
-                onChange={(e) => onToggleAutoApply(e.target.checked)}
-                className="accent-indigo-500"
-              />
-              <span>{dict.autoApplyExtractors}</span>
-            </label>
-            {matchedExtracted.length > 0 && (
-              <button
-                type="button"
-                onClick={() => onApplyExtractedVars(matchedExtracted)}
-                className="px-2 py-0.5 rounded bg-indigo-500 hover:bg-indigo-600 text-white font-medium cursor-pointer"
-              >
-                {dict.applyToEnv}
-              </button>
-            )}
-          </div>
-        </div>
-      )}
+      <ResponseExtractedBar
+        dict={dict}
+        extractedVars={extractedVars}
+        autoApplyExtractors={autoApplyExtractors}
+        onToggleAutoApply={onToggleAutoApply}
+        onApplyExtractedVars={onApplyExtractedVars}
+      />
 
       {tab === "pretty" && (
         <div className="flex-1 flex flex-col min-h-0">
@@ -312,6 +280,17 @@ export function ResponsePanel({
             backendTruncated={Boolean(response.truncated)}
           />
         </div>
+      )}
+
+      {tab === "preview" && (
+        <ResponsePreviewView
+          dict={dict}
+          locale={locale}
+          body={response.body}
+          contentType={response.contentType}
+          formattedJson={jsonInfo.formatted}
+          isJson={jsonInfo.isJson}
+        />
       )}
 
       {tab === "headers" && <ResponseHeadersView dict={dict} headers={response.headers} />}

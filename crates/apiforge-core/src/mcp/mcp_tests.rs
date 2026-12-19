@@ -43,6 +43,8 @@ fn setup_test_workspace() -> (tempfile::TempDir, McpContext, Arc<AtomicUsize>) {
         name: "Starter API".into(),
         file_name: "starter-api.yaml".into(),
         description: "Test collection".into(),
+        auth: AuthConfig::None,
+        headers: Vec::new(),
         requests: vec![HttpRequestSpec {
             id: "req-secret".into(),
             name: "Secret Endpoint".into(),

@@ -1,25 +1,14 @@
-import type { EnvVariable, HttpRequestSpec, KeyValueItem, MultipartField } from "../types/api";
+import type { AuthConfig, EnvVariable, HttpRequestSpec, KeyValueItem, MultipartField } from "../types/api";
 import {
-  genCurlSnippet,
-  genGoHttp,
-  genJavaHttpClient,
-  genPowerShell,
-  genPythonRequests,
-  genRustReqwest,
+  genCurlSnippet, genGoHttp, genJavaHttpClient, genPowerShell, genPythonRequests, genRustReqwest,
   type PreparedRequest,
 } from "./codeGeneratorTargets";
 import { interpolateRequestSpec, redactSecrets } from "./interpolation";
 import { applyPathParams } from "./pathParams";
 
 export type CodeTarget =
-  | "curl"
-  | "powershell"
-  | "javascript-fetch"
-  | "typescript-axios"
-  | "python-requests"
-  | "go-http"
-  | "rust-reqwest"
-  | "java-httpclient";
+  | "curl" | "powershell" | "javascript-fetch" | "typescript-axios"
+  | "python-requests" | "go-http" | "rust-reqwest" | "java-httpclient";
 
 export interface CodeTargetMeta {
   id: CodeTarget;
@@ -40,6 +29,8 @@ export const CODE_TARGETS: CodeTargetMeta[] = [
 
 export interface CodeGenOptions {
   maskSecrets?: boolean;
+  collectionAuth?: AuthConfig | null;
+  collectionHeaders?: KeyValueItem[] | null;
 }
 
 function encodeBase64Utf8(input: string): string {
@@ -61,12 +52,14 @@ function maskAuthValue(val: string, maskSecrets: boolean): string {
   return /\{\{[^}]+\}\}/.test(val) ? val : "<REDACTED>";
 }
 
-function prepareRequest(
-  req: HttpRequestSpec,
-  vars: EnvVariable[],
-  maskSecrets: boolean
-): PreparedRequest {
-  const resolved = interpolateRequestSpec(req, vars, {
+function prepareRequest(req: HttpRequestSpec, vars: EnvVariable[], maskSecrets: boolean, opts: CodeGenOptions): PreparedRequest {
+  const inherited = opts.collectionAuth && opts.collectionAuth.type !== "inherit" ? opts.collectionAuth : { type: "none" as const };
+  const effectiveReq: HttpRequestSpec = {
+    ...req,
+    auth: req.auth.type === "inherit" ? inherited : req.auth,
+    headers: opts.collectionHeaders?.length ? [...opts.collectionHeaders, ...req.headers] : req.headers,
+  };
+  const resolved = interpolateRequestSpec(effectiveReq, vars, {
     preserveSecretPlaceholders: maskSecrets,
     resolveDynamic: true,
   });
@@ -296,7 +289,7 @@ export function generateCodeSnippet(
   options: CodeGenOptions = {}
 ): string {
   const maskSecrets = options.maskSecrets ?? true;
-  const prepared = prepareRequest(request, envVariables, maskSecrets);
+  const prepared = prepareRequest(request, envVariables, maskSecrets, options);
   let snippet: string;
   switch (target) {
     case "curl":

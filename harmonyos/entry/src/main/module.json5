@@ -45,6 +45,29 @@
             "actions": [
               "action.system.home"
             ]
+          },
+          {
+            "actions": [
+              "ohos.want.action.viewData"
+            ],
+            "uris": [
+              {
+                "scheme": "file",
+                "type": "application/json"
+              },
+              {
+                "scheme": "file",
+                "type": "application/x-yaml"
+              },
+              {
+                "scheme": "file",
+                "type": "text/yaml"
+              },
+              {
+                "scheme": "file",
+                "type": "text/plain"
+              }
+            ]
           }
         ]
       }

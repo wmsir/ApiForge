@@ -2,12 +2,13 @@ use tauri::{AppHandle, Emitter, State};
 
 use crate::error::ApiForgeError;
 use crate::models::{
-    CollectionRunReport, CollectionRunRequest, EnvVariable, HttpRequestSpec, HttpResponseData,
+    AuthConfig, CollectionRunReport, CollectionRunRequest, EnvVariable, HttpRequestSpec,
+    HttpResponseData, KeyValueItem, OAuth2TokenRequest, OAuth2TokenResponse,
 };
 use crate::state::AppState;
 
 pub use apiforge_core::net::http_exec::{
-    apply_runtime_http_settings, execute_and_record_history,
+    apply_collection_defaults, apply_runtime_http_settings, execute_and_record_history,
 };
 
 pub const RUNNER_PROGRESS_EVENT: &str = "apiforge://runner-progress";
@@ -17,8 +18,22 @@ pub async fn send_http_request(
     state: State<'_, AppState>,
     request: HttpRequestSpec,
     env_variables: Vec<EnvVariable>,
+    collection_auth: Option<AuthConfig>,
+    collection_headers: Option<Vec<KeyValueItem>>,
 ) -> Result<HttpResponseData, ApiForgeError> {
-    execute_and_record_history(&state, request, env_variables).await
+    let effective = apply_collection_defaults(
+        &request,
+        collection_auth.as_ref(),
+        collection_headers.as_deref(),
+    );
+    execute_and_record_history(&state, effective, env_variables).await
+}
+
+#[tauri::command]
+pub async fn fetch_oauth2_token(
+    request: OAuth2TokenRequest,
+) -> Result<OAuth2TokenResponse, ApiForgeError> {
+    apiforge_core::net::oauth2::fetch_oauth2_token(&request).await
 }
 
 #[tauri::command]

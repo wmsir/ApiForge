@@ -174,6 +174,7 @@ fn interpolate_kv(items: &[KeyValueItem], vars: &[EnvVariable]) -> Vec<KeyValueI
 pub fn interpolate_request(req: &HttpRequestSpec, vars: &[EnvVariable]) -> HttpRequestSpec {
     let auth = match &req.auth {
         AuthConfig::None => AuthConfig::None,
+        AuthConfig::Inherit => AuthConfig::Inherit,
         AuthConfig::Bearer { token } => AuthConfig::Bearer {
             token: interpolate_text(token, vars),
         },
@@ -277,7 +278,7 @@ pub fn request_has_dynamic_vars(req: &HttpRequestSpec) -> bool {
         return true;
     }
     let auth_dyn = match &req.auth {
-        AuthConfig::None => false,
+        AuthConfig::None | AuthConfig::Inherit => false,
         AuthConfig::Bearer { token } => text_has_dynamic_var(token),
         AuthConfig::Basic { username, password } => {
             text_has_dynamic_var(username) || text_has_dynamic_var(password)

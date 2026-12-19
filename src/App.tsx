@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { BenchmarkWorkbench } from "./components/benchmark/BenchmarkWorkbench";
 import { HttpWorkbench } from "./components/http/HttpWorkbench";
 import { McpWorkbench } from "./components/mcp/McpWorkbench";
@@ -9,12 +9,13 @@ import { RunnerWorkbench } from "./components/runner/RunnerWorkbench";
 import { Sidebar } from "./components/Sidebar";
 import { StreamWorkbench } from "./components/stream/StreamWorkbench";
 import { TopBar } from "./components/TopBar";
+import { useAppBindings } from "./hooks/useAppBindings";
 import { useAutoUpdater } from "./hooks/useAutoUpdater";
 import { useTelemetry } from "./hooks/useTelemetry";
 import { useThemeLocale } from "./hooks/useThemeLocale";
 import { useWorkbenchState } from "./hooks/useWorkbenchState";
+import { upsertEnvVarInEnvironments } from "./hooks/workbenchHelpers";
 import { getDict } from "./i18n";
-import { ohosRegisterBackHandler, ohosSetCanConsumeBack } from "./services/ohosBridge";
 import * as api from "./services/tauriBridge";
 import type { CollectionFile } from "./types/api";
 
@@ -27,85 +28,60 @@ export function App() {
   useTelemetry(wb.settingsLoaded, wb.settings.telemetryEnabled ?? true, locale);
   useAutoUpdater(wb.settingsLoaded, wb.settings.autoCheckUpdates ?? true, dict, wb.notify);
 
+  const sidebarSearchRef = useRef<HTMLInputElement | null>(null);
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
   const [showEnv, setShowEnv] = useState(false);
   const [showImport, setShowImport] = useState(false);
+  const [initialImportContent, setInitialImportContent] = useState("");
+  const [settingsCol, setSettingsCol] = useState<CollectionFile | null>(null);
   const [exportColId, setExportColId] = useState<string | null>(null);
   const [showLicense, setShowLicense] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
   const [showCookieJar, setShowCookieJar] = useState(false);
   const [pendingTrashCol, setPendingTrashCol] = useState<CollectionFile | null>(null);
 
-  const hasModalOpen =
-    Boolean(pendingTrashCol) ||
-    showCookieJar ||
-    showSettings ||
-    showLicense ||
-    Boolean(exportColId) ||
-    showImport ||
-    showEnv;
-  const canConsumeBack = hasModalOpen || mobileSidebarOpen;
+  const hasModalOpen = Boolean(
+    pendingTrashCol || settingsCol || showCookieJar || showSettings || showLicense || exportColId || showImport || showEnv
+  );
 
+  const closeImport = () => {
+    setShowImport(false);
+    setInitialImportContent("");
+  };
   const closeTopModal = () => {
     if (pendingTrashCol) setPendingTrashCol(null);
+    else if (settingsCol) setSettingsCol(null);
     else if (showCookieJar) setShowCookieJar(false);
     else if (showSettings) setShowSettings(false);
     else if (showLicense) setShowLicense(false);
     else if (exportColId) setExportColId(null);
-    else if (showImport) setShowImport(false);
+    else if (showImport) closeImport();
     else if (showEnv) setShowEnv(false);
   };
   const closeMobileSidebar = () => setMobileSidebarOpen(false);
-
-  const actionsRef = useRef({
-    hasModalOpen, mobileSidebarOpen, mode: wb.mode, activeCollectionId: wb.activeCollectionId,
-    httpLoading: wb.httpLoading, sendHttp: wb.sendHttp, saveActiveRequest: wb.saveActiveRequest,
-    createRequest: wb.createRequest, closeTopModal, closeMobileSidebar,
-  });
-  actionsRef.current = {
-    hasModalOpen, mobileSidebarOpen, mode: wb.mode, activeCollectionId: wb.activeCollectionId,
-    httpLoading: wb.httpLoading, sendHttp: wb.sendHttp, saveActiveRequest: wb.saveActiveRequest,
-    createRequest: wb.createRequest, closeTopModal, closeMobileSidebar,
+  const focusSearch = () => {
+    const focusInput = () => {
+      sidebarSearchRef.current?.focus();
+      sidebarSearchRef.current?.select();
+    };
+    if (window.innerWidth < 768 && !mobileSidebarOpen) {
+      setMobileSidebarOpen(true);
+      requestAnimationFrame(focusInput);
+    } else focusInput();
   };
 
-  useEffect(() => {
-    ohosSetCanConsumeBack(canConsumeBack);
-  }, [canConsumeBack]);
-
-  useEffect(() => {
-    return ohosRegisterBackHandler(() => {
-      const cur = actionsRef.current;
-      if (cur.hasModalOpen) { cur.closeTopModal(); return true; }
-      if (cur.mobileSidebarOpen) { cur.closeMobileSidebar(); return true; }
-      return false;
-    });
-  }, []);
-
-  useEffect(() => {
-    const onKeyDown = (e: KeyboardEvent) => {
-      const cur = actionsRef.current;
-      if (e.key === "Escape") {
-        if (cur.hasModalOpen) { e.preventDefault(); cur.closeTopModal(); return; }
-        if (cur.mobileSidebarOpen) { e.preventDefault(); cur.closeMobileSidebar(); return; }
-      }
-      if (cur.hasModalOpen) return;
-      const mod = e.ctrlKey || e.metaKey;
-      if (!mod) return;
-      const lower = e.key.toLowerCase();
-      if (e.key === "Enter" && cur.mode === "http" && !cur.httpLoading) {
-        e.preventDefault();
-        void cur.sendHttp();
-      } else if (lower === "s" && cur.mode === "http") {
-        e.preventDefault();
-        void cur.saveActiveRequest();
-      } else if (lower === "n") {
-        e.preventDefault();
-        void cur.createRequest(cur.activeCollectionId);
-      }
-    };
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, []);
+  useAppBindings({
+    hasModalOpen, mobileSidebarOpen, mode: wb.mode, activeCollectionId: wb.activeCollectionId,
+    httpLoading: wb.httpLoading, openTabsCount: wb.openTabs.length,
+    sendHttp: wb.sendHttp, saveActiveRequest: wb.saveActiveRequest, createRequest: wb.createRequest,
+    newTab: wb.newTab, closeActiveTab: () => wb.closeTab(wb.activeTabId),
+    focusSidebarSearch: focusSearch, closeTopModal, closeMobileSidebar,
+    onLaunchImport: (item) => {
+      closeMobileSidebar();
+      setInitialImportContent(item.content);
+      setShowImport(true);
+    },
+  });
 
   return (
     <div className="h-screen w-screen flex flex-col bg-slate-950 text-slate-100 overflow-hidden">
@@ -138,6 +114,7 @@ export function App() {
           locale={locale}
           mobileOpen={mobileSidebarOpen}
           onCloseMobile={closeMobileSidebar}
+          searchInputRef={sidebarSearchRef}
           workspacePath={wb.workspacePath}
           collections={wb.collections}
           history={wb.history}
@@ -155,6 +132,10 @@ export function App() {
           onDuplicateRequest={(cid, req) => void wb.duplicateRequest(cid, req)}
           onDeleteRequest={(cid, reqId) => void wb.deleteRequest(cid, reqId)}
           onRenameCollection={(cid, name) => void wb.renameCollection(cid, name)}
+          onOpenCollectionSettings={(col) => {
+            closeMobileSidebar();
+            setSettingsCol(col);
+          }}
           onExportCollection={(cid) => {
             closeMobileSidebar();
             setExportColId(cid);
@@ -166,6 +147,7 @@ export function App() {
           onChooseWorkspace={() => void wb.chooseWorkspace()}
           onOpenImport={() => {
             closeMobileSidebar();
+            setInitialImportContent("");
             setShowImport(true);
           }}
           onSelectHistory={(h) => {
@@ -209,6 +191,17 @@ export function App() {
               onPinBaseline={wb.pinBaseline}
               onClearBaseline={wb.clearBaseline}
               onApplyExtractedVars={(vars) => void wb.applyExtractedVars(vars)}
+              onSaveEnvVar={async (key, value, secret) => {
+                const next = upsertEnvVarInEnvironments(
+                  wb.environments,
+                  wb.environments.activeId,
+                  key,
+                  value,
+                  secret
+                );
+                const saved = await api.saveEnvironments(next);
+                wb.setEnvironments(saved);
+              }}
               onToggleAutoApply={wb.setAutoApplyExtractors}
               onNotify={wb.notify}
             />
@@ -297,7 +290,10 @@ export function App() {
         showEnv={showEnv}
         onCloseEnv={() => setShowEnv(false)}
         showImport={showImport}
-        onCloseImport={() => setShowImport(false)}
+        initialImportContent={initialImportContent}
+        onCloseImport={closeImport}
+        settingsCol={settingsCol}
+        onCloseCollectionSettings={() => setSettingsCol(null)}
         exportColId={exportColId}
         onCloseExport={() => setExportColId(null)}
         showLicense={showLicense}
@@ -328,6 +324,7 @@ export function App() {
           if (col.requests[0]) wb.openRequestTab(col.id, col.requests[0], true);
           wb.setMode("http");
         }}
+        onSaveCollectionSettings={wb.saveCollectionSettings}
         onLicenseChange={wb.setLicense}
         onSaveSettings={wb.saveSettingsAndSync}
         onCookiesChanged={wb.setCookieCount}

@@ -97,7 +97,7 @@ pub fn prepare_request(resolved: &HttpRequestSpec) -> Result<PreparedHttpRequest
     }
 
     match &resolved.auth {
-        AuthConfig::None => {}
+        AuthConfig::None | AuthConfig::Inherit => {}
         AuthConfig::Bearer { token } if !token.trim().is_empty() => {
             if let Ok(val) = HeaderValue::from_str(&format!("Bearer {}", token.trim())) {
                 headers.insert(AUTHORIZATION, val);

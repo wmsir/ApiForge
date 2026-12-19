@@ -257,3 +257,58 @@ fn bridge_mcp_server_lifecycle_and_audit_event_polling() {
     assert_eq!(stopped["data"]["running"], false);
     rt.shutdown();
 }
+
+#[test]
+fn bridge_dispatches_oauth2_and_send_http_with_collection_defaults() {
+    let (_cfg, _data, rt) = make_test_runtime(None);
+
+    // Invalid OAuth2 grant type should fail cleanly via bridge dispatch.
+    let bad_oauth = parse_resp(&rt.invoke_command_sync(
+        "main",
+        "fetch_oauth2_token",
+        &json!({
+            "request": {
+                "tokenUrl": "https://auth.example.com/token",
+                "grantType": "implicit"
+            }
+        })
+        .to_string(),
+    ));
+    assert_eq!(bad_oauth["ok"], false);
+    assert_eq!(bad_oauth["errorCode"], "INVALID_INPUT");
+
+    // Activate Pro mock server and verify send_http_request accepts optional collectionAuth & collectionHeaders.
+    rt.state
+        .license
+        .activate_with_pubkey(VALID_DEV_PRO_KEY, DEV_PUBKEY_HEX)
+        .expect("activate pro");
+    let started = parse_resp(&rt.invoke_command_sync("main", "mock_start", r#"{"port":0}"#));
+    let port = started["data"]["port"].as_u64().expect("mock port");
+
+    let req_payload = json!({
+        "request": {
+            "id": "req-col-defaults",
+            "name": "Inherited Auth Check",
+            "method": "GET",
+            "url": format!("http://127.0.0.1:{port}/api/health"),
+            "headers": [],
+            "auth": { "type": "inherit" }
+        },
+        "envVariables": [],
+        "collectionAuth": { "type": "bearer", "token": "bridge-col-secret" },
+        "collectionHeaders": [{ "key": "X-Workspace", "value": "demo", "enabled": true }]
+    })
+    .to_string();
+    let resp = parse_resp(&rt.invoke_command_sync("main", "send_http_request", &req_payload));
+    assert_eq!(resp["ok"], true, "send_http_request failed: {resp}");
+    assert_eq!(resp["data"]["status"], 200);
+
+    let hist = parse_resp(&rt.invoke_command_sync("main", "list_history", "{}"));
+    let first = &hist["data"][0]["request"];
+    assert_eq!(first["auth"]["type"], "bearer");
+    assert_eq!(first["auth"]["token"], "[REDACTED]");
+    assert_eq!(first["headers"][0]["key"], "X-Workspace");
+
+    let _ = rt.invoke_command_sync("main", "mock_stop", "{}");
+    rt.shutdown();
+}

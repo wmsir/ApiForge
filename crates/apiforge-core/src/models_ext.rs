@@ -1,6 +1,6 @@
 use serde::{Deserialize, Serialize};
 
-use crate::models::{AssertionResult, EnvVariable, HttpRequestSpec};
+use crate::models::{AssertionResult, AuthConfig, EnvVariable, HttpRequestSpec, KeyValueItem};
 
 fn default_true_ext() -> bool {
     true
@@ -124,6 +124,10 @@ pub struct CollectionRunRequest {
     pub stop_on_failure: bool,
     #[serde(default)]
     pub persist_extracted_vars: bool,
+    #[serde(default)]
+    pub collection_auth: Option<AuthConfig>,
+    #[serde(default)]
+    pub collection_headers: Option<Vec<KeyValueItem>>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -192,4 +196,36 @@ pub struct ExportSpecResult {
     pub suggested_filename: String,
     pub mime_type: String,
     pub content: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OAuth2TokenRequest {
+    pub token_url: String,
+    pub grant_type: String,
+    #[serde(default)]
+    pub client_id: String,
+    #[serde(default)]
+    pub client_secret: String,
+    #[serde(default)]
+    pub scope: String,
+    #[serde(default)]
+    pub username: String,
+    #[serde(default)]
+    pub password: String,
+    #[serde(default)]
+    pub env_variables: Vec<EnvVariable>,
+    #[serde(default = "default_true_ext")]
+    pub verify_tls: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct OAuth2TokenResponse {
+    pub access_token: String,
+    pub token_type: String,
+    #[serde(default)]
+    pub expires_in: Option<u64>,
+    #[serde(default)]
+    pub scope: Option<String>,
 }

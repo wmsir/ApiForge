@@ -5,8 +5,14 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
 use crate::error::ApiForgeError;
-use crate::models::{CollectionRunRequest, EnvVariable, HttpRequestSpec, KeyValueItem, StoredCookie};
-use crate::net::http_exec::{execute_and_record_history, run_collection_with_progress};
+use crate::models::{
+    AuthConfig, CollectionRunRequest, EnvVariable, HttpRequestSpec, KeyValueItem,
+    OAuth2TokenRequest, StoredCookie,
+};
+use crate::net::http_exec::{
+    apply_collection_defaults, execute_and_record_history, run_collection_with_progress,
+};
+use crate::net::oauth2::fetch_oauth2_token;
 use crate::settings::AppSettings;
 use crate::state::AppState;
 
@@ -73,6 +79,16 @@ struct SendHttpArgs {
     request: HttpRequestSpec,
     #[serde(default)]
     env_variables: Vec<EnvVariable>,
+    #[serde(default)]
+    collection_auth: Option<AuthConfig>,
+    #[serde(default)]
+    collection_headers: Option<Vec<KeyValueItem>>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct FetchOAuth2Args {
+    request: OAuth2TokenRequest,
 }
 
 #[derive(Deserialize)]
@@ -191,8 +207,17 @@ pub(crate) async fn dispatch_command(
         // HTTP / Runner / Cookies
         "send_http_request" => {
             let a: SendHttpArgs = parse_args(args)?;
-            let resp = execute_and_record_history(&state, a.request, a.env_variables).await?;
+            let effective = apply_collection_defaults(
+                &a.request,
+                a.collection_auth.as_ref(),
+                a.collection_headers.as_deref(),
+            );
+            let resp = execute_and_record_history(&state, effective, a.env_variables).await?;
             to_val(resp)
+        }
+        "fetch_oauth2_token" => {
+            let a: FetchOAuth2Args = parse_args(args)?;
+            to_val(fetch_oauth2_token(&a.request).await?)
         }
         "run_collection" => {
             let a: RunCollectionArgs = parse_args(args)?;

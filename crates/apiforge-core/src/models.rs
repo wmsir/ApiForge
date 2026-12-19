@@ -21,6 +21,7 @@ fn default_true() -> bool {
 pub enum AuthConfig {
     #[default]
     None,
+    Inherit,
     Bearer {
         token: String,
     },
@@ -169,6 +170,10 @@ pub struct CollectionFile {
     pub file_name: String,
     #[serde(default)]
     pub description: String,
+    #[serde(default)]
+    pub auth: AuthConfig,
+    #[serde(default)]
+    pub headers: Vec<KeyValueItem>,
     #[serde(default)]
     pub requests: Vec<HttpRequestSpec>,
 }

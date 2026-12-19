@@ -95,3 +95,94 @@ fn app_state_replaces_legacy_temp_workspace_path_and_migrates_files() {
     assert_eq!(state.workspace_root(), expected);
     assert!(expected.join("collections").join("orders.yaml").is_file());
 }
+
+fn sample_history_entry(id: &str, url: &str) -> HistoryEntry {
+    HistoryEntry {
+        id: id.into(),
+        timestamp_ms: 1_700_000_000_000,
+        method: "GET".into(),
+        url: url.into(),
+        status: 200,
+        duration_ms: 42,
+        size_bytes: 128,
+        request: crate::models::HttpRequestSpec {
+            id: format!("req-{id}"),
+            name: format!("Req {id}"),
+            method: "GET".into(),
+            url: url.into(),
+            path_params: vec![],
+            params: vec![],
+            headers: vec![],
+            auth: crate::models::AuthConfig::None,
+            body: crate::models::BodyConfig::None,
+            assertions: vec![],
+            extractors: vec![],
+            timeout_ms: 15_000,
+            follow_redirects: true,
+            verify_tls: true,
+            use_cookie_jar: true,
+            description: String::new(),
+        },
+    }
+}
+
+#[test]
+fn history_persists_across_reload_caps_at_max_and_clears_cleanly() {
+    let cfg_dir = tempfile::tempdir().expect("cfg");
+    let data_dir = tempfile::tempdir().expect("data");
+
+    let state = AppState::new_with_paths(
+        Some(cfg_dir.path().to_path_buf()),
+        Some(data_dir.path().to_path_buf()),
+        None,
+    );
+    state.push_history(sample_history_entry("h1", "https://api.example.com/one"));
+    state.push_history(sample_history_entry("h2", "https://api.example.com/two"));
+    assert!(cfg_dir.path().join("history.json").is_file());
+
+    let reloaded = AppState::new_with_paths(
+        Some(cfg_dir.path().to_path_buf()),
+        Some(data_dir.path().to_path_buf()),
+        None,
+    );
+    let items = reloaded.list_history();
+    assert_eq!(items.len(), 2);
+    assert_eq!(items[0].id, "h2");
+    assert_eq!(items[1].id, "h1");
+
+    reloaded.clear_history();
+    assert!(reloaded.list_history().is_empty());
+
+    let after_clear = AppState::new_with_paths(
+        Some(cfg_dir.path().to_path_buf()),
+        Some(data_dir.path().to_path_buf()),
+        None,
+    );
+    assert!(after_clear.list_history().is_empty());
+
+    // Corrupt history.json is gracefully ignored.
+    std::fs::write(cfg_dir.path().join("history.json"), "{not-valid-json").expect("corrupt");
+    let after_corrupt = AppState::new_with_paths(
+        Some(cfg_dir.path().to_path_buf()),
+        Some(data_dir.path().to_path_buf()),
+        None,
+    );
+    assert!(after_corrupt.list_history().is_empty());
+
+    // Oversized history.json is capped at MAX_HISTORY on load.
+    let many: Vec<HistoryEntry> = (0..(MAX_HISTORY + 15))
+        .map(|i| sample_history_entry(&format!("id-{i}"), "https://api.example.com/bulk"))
+        .collect();
+    std::fs::write(
+        cfg_dir.path().join("history.json"),
+        serde_json::to_vec(&many).expect("serialize many"),
+    )
+    .expect("write many");
+    let capped = AppState::new_with_paths(
+        Some(cfg_dir.path().to_path_buf()),
+        Some(data_dir.path().to_path_buf()),
+        None,
+    );
+    assert_eq!(capped.list_history().len(), MAX_HISTORY);
+    assert_eq!(capped.list_history()[0].id, "id-0");
+}

@@ -1,4 +1,5 @@
 import { common } from '@kit.AbilityKit';
+import { util } from '@kit.ArkTS';
 import { window } from '@kit.ArkUI';
 import { fileIo } from '@kit.CoreFileKit';
 import { webview } from '@kit.ArkWeb';
@@ -8,10 +9,16 @@ import nativeCore from 'libapiforge_ohos.so';
 
 const DOMAIN = 0x0000;
 const TAG = 'ApiForgeHostState';
+const MAX_INCOMING_IMPORT_BYTES: number = 2 * 1024 * 1024;
 
 interface InitRuntimeResponse {
   ok?: boolean;
   error?: string;
+}
+
+interface IncomingImportPayload {
+  fileName: string;
+  content: string;
 }
 
 class ApiForgeHostStateStore {
@@ -26,6 +33,7 @@ class ApiForgeHostStateStore {
   initialized: boolean = false;
   currentTheme: string = 'light';
   canConsumeBack: boolean = false;
+  pendingImportJson: string = '';
   webController: webview.WebviewController | undefined = undefined;
 }
 
@@ -216,6 +224,7 @@ export function shutdownNativeRuntime(): void {
   ohosHostState.mainWindow = undefined;
   ohosHostState.webController = undefined;
   ohosHostState.canConsumeBack = false;
+  ohosHostState.pendingImportJson = '';
 }
 
 export function getThemeBgColor(theme: string): string {
@@ -285,4 +294,76 @@ export function handleBackPress(): boolean {
   } catch {
     return false;
   }
+}
+
+export function stageIncomingImportUri(uri: string): string {
+  const trimmedUri: string = (uri || '').trim();
+  if (!trimmedUri) {
+    return '';
+  }
+  let srcFile: fileIo.File | undefined = undefined;
+  try {
+    srcFile = fileIo.openSync(trimmedUri, fileIo.OpenMode.READ_ONLY);
+    const st: fileIo.Stat = fileIo.statSync(srcFile.fd);
+    if (!st.isFile()) {
+      hilog.warn(DOMAIN, TAG, 'Incoming import URI is not a regular file');
+      return '';
+    }
+    if (st.size <= 0 || st.size > MAX_INCOMING_IMPORT_BYTES) {
+      hilog.warn(DOMAIN, TAG, 'Incoming import file rejected (size=%{public}d)', st.size);
+      return '';
+    }
+    const buf: ArrayBuffer = new ArrayBuffer(st.size);
+    const outBytes: Uint8Array = new Uint8Array(buf);
+    let totalRead: number = 0;
+    while (totalRead < st.size) {
+      const remaining: number = st.size - totalRead;
+      if (totalRead === 0) {
+        const readLen: number = fileIo.readSync(srcFile.fd, buf);
+        if (readLen <= 0) {
+          break;
+        }
+        totalRead += readLen;
+      } else {
+        const chunk: ArrayBuffer = new ArrayBuffer(remaining);
+        const readLen: number = fileIo.readSync(srcFile.fd, chunk);
+        if (readLen <= 0) {
+          break;
+        }
+        outBytes.set(new Uint8Array(chunk, 0, readLen), totalRead);
+        totalRead += readLen;
+      }
+    }
+    if (totalRead <= 0) {
+      return '';
+    }
+    const bytes: Uint8Array = new Uint8Array(buf, 0, Math.min(totalRead, st.size));
+    const decoder: util.TextDecoder = util.TextDecoder.create('utf-8');
+    const content: string = decoder.decodeToString(bytes);
+    const fileName: string = sanitizeLocalFilename(trimmedUri, 'import.json');
+    const payload: IncomingImportPayload = {
+      fileName: fileName,
+      content: content
+    };
+    const payloadJson: string = JSON.stringify(payload);
+    ohosHostState.pendingImportJson = payloadJson;
+    return payloadJson;
+  } catch (err) {
+    hilog.warn(DOMAIN, TAG, 'stageIncomingImportUri failed: %{private}s', String(err));
+    return '';
+  } finally {
+    if (srcFile !== undefined) {
+      try {
+        fileIo.closeSync(srcFile);
+      } catch {
+        // Ignore close error
+      }
+    }
+  }
+}
+
+export function consumePendingImportJson(): string {
+  const pending: string = ohosHostState.pendingImportJson;
+  ohosHostState.pendingImportJson = '';
+  return pending;
 }

@@ -1,9 +1,10 @@
-import { CheckCircle2, Minimize2, Sparkles, XCircle } from "lucide-react";
-import { useMemo } from "react";
+import { CheckCircle2, ChevronDown, ChevronRight, KeyRound, Minimize2, Sparkles, XCircle } from "lucide-react";
+import { useMemo, useState } from "react";
 import type { I18nDict } from "../../i18n";
-import type { AuthConfig, BodyConfig, HttpRequestSpec } from "../../types/api";
+import type { AuthConfig, BodyConfig, EnvVariable, HttpRequestSpec } from "../../types/api";
 import { KeyValueEditor } from "../KeyValueEditor";
 import { MultipartEditor } from "./MultipartEditor";
+import { OAuth2TokenPanel } from "./OAuth2TokenPanel";
 
 interface EditorProps {
   dict: I18nDict;
@@ -11,9 +12,25 @@ interface EditorProps {
   onChange: (next: HttpRequestSpec) => void;
 }
 
-export function AuthEditor({ dict, request, onChange }: EditorProps) {
+interface AuthEditorProps extends EditorProps {
+  envVariables?: EnvVariable[];
+  onSaveEnvVar?: (key: string, value: string, secret: boolean) => Promise<void>;
+  onNotify?: (msg: string) => void;
+}
+
+export function AuthEditor({
+  dict,
+  request,
+  onChange,
+  envVariables = [],
+  onSaveEnvVar,
+  onNotify,
+}: AuthEditorProps) {
+  const [showOAuth2, setShowOAuth2] = useState(false);
+
   const setAuthType = (type: AuthConfig["type"]) => {
     if (type === "none") onChange({ ...request, auth: { type: "none" } });
+    else if (type === "inherit") onChange({ ...request, auth: { type: "inherit" } });
     else if (type === "bearer") onChange({ ...request, auth: { type: "bearer", token: "" } });
     else if (type === "basic")
       onChange({ ...request, auth: { type: "basic", username: "", password: "" } });
@@ -25,11 +42,27 @@ export function AuthEditor({ dict, request, onChange }: EditorProps) {
   };
 
   const auth = request.auth;
+  const authKinds: { kind: AuthConfig["type"]; label: string }[] = [
+    { kind: "inherit", label: dict.authInherit },
+    { kind: "none", label: dict.authNone },
+    { kind: "bearer", label: dict.authBearer },
+    { kind: "basic", label: dict.authBasic },
+    { kind: "api_key", label: dict.authApiKey },
+  ];
+
+  const handleApplyOAuthToken = async (accessToken: string, saveToEnv: boolean) => {
+    if (saveToEnv && onSaveEnvVar) {
+      await onSaveEnvVar("oauthAccessToken", accessToken, true);
+      onChange({ ...request, auth: { type: "bearer", token: "{{oauthAccessToken}}" } });
+    } else {
+      onChange({ ...request, auth: { type: "bearer", token: accessToken } });
+    }
+  };
 
   return (
     <div className="space-y-3 max-w-xl">
       <div className="flex gap-1.5 flex-wrap">
-        {(["none", "bearer", "basic", "api_key"] as const).map((kind) => (
+        {authKinds.map(({ kind, label }) => (
           <button
             key={kind}
             type="button"
@@ -40,23 +73,21 @@ export function AuthEditor({ dict, request, onChange }: EditorProps) {
                 : "bg-slate-950 text-slate-300 border-slate-700"
             }`}
           >
-            {kind === "none"
-              ? dict.authNone
-              : kind === "bearer"
-                ? dict.authBearer
-                : kind === "basic"
-                  ? dict.authBasic
-                  : dict.authApiKey}
+            {label}
           </button>
         ))}
       </div>
 
+      {auth.type === "inherit" && (
+        <div className="px-3 py-2 rounded-md border border-indigo-500/30 bg-indigo-950/30 text-xs text-indigo-300">
+          {dict.authInherit} — {dict.collectionSettings}
+        </div>
+      )}
+
       {auth.type === "bearer" && (
         <input
           value={auth.token}
-          onChange={(e) =>
-            onChange({ ...request, auth: { type: "bearer", token: e.target.value } })
-          }
+          onChange={(e) => onChange({ ...request, auth: { type: "bearer", token: e.target.value } })}
           placeholder="{{apiToken}}"
           className="w-full px-3 py-1.5 text-xs font-mono rounded-md border border-slate-700 bg-slate-950 text-slate-100 outline-none focus:border-indigo-500"
         />
@@ -67,10 +98,7 @@ export function AuthEditor({ dict, request, onChange }: EditorProps) {
           <input
             value={auth.username}
             onChange={(e) =>
-              onChange({
-                ...request,
-                auth: { type: "basic", username: e.target.value, password: auth.password },
-              })
+              onChange({ ...request, auth: { type: "basic", username: e.target.value, password: auth.password } })
             }
             placeholder={dict.authUsername}
             className="px-3 py-1.5 text-xs font-mono rounded-md border border-slate-700 bg-slate-950 text-slate-100 outline-none"
@@ -79,10 +107,7 @@ export function AuthEditor({ dict, request, onChange }: EditorProps) {
             type="password"
             value={auth.password}
             onChange={(e) =>
-              onChange({
-                ...request,
-                auth: { type: "basic", username: auth.username, password: e.target.value },
-              })
+              onChange({ ...request, auth: { type: "basic", username: auth.username, password: e.target.value } })
             }
             placeholder={dict.authPassword}
             className="px-3 py-1.5 text-xs font-mono rounded-md border border-slate-700 bg-slate-950 text-slate-100 outline-none"
@@ -95,15 +120,7 @@ export function AuthEditor({ dict, request, onChange }: EditorProps) {
           <input
             value={auth.key}
             onChange={(e) =>
-              onChange({
-                ...request,
-                auth: {
-                  type: "api_key",
-                  key: e.target.value,
-                  value: auth.value,
-                  in_location: auth.in_location,
-                },
-              })
+              onChange({ ...request, auth: { ...auth, key: e.target.value } })
             }
             placeholder="X-Api-Key"
             className="px-2.5 py-1.5 text-xs font-mono rounded-md border border-slate-700 bg-slate-950 text-slate-100 outline-none"
@@ -111,15 +128,7 @@ export function AuthEditor({ dict, request, onChange }: EditorProps) {
           <input
             value={auth.value}
             onChange={(e) =>
-              onChange({
-                ...request,
-                auth: {
-                  type: "api_key",
-                  key: auth.key,
-                  value: e.target.value,
-                  in_location: auth.in_location,
-                },
-              })
+              onChange({ ...request, auth: { ...auth, value: e.target.value } })
             }
             placeholder="{{apiKey}}"
             className="px-2.5 py-1.5 text-xs font-mono rounded-md border border-slate-700 bg-slate-950 text-slate-100 outline-none"
@@ -127,15 +136,7 @@ export function AuthEditor({ dict, request, onChange }: EditorProps) {
           <select
             value={auth.in_location}
             onChange={(e) =>
-              onChange({
-                ...request,
-                auth: {
-                  type: "api_key",
-                  key: auth.key,
-                  value: auth.value,
-                  in_location: e.target.value === "query" ? "query" : "header",
-                },
-              })
+              onChange({ ...request, auth: { ...auth, in_location: e.target.value === "query" ? "query" : "header" } })
             }
             className="px-2 py-1.5 text-xs rounded-md border border-slate-700 bg-slate-950 text-slate-100 outline-none"
           >
@@ -144,6 +145,28 @@ export function AuthEditor({ dict, request, onChange }: EditorProps) {
           </select>
         </div>
       )}
+
+      <div className="pt-1 border-t border-slate-800/80 space-y-2">
+        <button
+          type="button"
+          aria-expanded={showOAuth2}
+          onClick={() => setShowOAuth2((v) => !v)}
+          className="text-xs font-medium text-indigo-400 hover:text-indigo-300 inline-flex items-center gap-1.5 cursor-pointer"
+        >
+          {showOAuth2 ? <ChevronDown className="w-3.5 h-3.5" /> : <ChevronRight className="w-3.5 h-3.5" />}
+          <KeyRound className="w-3.5 h-3.5" />
+          <span>{dict.authOauth2Helper}</span>
+        </button>
+        {showOAuth2 && (
+          <OAuth2TokenPanel
+            dict={dict}
+            envVariables={envVariables}
+            verifyTls={request.verifyTls ?? true}
+            onApplyToken={handleApplyOAuthToken}
+            onNotify={onNotify}
+          />
+        )}
+      </div>
     </div>
   );
 }

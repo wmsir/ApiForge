@@ -133,6 +133,8 @@ pub(crate) fn import_har(root: &Value) -> Result<CollectionFile, ApiForgeError> 
         file_name: format!("{}.yaml", sanitize_file_stem(&name)),
         name,
         description: "Imported from HAR archive".to_string(),
+        auth: AuthConfig::None,
+        headers: Vec::new(),
         requests,
     })
 }

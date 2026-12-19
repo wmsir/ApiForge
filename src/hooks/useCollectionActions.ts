@@ -182,6 +182,16 @@ export function useCollectionActions(p: CollectionActionsParams) {
     }
   };
 
+  const saveCollectionSettings = async (updated: CollectionFile) => {
+    try {
+      const saved = await api.saveCollection(updated);
+      setCollections((prev) => prev.map((c) => (c.id === saved.id ? saved : c)));
+      notify(fmt(dictRef.current.toastSavedFile, { file: saved.fileName }));
+    } catch (err) {
+      notify(api.extractErrorMessage(err));
+    }
+  };
+
   const trashCollection = async (fileName: string) => {
     try {
       const target = collections.find((c) => c.fileName === fileName);
@@ -222,6 +232,7 @@ export function useCollectionActions(p: CollectionActionsParams) {
     duplicateRequest,
     deleteRequest,
     renameCollection,
+    saveCollectionSettings,
     trashCollection,
     chooseWorkspace,
   };
