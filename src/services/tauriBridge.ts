@@ -27,10 +27,28 @@ import type {
 } from "../types/api";
 import { buildCurlClient, parseCurlClient } from "../utils/curl";
 import * as fb from "./fallbackMock";
+import * as ohos from "./ohosBridge";
 import { releaseOnlineLicense, resolveOnlineLicenseKey } from "./onlineLicense";
 
-export function isTauriRuntime(): boolean {
-  return typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
+export const { copyTextToClipboard, isOhosRuntime, isTauriRuntime } = ohos;
+export const isNativeRuntime = ohos.isDesktopOrHarmonyRuntime;
+
+function invokeNative<T>(cmd: string, args?: Record<string, unknown>): Promise<T> {
+  return isTauriRuntime() ? invoke<T>(cmd, args) : ohos.ohosInvoke<T>(cmd, args);
+}
+
+function route<T>(
+  cmd: string,
+  args: Record<string, unknown> | undefined,
+  fallback: () => T | Promise<T>
+): Promise<T> {
+  return isNativeRuntime() ? invokeNative<T>(cmd, args) : Promise.resolve(fallback());
+}
+
+async function listenNative<T>(eventName: string, handler: (payload: T) => void): Promise<() => void> {
+  if (isTauriRuntime()) return listen<T>(eventName, (ev) => handler(ev.payload));
+  if (isOhosRuntime()) return ohos.ohosListen<T>(eventName, handler);
+  return () => {};
 }
 
 export function extractErrorMessage(err: unknown): string {
@@ -42,160 +60,148 @@ export function extractErrorMessage(err: unknown): string {
   return String(err);
 }
 
-export async function getAppInfo(): Promise<AppInfo> {
-  if (!isTauriRuntime()) {
-    return {
-      name: "ApiForge",
-      version: typeof __APP_VERSION__ !== "undefined" ? __APP_VERSION__ : "0.2.1",
-      identifier: "cn.fwpt.apiforge",
-      workspacePath: "./apiforge-preview-workspace",
-    };
-  }
-  return invoke<AppInfo>("get_app_info");
+export function getAppInfo(): Promise<AppInfo> {
+  return route("get_app_info", undefined, () => ({
+    name: "ApiForge",
+    version: typeof __APP_VERSION__ !== "undefined" ? __APP_VERSION__ : "0.2.1",
+    identifier: "cn.fwpt.apiforge",
+    workspacePath: "./apiforge-preview-workspace",
+  }));
 }
 
-export async function getRuntimeInfo(): Promise<RuntimeInfo> {
+export function getRuntimeInfo(): Promise<RuntimeInfo> {
   const version = typeof __APP_VERSION__ !== "undefined" ? __APP_VERSION__ : "0.2.1";
-  if (!isTauriRuntime()) {
-    return {
-      os: "web",
-      arch: "",
-      version,
-      channel: "web",
-      telemetryOptOut: false,
-    };
-  }
-  return invoke<RuntimeInfo>("get_runtime_info");
+  return route("get_runtime_info", undefined, () => ({
+    os: "web",
+    arch: "",
+    version,
+    channel: "web",
+    telemetryOptOut: false,
+  }));
 }
 
 export async function getInitialLocale(): Promise<string | null> {
-  if (!isTauriRuntime()) return null;
+  if (!isNativeRuntime()) return null;
+  if (isOhosRuntime()) {
+    const hostLocale = ohos.getOhosPlatformInfo()?.locale?.trim();
+    if (hostLocale) return hostLocale;
+  }
   try {
-    return await invoke<string | null>("get_initial_locale");
+    return await invokeNative<string | null>("get_initial_locale");
   } catch {
     return null;
   }
 }
 
 export async function openExternalUrl(url: string): Promise<void> {
-  if (!isTauriRuntime()) {
-    window.open(url, "_blank", "noopener,noreferrer");
+  if (isTauriRuntime()) {
+    await openUrl(url);
     return;
   }
-  await openUrl(url);
+  if (isOhosRuntime()) {
+    ohos.ohosOpenExternalUrl(url);
+    return;
+  }
+  window.open(url, "_blank", "noopener,noreferrer");
 }
 
-export async function getSettings(): Promise<AppSettings> {
-  if (!isTauriRuntime()) return DEFAULT_SETTINGS;
-  return invoke<AppSettings>("get_settings");
+export function getSettings(): Promise<AppSettings> {
+  return route("get_settings", undefined, () => DEFAULT_SETTINGS);
 }
 
-export async function saveSettings(settings: AppSettings): Promise<AppSettings> {
-  if (!isTauriRuntime()) return settings;
-  return invoke<AppSettings>("save_settings", { settings });
+export function saveSettings(settings: AppSettings): Promise<AppSettings> {
+  return route("save_settings", { settings }, () => settings);
 }
 
 export async function pickWorkspaceFolder(): Promise<string | null> {
-  if (!isTauriRuntime()) return null;
-  const selected = await open({ directory: true, multiple: false });
-  return typeof selected === "string" ? selected : null;
-}
-
-export async function initWorkspace(customPath?: string): Promise<WorkspaceSnapshot> {
-  if (!isTauriRuntime()) return fb.previewSnapshot();
-  return invoke<WorkspaceSnapshot>("init_workspace", { customPath: customPath ?? null });
-}
-
-export async function saveCollection(collection: CollectionFile): Promise<CollectionFile> {
-  if (!isTauriRuntime()) return fb.previewSaveCollection(collection);
-  return invoke<CollectionFile>("save_collection", { collection });
-}
-
-export async function trashCollection(fileName: string): Promise<void> {
-  if (!isTauriRuntime()) {
-    fb.previewTrashCollection(fileName);
-    return;
+  if (isTauriRuntime()) {
+    const selected = await open({ directory: true, multiple: false });
+    return typeof selected === "string" ? selected : null;
   }
-  return invoke<void>("trash_collection", { fileName });
+  if (isOhosRuntime()) {
+    const paths = await ohos.ohosPickFiles({ directory: true, multiple: false });
+    return paths[0] ?? null;
+  }
+  return null;
 }
 
-export async function loadEnvironments(): Promise<EnvironmentsFile> {
-  if (!isTauriRuntime()) return fb.previewSnapshot().environments;
-  return invoke<EnvironmentsFile>("load_environments");
+export function initWorkspace(customPath?: string): Promise<WorkspaceSnapshot> {
+  return route("init_workspace", { customPath: customPath ?? null }, fb.previewSnapshot);
 }
 
-export async function saveEnvironments(environments: EnvironmentsFile): Promise<EnvironmentsFile> {
-  if (!isTauriRuntime()) return fb.previewSaveEnvironments(environments);
-  return invoke<EnvironmentsFile>("save_environments", { environments });
+export function saveCollection(collection: CollectionFile): Promise<CollectionFile> {
+  return route("save_collection", { collection }, () => fb.previewSaveCollection(collection));
 }
 
-export async function sendHttpRequest(
+export function trashCollection(fileName: string): Promise<void> {
+  return route("trash_collection", { fileName }, () => { fb.previewTrashCollection(fileName); });
+}
+
+export function loadEnvironments(): Promise<EnvironmentsFile> {
+  return route("load_environments", undefined, () => fb.previewSnapshot().environments);
+}
+
+export function saveEnvironments(environments: EnvironmentsFile): Promise<EnvironmentsFile> {
+  return route("save_environments", { environments }, () => fb.previewSaveEnvironments(environments));
+}
+
+export function sendHttpRequest(
   request: HttpRequestSpec,
   envVariables: EnvVariable[]
 ): Promise<HttpResponseData> {
-  if (!isTauriRuntime()) return fb.previewSendHttp(request, envVariables);
-  return invoke<HttpResponseData>("send_http_request", { request, envVariables });
+  return route("send_http_request", { request, envVariables }, () =>
+    fb.previewSendHttp(request, envVariables)
+  );
 }
 
-export async function parseCurlCommand(command: string): Promise<HttpRequestSpec> {
-  if (!isTauriRuntime()) return parseCurlClient(command);
-  return invoke<HttpRequestSpec>("parse_curl_command", { command });
+export function parseCurlCommand(command: string): Promise<HttpRequestSpec> {
+  return route("parse_curl_command", { command }, () => parseCurlClient(command));
 }
 
-export async function exportCurlCommand(
+export function exportCurlCommand(
   request: HttpRequestSpec,
   envVariables: EnvVariable[],
   maskSecrets: boolean
 ): Promise<string> {
-  if (!isTauriRuntime()) return buildCurlClient(request, envVariables, maskSecrets);
-  return invoke<string>("export_curl_command", { request, envVariables, maskSecrets });
+  return route("export_curl_command", { request, envVariables, maskSecrets }, () =>
+    buildCurlClient(request, envVariables, maskSecrets)
+  );
 }
 
-export async function importSpecCollection(rawSpec: string): Promise<CollectionFile> {
-  if (!isTauriRuntime()) {
-    const col: CollectionFile = {
+export function importSpecCollection(rawSpec: string): Promise<CollectionFile> {
+  return route("import_spec_collection", { rawSpec }, () =>
+    fb.previewSaveCollection({
       id: `col-${Date.now()}`,
       name: "Imported Spec",
       fileName: `imported-${Date.now()}.yaml`,
       description: "Imported in preview mode",
       requests: [],
-    };
-    return fb.previewSaveCollection(col);
-  }
-  return invoke<CollectionFile>("import_spec_collection", { rawSpec });
+    })
+  );
 }
 
-export async function listHistory(): Promise<HistoryEntry[]> {
-  if (!isTauriRuntime()) return fb.previewListHistory();
-  return invoke<HistoryEntry[]>("list_history");
+export function listHistory(): Promise<HistoryEntry[]> {
+  return route("list_history", undefined, fb.previewListHistory);
 }
 
-export async function clearHistory(): Promise<void> {
-  if (!isTauriRuntime()) {
-    fb.previewClearHistory();
-    return;
-  }
-  return invoke<void>("clear_history");
+export function clearHistory(): Promise<void> {
+  return route("clear_history", undefined, () => { fb.previewClearHistory(); });
 }
 
-export async function getLicenseStatus(): Promise<LicenseStatus> {
-  if (!isTauriRuntime()) return fb.previewLicenseStatus();
-  return invoke<LicenseStatus>("get_license_status");
+export function getLicenseStatus(): Promise<LicenseStatus> {
+  return route("get_license_status", undefined, fb.previewLicenseStatus);
 }
 
-export async function activateLicense(
-  keyText: string,
-  appVersion?: string
-): Promise<LicenseStatus> {
-  if (!isTauriRuntime()) return fb.previewActivateLicense(keyText);
+export async function activateLicense(keyText: string, appVersion?: string): Promise<LicenseStatus> {
+  if (!isNativeRuntime()) return fb.previewActivateLicense(keyText);
   const resolvedKey = await resolveOnlineLicenseKey(keyText, appVersion);
-  return invoke<LicenseStatus>("activate_license", { keyText: resolvedKey });
+  return invokeNative<LicenseStatus>("activate_license", { keyText: resolvedKey });
 }
 
 export async function deactivateLicense(): Promise<LicenseStatus> {
-  if (!isTauriRuntime()) return fb.previewDeactivateLicense();
+  if (!isNativeRuntime()) return fb.previewDeactivateLicense();
   await releaseOnlineLicense();
-  return invoke<LicenseStatus>("deactivate_license");
+  return invokeNative<LicenseStatus>("deactivate_license");
 }
 
 export async function wsConnect(
@@ -203,20 +209,36 @@ export async function wsConnect(
   headers: KeyValueItem[],
   onFrame: (frame: StreamFrame) => void
 ): Promise<string> {
-  if (!isTauriRuntime()) return fb.previewConnectStream("ws", url, onFrame);
-  const channel = new Channel<StreamFrame>();
-  channel.onmessage = onFrame;
-  return invoke<string>("ws_connect", { url, headers, onFrame: channel });
+  if (isTauriRuntime()) {
+    const channel = new Channel<StreamFrame>();
+    channel.onmessage = onFrame;
+    return invoke<string>("ws_connect", { url, headers, onFrame: channel });
+  }
+  if (isOhosRuntime()) {
+    return ohos.ohosOpenStreamChannel<StreamFrame>(
+      "ws_connect",
+      { url, headers },
+      ohos.OHOS_STREAM_FRAME_EVENT,
+      "frame",
+      onFrame
+    );
+  }
+  return fb.previewConnectStream("ws", url, onFrame);
 }
 
 export async function wsSend(sessionId: string, payload: string): Promise<void> {
-  if (!isTauriRuntime()) return;
-  return invoke<void>("ws_send", { sessionId, payload });
+  if (!isNativeRuntime()) return;
+  return invokeNative<void>("ws_send", { sessionId, payload });
 }
 
 export async function wsDisconnect(sessionId: string): Promise<void> {
-  if (!isTauriRuntime()) return;
-  return invoke<void>("ws_disconnect", { sessionId });
+  if (!isNativeRuntime()) return;
+  if (isTauriRuntime()) return invoke<void>("ws_disconnect", { sessionId });
+  try {
+    await ohos.ohosInvoke<void>("ws_disconnect", { sessionId });
+  } finally {
+    ohos.ohosCloseStreamChannel(sessionId);
+  }
 }
 
 export async function sseConnect(
@@ -226,91 +248,82 @@ export async function sseConnect(
   body: string | null,
   onFrame: (frame: StreamFrame) => void
 ): Promise<string> {
-  if (!isTauriRuntime()) return fb.previewConnectStream("sse", url, onFrame);
-  const channel = new Channel<StreamFrame>();
-  channel.onmessage = onFrame;
-  return invoke<string>("sse_connect", { url, method, headers, body, onFrame: channel });
+  if (isTauriRuntime()) {
+    const channel = new Channel<StreamFrame>();
+    channel.onmessage = onFrame;
+    return invoke<string>("sse_connect", { url, method, headers, body, onFrame: channel });
+  }
+  if (isOhosRuntime()) {
+    return ohos.ohosOpenStreamChannel<StreamFrame>(
+      "sse_connect",
+      { url, method, headers, body },
+      ohos.OHOS_STREAM_FRAME_EVENT,
+      "frame",
+      onFrame
+    );
+  }
+  return fb.previewConnectStream("sse", url, onFrame);
 }
 
 export async function sseDisconnect(sessionId: string): Promise<void> {
-  if (!isTauriRuntime()) return;
-  return invoke<void>("sse_disconnect", { sessionId });
+  if (!isNativeRuntime()) return;
+  if (isTauriRuntime()) return invoke<void>("sse_disconnect", { sessionId });
+  try {
+    await ohos.ohosInvoke<void>("sse_disconnect", { sessionId });
+  } finally {
+    ohos.ohosCloseStreamChannel(sessionId);
+  }
 }
 
-export async function proxyStatus(): Promise<ProxyStatus> {
-  if (!isTauriRuntime()) return fb.previewProxyStatus();
-  return invoke<ProxyStatus>("proxy_status");
-}
-
-export async function proxyStart(port: number): Promise<ProxyStatus> {
-  if (!isTauriRuntime()) return fb.previewStartProxy(port);
-  return invoke<ProxyStatus>("proxy_start", { port });
-}
-
-export async function proxyStop(): Promise<ProxyStatus> {
-  if (!isTauriRuntime()) return fb.previewStopProxy();
-  return invoke<ProxyStatus>("proxy_stop");
-}
-
-export async function proxyListEntries(): Promise<ProxyTrafficEntry[]> {
-  if (!isTauriRuntime()) return fb.previewProxyEntries();
-  return invoke<ProxyTrafficEntry[]>("proxy_list_entries");
-}
-
-export async function proxyClearEntries(): Promise<ProxyStatus> {
-  if (!isTauriRuntime()) return fb.previewClearProxy();
-  return invoke<ProxyStatus>("proxy_clear_entries");
-}
-
-export async function subscribeProxyEntries(
+export const proxyStatus = (): Promise<ProxyStatus> =>
+  route("proxy_status", undefined, fb.previewProxyStatus);
+export const proxyStart = (port: number): Promise<ProxyStatus> =>
+  route("proxy_start", { port }, () => fb.previewStartProxy(port));
+export const proxyStop = (): Promise<ProxyStatus> =>
+  route("proxy_stop", undefined, fb.previewStopProxy);
+export const proxyListEntries = (): Promise<ProxyTrafficEntry[]> =>
+  route("proxy_list_entries", undefined, fb.previewProxyEntries);
+export const proxyClearEntries = (): Promise<ProxyStatus> =>
+  route("proxy_clear_entries", undefined, fb.previewClearProxy);
+export const subscribeProxyEntries = (
   handler: (entry: ProxyTrafficEntry) => void
-): Promise<() => void> {
-  if (!isTauriRuntime()) return () => {};
-  return listen<ProxyTrafficEntry>("apiforge://proxy-entry", (ev) => handler(ev.payload));
-}
+): Promise<() => void> => listenNative<ProxyTrafficEntry>("apiforge://proxy-entry", handler);
 
-export async function mockStatus(): Promise<MockServerStatus> {
-  if (!isTauriRuntime()) return fb.previewMockStatus();
-  return invoke<MockServerStatus>("mock_status");
-}
-
-export async function mockStart(port: number): Promise<MockServerStatus> {
-  if (!isTauriRuntime()) return fb.previewStartMock(port);
-  return invoke<MockServerStatus>("mock_start", { port });
-}
-
-export async function mockStop(): Promise<MockServerStatus> {
-  if (!isTauriRuntime()) return fb.previewStopMock();
-  return invoke<MockServerStatus>("mock_stop");
-}
-
-export async function mockUpdateRules(rules: MockRule[]): Promise<MockServerStatus> {
-  if (!isTauriRuntime()) return fb.previewUpdateMockRules(rules);
-  return invoke<MockServerStatus>("mock_update_rules", { rules });
-}
-
-export async function subscribeMockHits(
+export const mockStatus = (): Promise<MockServerStatus> =>
+  route("mock_status", undefined, fb.previewMockStatus);
+export const mockStart = (port: number): Promise<MockServerStatus> =>
+  route("mock_start", { port }, () => fb.previewStartMock(port));
+export const mockStop = (): Promise<MockServerStatus> =>
+  route("mock_stop", undefined, fb.previewStopMock);
+export const mockUpdateRules = (rules: MockRule[]): Promise<MockServerStatus> =>
+  route("mock_update_rules", { rules }, () => fb.previewUpdateMockRules(rules));
+export const subscribeMockHits = (
   handler: (payload: { ruleId: string; hitCount: number }) => void
-): Promise<() => void> {
-  if (!isTauriRuntime()) return () => {};
-  return listen<{ ruleId: string; hitCount: number }>("apiforge://mock-hit", (ev) =>
-    handler(ev.payload)
-  );
-}
+): Promise<() => void> =>
+  listenNative<{ ruleId: string; hitCount: number }>("apiforge://mock-hit", handler);
 
 export async function runBenchmark(
   config: BenchmarkConfig,
   onProgress: (progress: BenchmarkProgress) => void
 ): Promise<BenchmarkReport> {
-  if (!isTauriRuntime()) return fb.previewRunBenchmark(config, onProgress);
-  const channel = new Channel<BenchmarkProgress>();
-  channel.onmessage = onProgress;
-  return invoke<BenchmarkReport>("run_benchmark", { config, onProgress: channel });
+  if (isTauriRuntime()) {
+    const channel = new Channel<BenchmarkProgress>();
+    channel.onmessage = onProgress;
+    return invoke<BenchmarkReport>("run_benchmark", { config, onProgress: channel });
+  }
+  if (isOhosRuntime()) {
+    return ohos.ohosInvokeChannel<BenchmarkReport, BenchmarkProgress>(
+      "run_benchmark",
+      { config },
+      ohos.OHOS_BENCHMARK_PROGRESS_EVENT,
+      "progress",
+      onProgress
+    );
+  }
+  return fb.previewRunBenchmark(config, onProgress);
 }
 
-export async function cancelBenchmark(runId: string): Promise<boolean> {
-  if (!isTauriRuntime()) return true;
-  return invoke<boolean>("cancel_benchmark", { runId });
-}
+export const cancelBenchmark = (runId: string): Promise<boolean> =>
+  route("cancel_benchmark", { runId }, () => true);
 
 export * from "./v2Bridge";

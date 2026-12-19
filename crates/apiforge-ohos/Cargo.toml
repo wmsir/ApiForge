@@ -1,0 +1,16 @@
+[package]
+name = "apiforge-ohos"
+version = "0.2.1"
+description = "HarmonyOS NEXT N-API bridge library for ApiForge."
+authors = ["fwpt.cn <admin@fwpt.cn>"]
+edition = "2021"
+
+[lib]
+name = "apiforge_ohos"
+crate-type = ["cdylib"]
+
+[dependencies]
+apiforge-core = { path = "../apiforge-core" }
+napi-ohos = "1.2"
+napi-derive-ohos = "1.2"
+serde_json = "1"

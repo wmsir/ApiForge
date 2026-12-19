@@ -12,16 +12,21 @@ const ROOT = process.cwd();
 const MAX_LINES = 350;
 const violations = [];
 
+const SKIP_DIRS = new Set([
+  "node_modules",
+  "oh_modules",
+  "target",
+  "dist",
+  "build",
+  ".hvigor",
+  ".git",
+]);
+
 function walk(dir, predicate) {
   const results = [];
   if (!fs.existsSync(dir)) return results;
   for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
-    if (
-      entry.name === "node_modules" ||
-      entry.name === "target" ||
-      entry.name === "dist" ||
-      entry.name === ".git"
-    ) {
+    if (SKIP_DIRS.has(entry.name)) {
       continue;
     }
     const full = path.join(dir, entry.name);
@@ -48,8 +53,11 @@ function stripTsComments(src) {
     .replace(/(^|[^:])\/\/.*$/gm, "$1");
 }
 
-// 1. Line count ceiling (<= 350 lines for EVERY .rs, .ts, .tsx file)
-const rustFiles = walk(path.join(ROOT, "src-tauri"), (_, name) => name.endsWith(".rs"));
+// 1. Line count ceiling (<= 350 lines for EVERY .rs, .ts, .tsx file across src-tauri/, crates/, src/)
+const rustFiles = [
+  ...walk(path.join(ROOT, "src-tauri"), (_, name) => name.endsWith(".rs")),
+  ...walk(path.join(ROOT, "crates"), (_, name) => name.endsWith(".rs")),
+];
 const tsFiles = walk(path.join(ROOT, "src"), (_, name) => name.endsWith(".ts") || name.endsWith(".tsx"));
 
 for (const file of [...rustFiles, ...tsFiles]) {
@@ -82,34 +90,47 @@ if (!usesVirtual) {
 // 4. Trash safety: no std::fs::remove_file on user collections / workspace files
 for (const file of rustFiles) {
   const r = rel(file);
-  if (r.startsWith("src-tauri/src/workspace/") || r.startsWith("src-tauri/src/commands/workspace.rs")) {
+  if (
+    r.startsWith("src-tauri/src/workspace/") ||
+    r.startsWith("src-tauri/src/commands/workspace.rs") ||
+    r.startsWith("crates/apiforge-core/src/workspace/")
+  ) {
     const content = fs.readFileSync(file, "utf-8");
     if (/\bremove_file\s*\(/.test(content) || /\bremove_dir_all\s*\(/.test(content)) {
       addViolation(
         "SAFE_TRASH",
         r,
-        "remove_file / remove_dir_all forbidden for user collections; must use `trash` crate"
+        "remove_file / remove_dir_all forbidden for user collections; must use `trash` crate or safe soft-move"
       );
     }
   }
 }
 
 // 5. Cargo.toml guardrails: trash required, pure Rustls only (no native-tls / openssl)
-const cargoTomlPath = path.join(ROOT, "src-tauri", "Cargo.toml");
-if (fs.existsSync(cargoTomlPath)) {
-  const cargoToml = fs.readFileSync(cargoTomlPath, "utf-8");
-  if (!/^\s*trash\s*=/m.test(cargoToml)) {
-    addViolation("SAFE_TRASH", "src-tauri/Cargo.toml", "`trash` crate dependency is required");
+const cargoTomls = [
+  "src-tauri/Cargo.toml",
+  "crates/apiforge-core/Cargo.toml",
+  "crates/apiforge-ohos/Cargo.toml",
+];
+for (const relToml of cargoTomls) {
+  const fullToml = path.join(ROOT, relToml);
+  if (!fs.existsSync(fullToml)) {
+    if (relToml === "src-tauri/Cargo.toml") {
+      addViolation("MISSING_CARGO", relToml, "Cargo.toml is missing");
+    }
+    continue;
+  }
+  const cargoToml = fs.readFileSync(fullToml, "utf-8");
+  if ((relToml === "src-tauri/Cargo.toml" || relToml === "crates/apiforge-core/Cargo.toml") && !/^\s*trash\s*=/m.test(cargoToml)) {
+    addViolation("SAFE_TRASH", relToml, "`trash` crate dependency is required");
   }
   if (/native-tls/i.test(cargoToml) || /\bopenssl\b/i.test(cargoToml)) {
     addViolation(
       "PURE_RUSTLS",
-      "src-tauri/Cargo.toml",
+      relToml,
       "OpenSSL / native-tls dependencies are forbidden; must remain pure Rustls"
     );
   }
-} else {
-  addViolation("MISSING_CARGO", "src-tauri/Cargo.toml", "Cargo.toml is missing");
 }
 
 // 6. Zero C/C++ source files in repository

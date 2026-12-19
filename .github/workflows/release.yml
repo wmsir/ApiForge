@@ -39,11 +39,17 @@ jobs:
           PKG_VER=$(node -p "require('./package.json').version")
           TAURI_VER=$(node -p "require('./src-tauri/tauri.conf.json').version")
           CARGO_VER=$(grep -m1 '^version' src-tauri/Cargo.toml | cut -d'"' -f2)
-          echo "Versions -> package.json=$PKG_VER tauri.conf=$TAURI_VER Cargo.toml=$CARGO_VER has_updater_key=$HAS_UPDATER_KEY"
-          if [ "$PKG_VER" != "$TAURI_VER" ] || [ "$PKG_VER" != "$CARGO_VER" ]; then
-            echo "::error::Version mismatch across manifests"
-            exit 1
-          fi
+          CORE_VER=$(grep -m1 '^version' crates/apiforge-core/Cargo.toml | cut -d'"' -f2)
+          OHOS_CRATE_VER=$(grep -m1 '^version' crates/apiforge-ohos/Cargo.toml | cut -d'"' -f2)
+          OHOS_APP_VER=$(grep -m1 '"versionName"' harmonyos/AppScope/app.json5 | sed -E 's/.*"versionName"\s*:\s*"([^"]+)".*/\1/')
+          OHOS_ENTRY_VER=$(grep -m1 '"version"' harmonyos/entry/oh-package.json5 | sed -E 's/.*"version"\s*:\s*"([^"]+)".*/\1/')
+          echo "Versions -> pkg=$PKG_VER tauri=$TAURI_VER cargo=$CARGO_VER core=$CORE_VER ohos_crate=$OHOS_CRATE_VER ohos_app=$OHOS_APP_VER ohos_entry=$OHOS_ENTRY_VER has_updater_key=$HAS_UPDATER_KEY"
+          for v in "$TAURI_VER" "$CARGO_VER" "$CORE_VER" "$OHOS_CRATE_VER" "$OHOS_APP_VER" "$OHOS_ENTRY_VER"; do
+            if [ "$PKG_VER" != "$v" ]; then
+              echo "::error::Version mismatch across manifests ($PKG_VER vs $v)"
+              exit 1
+            fi
+          done
           TAG="v${PKG_VER}"
           if [[ "$GITHUB_REF" == refs/tags/v* ]] && [[ "${GITHUB_REF#refs/tags/}" != "$TAG" ]]; then
             echo "::error::Git tag ${GITHUB_REF#refs/tags/} does not match manifest version $TAG"
@@ -100,7 +106,7 @@ jobs:
           targets: ${{ matrix.targets }}
       - uses: Swatinem/rust-cache@v2
         with:
-          workspaces: src-tauri -> target
+          workspaces: . -> target
           key: ${{ matrix.artifact }}
 
       - name: Install Linux Tauri system deps
@@ -139,7 +145,7 @@ jobs:
             Remove-Item -Force -ErrorAction SilentlyContinue $tmpCfg
           }
           New-Item -ItemType Directory -Force -Path dist-release | Out-Null
-          $base = "src-tauri/target/x86_64-pc-windows-msvc/release/bundle"
+          $base = "target/x86_64-pc-windows-msvc/release/bundle"
           Copy-Item "$base/nsis/*.exe" "dist-release/"
           Get-ChildItem "$base/nsis" -Filter "*.sig" -ErrorAction SilentlyContinue | ForEach-Object { Copy-Item $_.FullName "dist-release/" }
           Copy-Item "$base/msi/*.msi" "dist-release/"
@@ -169,7 +175,7 @@ jobs:
             target="${pair%%:*}"
             arch="${pair##*:}"
             pnpm tauri build --target "$target" --bundles dmg,app ${EXTRA_ARGS[@]+"${EXTRA_ARGS[@]}"}
-            base="src-tauri/target/${target}/release/bundle"
+            base="target/${target}/release/bundle"
             dmgs=("$base"/dmg/*.dmg)
             cp "${dmgs[0]}" "dist-release/ApiForge_${VERSION}_${arch}.dmg"
             tars=("$base"/macos/*.app.tar.gz)
@@ -205,7 +211,7 @@ jobs:
           fi
           mkdir -p dist-release
           pnpm tauri build --target x86_64-unknown-linux-gnu --bundles deb,appimage ${EXTRA_ARGS[@]+"${EXTRA_ARGS[@]}"}
-          base="src-tauri/target/x86_64-unknown-linux-gnu/release/bundle"
+          base="target/x86_64-unknown-linux-gnu/release/bundle"
           debs=("$base"/deb/*.deb)
           apps=("$base"/appimage/*.AppImage)
           cp "${debs[0]}" "dist-release/ApiForge_${VERSION}_amd64.deb"
@@ -221,9 +227,111 @@ jobs:
           path: dist-release/*
           if-no-files-found: error
 
+  build-harmonyos:
+    name: Build HarmonyOS (arm64 HAP - PC/Tablet/Phone)
+    needs: verify
+    runs-on: ubuntu-22.04
+    env:
+      VERSION: ${{ needs.verify.outputs.version }}
+      APIFORGE_LICENSE_PUBKEY: ${{ secrets.APIFORGE_LICENSE_PUBKEY }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install system deps
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq libgl1-mesa-dev zip
+
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: pnpm
+
+      - name: Build web frontend & sync HarmonyOS rawfile
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm build:harmony
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Setup HarmonyOS NEXT CLI & SDK
+        uses: ErBWs/setup-ohos@v2
+        with:
+          version: "6.1.1.280"
+          cache: true
+
+      - name: Setup Rust (OHOS target)
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-unknown-linux-ohos
+
+      - name: Cache Cargo (OHOS)
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: crates/apiforge-ohos
+
+      - name: Compile native HarmonyOS core (libapiforge_ohos.so)
+        run: |
+          set -euo pipefail
+          WRAPPER_DIR="$PWD/.ohos-cc"
+          mkdir -p "$WRAPPER_DIR"
+          cat > "$WRAPPER_DIR/ohos-clang" <<EOF
+          #!/usr/bin/env bash
+          exec "$OHOS_NDK_HOME/native/llvm/bin/clang" --target=aarch64-linux-ohos --sysroot="$OHOS_NDK_HOME/native/sysroot" "\$@"
+          EOF
+          chmod +x "$WRAPPER_DIR/ohos-clang"
+
+          export CC_aarch64_unknown_linux_ohos="$WRAPPER_DIR/ohos-clang"
+          export CXX_aarch64_unknown_linux_ohos="$OHOS_NDK_HOME/native/llvm/bin/clang++"
+          export AR_aarch64_unknown_linux_ohos="$OHOS_NDK_HOME/native/llvm/bin/llvm-ar"
+          export CARGO_TARGET_AARCH64_UNKNOWN_LINUX_OHOS_LINKER="$WRAPPER_DIR/ohos-clang"
+
+          cargo build --manifest-path crates/apiforge-ohos/Cargo.toml --target-dir crates/apiforge-ohos/target --release --target aarch64-unknown-linux-ohos
+
+          mkdir -p harmonyos/entry/libs/arm64-v8a
+          cp crates/apiforge-ohos/target/aarch64-unknown-linux-ohos/release/libapiforge_ohos.so \
+             harmonyos/entry/libs/arm64-v8a/libapiforge_ohos.so
+          ls -lh harmonyos/entry/libs/arm64-v8a/libapiforge_ohos.so
+
+      - name: Build HarmonyOS HAP and APP packages
+        run: |
+          set -euo pipefail
+          cd harmonyos
+          ohpm install --all || true
+          hvigorw --no-daemon assembleHap --mode module -p product=default -p buildMode=release
+          hvigorw --no-daemon assembleApp --mode project -p product=default -p buildMode=release || true
+
+      - name: Collect HarmonyOS artifacts
+        run: |
+          set -euo pipefail
+          mkdir -p dist-harmony
+          HAP_FILE=$(find harmonyos/entry/build -type f -name "*.hap" | head -n 1)
+          APP_FILE=$(find harmonyos/build -type f -name "*.app" | head -n 1 || true)
+          if [ -z "$HAP_FILE" ]; then
+            echo "::error::Failed to locate compiled .hap package"
+            exit 1
+          fi
+          cp -v "$HAP_FILE" "dist-harmony/ApiForge_${VERSION}_harmonyos_arm64_unsigned.hap"
+          if [ -n "$APP_FILE" ]; then
+            zip -j "dist-harmony/ApiForge_${VERSION}_harmonyos_unsigned_app.zip" "$APP_FILE"
+          fi
+          zip -r "dist-harmony/ApiForge_${VERSION}_harmonyos_project.zip" harmonyos \
+            -x "harmonyos/build/*" "harmonyos/entry/build/*" "harmonyos/.hvigor/*" "harmonyos/oh_modules/*"
+          ls -lh dist-harmony
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: apiforge-harmonyos
+          path: dist-harmony/*
+          if-no-files-found: error
+
   publish-release:
     name: Publish GitHub Release
-    needs: [verify, build-desktop]
+    needs: [verify, build-desktop, build-harmonyos]
     runs-on: ubuntu-latest
     env:
       VERSION: ${{ needs.verify.outputs.version }}
@@ -269,7 +377,7 @@ jobs:
 
           manifest = {
               "version": version,
-              "notes": f"ApiForge {tag}（Windows x64 / macOS arm64 & x64 / Linux x64）",
+              "notes": f"ApiForge {tag}（Windows x64 / macOS arm64 & x64 / Linux x64 / HarmonyOS）",
               "releaseUrl": "https://fwpt.cn/apiforge.html#download",
               "pub_date": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
               "platforms": platforms,
@@ -293,7 +401,7 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ env.TAG }}
-          name: "ApiForge ${{ env.TAG }} (Windows / macOS / Linux)"
+          name: "ApiForge ${{ env.TAG }} (Windows / macOS / Linux / HarmonyOS)"
           draft: false
           prerelease: false
           make_latest: true

@@ -68,14 +68,11 @@ checksum = "2cb931c189b85683d69a5cfad41d4d418671e1ac413dd209f3f2fc31e3cfd902"
 name = "apiforge"
 version = "0.2.1"
 dependencies = [
- "ed25519-dalek",
- "futures-util",
+ "apiforge-core",
  "log",
- "regex",
  "reqwest 0.12.28",
  "serde",
  "serde_json",
- "serde_yaml",
  "sys-locale",
  "tauri",
  "tauri-build",
@@ -86,13 +83,31 @@ dependencies = [
  "tauri-plugin-single-instance",
  "tauri-plugin-updater",
  "tempfile",
+ "tokio",
+ "trash",
+ "winreg 0.55.0",
+]
+
+[[package]]
+name = "apiforge-core"
+version = "0.2.1"
+dependencies = [
+ "ed25519-dalek",
+ "futures-util",
+ "log",
+ "regex",
+ "reqwest 0.12.28",
+ "serde",
+ "serde_json",
+ "serde_yaml",
+ "sys-locale",
+ "tempfile",
  "thiserror 2.0.21",
  "tokio",
  "tokio-tungstenite",
  "trash",
  "url",
  "uuid",
- "winreg 0.55.0",
 ]
 
 [[package]]

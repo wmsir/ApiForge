@@ -14,18 +14,20 @@ import { useTelemetry } from "./hooks/useTelemetry";
 import { useThemeLocale } from "./hooks/useThemeLocale";
 import { useWorkbenchState } from "./hooks/useWorkbenchState";
 import { getDict } from "./i18n";
+import { ohosRegisterBackHandler, ohosSetCanConsumeBack } from "./services/ohosBridge";
 import * as api from "./services/tauriBridge";
 import type { CollectionFile } from "./types/api";
 
 export function App() {
   const { theme, setTheme, locale, setLocale } = useThemeLocale();
   const dict = useMemo(() => getDict(locale), [locale]);
-  const isPreview = !api.isTauriRuntime();
+  const isPreview = !api.isNativeRuntime();
   const wb = useWorkbenchState(dict, locale);
 
   useTelemetry(wb.settingsLoaded, wb.settings.telemetryEnabled ?? true, locale);
   useAutoUpdater(wb.settingsLoaded, wb.settings.autoCheckUpdates ?? true, dict, wb.notify);
 
+  const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
   const [showEnv, setShowEnv] = useState(false);
   const [showImport, setShowImport] = useState(false);
   const [exportColId, setExportColId] = useState<string | null>(null);
@@ -42,6 +44,7 @@ export function App() {
     Boolean(exportColId) ||
     showImport ||
     showEnv;
+  const canConsumeBack = hasModalOpen || mobileSidebarOpen;
 
   const closeTopModal = () => {
     if (pendingTrashCol) setPendingTrashCol(null);
@@ -52,35 +55,38 @@ export function App() {
     else if (showImport) setShowImport(false);
     else if (showEnv) setShowEnv(false);
   };
+  const closeMobileSidebar = () => setMobileSidebarOpen(false);
 
   const actionsRef = useRef({
-    hasModalOpen,
-    mode: wb.mode,
-    activeCollectionId: wb.activeCollectionId,
-    httpLoading: wb.httpLoading,
-    sendHttp: wb.sendHttp,
-    saveActiveRequest: wb.saveActiveRequest,
-    createRequest: wb.createRequest,
-    closeTopModal,
+    hasModalOpen, mobileSidebarOpen, mode: wb.mode, activeCollectionId: wb.activeCollectionId,
+    httpLoading: wb.httpLoading, sendHttp: wb.sendHttp, saveActiveRequest: wb.saveActiveRequest,
+    createRequest: wb.createRequest, closeTopModal, closeMobileSidebar,
   });
   actionsRef.current = {
-    hasModalOpen,
-    mode: wb.mode,
-    activeCollectionId: wb.activeCollectionId,
-    httpLoading: wb.httpLoading,
-    sendHttp: wb.sendHttp,
-    saveActiveRequest: wb.saveActiveRequest,
-    createRequest: wb.createRequest,
-    closeTopModal,
+    hasModalOpen, mobileSidebarOpen, mode: wb.mode, activeCollectionId: wb.activeCollectionId,
+    httpLoading: wb.httpLoading, sendHttp: wb.sendHttp, saveActiveRequest: wb.saveActiveRequest,
+    createRequest: wb.createRequest, closeTopModal, closeMobileSidebar,
   };
+
+  useEffect(() => {
+    ohosSetCanConsumeBack(canConsumeBack);
+  }, [canConsumeBack]);
+
+  useEffect(() => {
+    return ohosRegisterBackHandler(() => {
+      const cur = actionsRef.current;
+      if (cur.hasModalOpen) { cur.closeTopModal(); return true; }
+      if (cur.mobileSidebarOpen) { cur.closeMobileSidebar(); return true; }
+      return false;
+    });
+  }, []);
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       const cur = actionsRef.current;
-      if (e.key === "Escape" && cur.hasModalOpen) {
-        e.preventDefault();
-        cur.closeTopModal();
-        return;
+      if (e.key === "Escape") {
+        if (cur.hasModalOpen) { e.preventDefault(); cur.closeTopModal(); return; }
+        if (cur.mobileSidebarOpen) { e.preventDefault(); cur.closeMobileSidebar(); return; }
       }
       if (cur.hasModalOpen) return;
       const mod = e.ctrlKey || e.metaKey;
@@ -122,12 +128,16 @@ export function App() {
         onOpenLicense={() => setShowLicense(true)}
         onOpenSettings={() => setShowSettings(true)}
         isPreview={isPreview}
+        mobileSidebarOpen={mobileSidebarOpen}
+        onToggleMobileSidebar={() => setMobileSidebarOpen((v) => !v)}
       />
 
       <div className="flex-1 flex min-h-0">
         <Sidebar
           dict={dict}
           locale={locale}
+          mobileOpen={mobileSidebarOpen}
+          onCloseMobile={closeMobileSidebar}
           workspacePath={wb.workspacePath}
           collections={wb.collections}
           history={wb.history}
@@ -135,19 +145,33 @@ export function App() {
           onSelectRequest={(colId, req) => {
             wb.openRequestTab(colId, req, true);
             wb.setMode("http");
+            closeMobileSidebar();
           }}
           onCreateCollection={(n) => void wb.createCollection(n)}
-          onCreateRequest={(cid) => void wb.createRequest(cid)}
+          onCreateRequest={(cid) => {
+            void wb.createRequest(cid);
+            closeMobileSidebar();
+          }}
           onDuplicateRequest={(cid, req) => void wb.duplicateRequest(cid, req)}
           onDeleteRequest={(cid, reqId) => void wb.deleteRequest(cid, reqId)}
           onRenameCollection={(cid, name) => void wb.renameCollection(cid, name)}
-          onExportCollection={(cid) => setExportColId(cid)}
-          onRequestTrashCollection={(col) => setPendingTrashCol(col)}
+          onExportCollection={(cid) => {
+            closeMobileSidebar();
+            setExportColId(cid);
+          }}
+          onRequestTrashCollection={(col) => {
+            closeMobileSidebar();
+            setPendingTrashCol(col);
+          }}
           onChooseWorkspace={() => void wb.chooseWorkspace()}
-          onOpenImport={() => setShowImport(true)}
+          onOpenImport={() => {
+            closeMobileSidebar();
+            setShowImport(true);
+          }}
           onSelectHistory={(h) => {
             wb.openRequestTab(wb.activeCollectionId, h.request, false);
             wb.setMode("http");
+            closeMobileSidebar();
           }}
           onClearHistory={async () => {
             await api.clearHistory();
@@ -180,7 +204,7 @@ export function App() {
               onSave={() => void wb.saveActiveRequest()}
               onCopyCurl={async () => {
                 const cmd = await api.exportCurlCommand(wb.activeRequest, wb.activeEnvVars, true);
-                await navigator.clipboard?.writeText(cmd);
+                await api.copyTextToClipboard(cmd);
               }}
               onPinBaseline={wb.pinBaseline}
               onClearBaseline={wb.clearBaseline}

@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { applyDocumentLocale, initLocaleFromHost, useLocale } from "../i18n";
+import { ohosSetWindowTheme } from "../services/ohosBridge";
 import { getInitialLocale } from "../services/tauriBridge";
 import type { ThemeMode } from "../types/api";
 
@@ -25,6 +26,7 @@ export function useThemeLocale() {
 
   useEffect(() => {
     document.documentElement.setAttribute("data-theme", theme);
+    ohosSetWindowTheme(theme);
     try {
       localStorage.setItem(THEME_KEY, theme);
     } catch {

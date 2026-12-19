@@ -59,13 +59,93 @@ jobs:
       - name: Cache Cargo
         uses: Swatinem/rust-cache@v2
         with:
-          workspaces: src-tauri -> target
+          workspaces: . -> target
 
       - name: Run cargo check & cargo test
         run: |
-          cargo check --manifest-path src-tauri/Cargo.toml
-          cargo test --manifest-path src-tauri/Cargo.toml
+          cargo check --workspace
+          cargo test --workspace
 
       - name: Run cargo clippy (-D warnings)
         if: matrix.run_clippy
-        run: cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings
+        run: cargo clippy --workspace --all-targets -- -D warnings
+
+  harmonyos-build:
+    name: HarmonyOS (arm64 HAP)
+    runs-on: ubuntu-22.04
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install system deps
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq libgl1-mesa-dev
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: pnpm
+
+      - name: Build web frontend & sync HarmonyOS rawfile
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm build:harmony
+
+      - name: Setup Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Setup HarmonyOS NEXT CLI & SDK
+        uses: ErBWs/setup-ohos@v2
+        with:
+          version: "6.1.1.280"
+          cache: true
+
+      - name: Setup Rust (OHOS target)
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-unknown-linux-ohos
+
+      - name: Cache Cargo (OHOS)
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: crates/apiforge-ohos
+
+      - name: Compile native HarmonyOS core (libapiforge_ohos.so)
+        env:
+          APIFORGE_ALLOW_DEV_LICENSE_KEY: "1"
+        run: |
+          set -euo pipefail
+          WRAPPER_DIR="$PWD/.ohos-cc"
+          mkdir -p "$WRAPPER_DIR"
+          cat > "$WRAPPER_DIR/ohos-clang" <<EOF
+          #!/usr/bin/env bash
+          exec "$OHOS_NDK_HOME/native/llvm/bin/clang" --target=aarch64-linux-ohos --sysroot="$OHOS_NDK_HOME/native/sysroot" "\$@"
+          EOF
+          chmod +x "$WRAPPER_DIR/ohos-clang"
+
+          export CC_aarch64_unknown_linux_ohos="$WRAPPER_DIR/ohos-clang"
+          export CXX_aarch64_unknown_linux_ohos="$OHOS_NDK_HOME/native/llvm/bin/clang++"
+          export AR_aarch64_unknown_linux_ohos="$OHOS_NDK_HOME/native/llvm/bin/llvm-ar"
+          export CARGO_TARGET_AARCH64_UNKNOWN_LINUX_OHOS_LINKER="$WRAPPER_DIR/ohos-clang"
+
+          cargo build --manifest-path crates/apiforge-ohos/Cargo.toml --target-dir crates/apiforge-ohos/target --release --target aarch64-unknown-linux-ohos
+
+          mkdir -p harmonyos/entry/libs/arm64-v8a
+          cp crates/apiforge-ohos/target/aarch64-unknown-linux-ohos/release/libapiforge_ohos.so \
+             harmonyos/entry/libs/arm64-v8a/libapiforge_ohos.so
+          ls -lh harmonyos/entry/libs/arm64-v8a/libapiforge_ohos.so
+
+      - name: Build HarmonyOS HAP package
+        run: |
+          set -euo pipefail
+          cd harmonyos
+          ohpm install --all || true
+          hvigorw --no-daemon assembleHap --mode module -p product=default

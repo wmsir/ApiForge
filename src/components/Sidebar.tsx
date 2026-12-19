@@ -8,6 +8,8 @@ import { SidebarCollectionCard } from "./SidebarCollectionCard";
 interface SidebarProps {
   dict: I18nDict;
   locale: Locale;
+  mobileOpen?: boolean;
+  onCloseMobile?: () => void;
   workspacePath: string;
   collections: CollectionFile[];
   history: HistoryEntry[];
@@ -26,26 +28,8 @@ interface SidebarProps {
   onClearHistory: () => void;
 }
 
-export function Sidebar({
-  dict,
-  locale,
-  workspacePath,
-  collections,
-  history,
-  activeRequestId,
-  onSelectRequest,
-  onCreateCollection,
-  onCreateRequest,
-  onDuplicateRequest,
-  onDeleteRequest,
-  onRenameCollection,
-  onExportCollection,
-  onRequestTrashCollection,
-  onChooseWorkspace,
-  onOpenImport,
-  onSelectHistory,
-  onClearHistory,
-}: SidebarProps) {
+export function Sidebar(props: SidebarProps) {
+  const { dict, locale, mobileOpen = false, onCloseMobile, workspacePath, collections, history } = props;
   const [tab, setTab] = useState<"collections" | "history">("collections");
   const [expanded, setExpanded] = useState<Record<string, boolean>>({});
   const [addingCol, setAddingCol] = useState(false);
@@ -67,11 +51,8 @@ export function Sidebar({
           r.method.toLowerCase().includes(trimmedQuery) ||
           r.url.toLowerCase().includes(trimmedQuery)
       );
-      if (colMatches) {
-        out.push({ col, requests: matchingReqs.length > 0 ? matchingReqs : col.requests });
-      } else if (matchingReqs.length > 0) {
-        out.push({ col, requests: matchingReqs });
-      }
+      if (colMatches) out.push({ col, requests: matchingReqs.length > 0 ? matchingReqs : col.requests });
+      else if (matchingReqs.length > 0) out.push({ col, requests: matchingReqs });
     }
     return out;
   }, [collections, trimmedQuery]);
@@ -81,183 +62,197 @@ export function Sidebar({
   const submitNewCol = () => {
     const trimmed = newColName.trim();
     if (!trimmed) return;
-    onCreateCollection(trimmed);
+    props.onCreateCollection(trimmed);
     setNewColName("");
     setAddingCol(false);
   };
 
   return (
-    <aside className="w-68 shrink-0 border-e border-slate-800 bg-slate-900 flex flex-col min-h-0 select-none">
-      <div className="p-2.5 border-b border-slate-800 space-y-2">
-        <div className="flex items-center gap-1 bg-slate-950 p-0.5 rounded-lg border border-slate-800">
-          <button
-            type="button"
-            aria-pressed={tab === "collections"}
-            onClick={() => setTab("collections")}
-            className={`flex-1 py-1 text-xs font-medium rounded-md flex items-center justify-center gap-1 cursor-pointer ${
-              tab === "collections" ? "bg-indigo-500 text-white" : "text-slate-400 hover:text-slate-100"
-            }`}
-          >
-            <FolderGit2 className="w-3.5 h-3.5" />
-            <span>{dict.collections}</span>
-          </button>
-          <button
-            type="button"
-            aria-pressed={tab === "history"}
-            onClick={() => setTab("history")}
-            className={`flex-1 py-1 text-xs font-medium rounded-md flex items-center justify-center gap-1 cursor-pointer ${
-              tab === "history" ? "bg-indigo-500 text-white" : "text-slate-400 hover:text-slate-100"
-            }`}
-          >
-            <Clock className="w-3.5 h-3.5" />
-            <span>{dict.history}</span>
-          </button>
-        </div>
-
-        <div className="flex items-center gap-1.5">
-          <button
-            type="button"
-            onClick={onOpenImport}
-            className="flex-1 py-1.5 px-2 rounded-md border border-slate-700 bg-slate-950 hover:border-indigo-500/60 text-xs text-slate-200 flex items-center justify-center gap-1 cursor-pointer"
-          >
-            <Import className="w-3.5 h-3.5 text-indigo-400" />
-            <span className="truncate">{dict.importSpec}</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => setAddingCol((v) => !v)}
-            title={dict.newCollection}
-            aria-label={dict.newCollection}
-            className="p-1.5 rounded-md border border-slate-700 bg-slate-950 hover:border-indigo-500/60 text-slate-300 hover:text-indigo-400 cursor-pointer"
-          >
-            <Plus className="w-3.5 h-3.5" />
-          </button>
-        </div>
-
-        {tab === "collections" && (
-          <div className="flex items-center gap-1.5 px-2 py-1 rounded-md border border-slate-800 bg-slate-950 focus-within:border-indigo-500/60">
-            <Search className="w-3.5 h-3.5 text-slate-500 shrink-0" />
-            <input
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder={dict.searchCollections}
-              aria-label={dict.searchCollections}
-              className="flex-1 min-w-0 bg-transparent text-xs text-slate-200 outline-none placeholder:text-slate-500"
-            />
-            {searchQuery && (
+    <>
+      {mobileOpen && onCloseMobile && (
+        <div
+          aria-hidden="true"
+          onClick={onCloseMobile}
+          className="fixed inset-0 z-40 md:hidden"
+          style={{ backgroundColor: "var(--af-backdrop)" }}
+        />
+      )}
+      <aside
+        className={`${
+          mobileOpen ? "fixed inset-y-0 start-0 z-50 flex shadow-2xl" : "hidden"
+        } md:static md:z-auto md:flex md:shadow-none w-68 max-w-[85vw] shrink-0 border-e border-slate-800 bg-slate-900 flex-col min-h-0 select-none`}
+      >
+        <div className="p-2.5 border-b border-slate-800 space-y-2">
+          <div className="flex items-center gap-1.5">
+            <div className="flex-1 flex items-center gap-1 bg-slate-950 p-0.5 rounded-lg border border-slate-800">
+              {(["collections", "history"] as const).map((t) => (
+                <button
+                  key={t}
+                  type="button"
+                  aria-pressed={tab === t}
+                  onClick={() => setTab(t)}
+                  className={`flex-1 py-1 text-xs font-medium rounded-md flex items-center justify-center gap-1 cursor-pointer ${
+                    tab === t ? "bg-indigo-500 text-white" : "text-slate-400 hover:text-slate-100"
+                  }`}
+                >
+                  {t === "collections" ? <FolderGit2 className="w-3.5 h-3.5" /> : <Clock className="w-3.5 h-3.5" />}
+                  <span>{t === "collections" ? dict.collections : dict.history}</span>
+                </button>
+              ))}
+            </div>
+            {onCloseMobile && (
               <button
                 type="button"
-                onClick={() => setSearchQuery("")}
+                onClick={onCloseMobile}
                 aria-label={dict.close}
-                className="text-slate-500 hover:text-slate-200 cursor-pointer"
+                className="md:hidden p-1.5 rounded-md border border-slate-700 bg-slate-950 text-slate-400 hover:text-slate-100 cursor-pointer"
               >
-                <X className="w-3 h-3" />
+                <X className="w-3.5 h-3.5" />
               </button>
             )}
           </div>
-        )}
 
-        {addingCol && (
-          <div className="flex gap-1">
-            <input
-              value={newColName}
-              onChange={(e) => setNewColName(e.target.value)}
-              onKeyDown={(e) => e.key === "Enter" && submitNewCol()}
-              placeholder={dict.newCollection}
-              aria-label={dict.newCollection}
-              className="flex-1 px-2 py-1 text-xs rounded border border-indigo-500/60 bg-slate-950 text-slate-100 outline-none"
-              autoFocus
-            />
+          <div className="flex items-center gap-1.5">
             <button
               type="button"
-              onClick={submitNewCol}
-              className="px-2 py-1 text-xs rounded bg-indigo-500 text-white cursor-pointer"
+              onClick={props.onOpenImport}
+              className="flex-1 py-1.5 px-2 rounded-md border border-slate-700 bg-slate-950 hover:border-indigo-500/60 text-xs text-slate-200 flex items-center justify-center gap-1 cursor-pointer"
             >
-              {dict.confirm}
+              <Import className="w-3.5 h-3.5 text-indigo-400" />
+              <span className="truncate">{dict.importSpec}</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setAddingCol((v) => !v)}
+              title={dict.newCollection}
+              aria-label={dict.newCollection}
+              className="p-1.5 rounded-md border border-slate-700 bg-slate-950 hover:border-indigo-500/60 text-slate-300 hover:text-indigo-400 cursor-pointer"
+            >
+              <Plus className="w-3.5 h-3.5" />
             </button>
           </div>
-        )}
-      </div>
 
-      <div className="flex-1 overflow-y-auto p-2 space-y-1.5">
-        {tab === "collections" ? (
-          filteredCollections.map(({ col, requests }) => {
-            const open = isExpanded(col.id);
-            return (
-              <SidebarCollectionCard
-                key={col.id}
-                dict={dict}
-                collection={col}
-                requests={requests}
-                open={open}
-                activeRequestId={activeRequestId}
-                onToggleOpen={() => setExpanded((prev) => ({ ...prev, [col.id]: !open }))}
-                onSelectRequest={onSelectRequest}
-                onCreateRequest={onCreateRequest}
-                onDuplicateRequest={onDuplicateRequest}
-                onDeleteRequest={onDeleteRequest}
-                onRenameCollection={onRenameCollection}
-                onExportCollection={onExportCollection}
-                onRequestTrashCollection={onRequestTrashCollection}
+          {tab === "collections" && (
+            <div className="flex items-center gap-1.5 px-2 py-1 rounded-md border border-slate-800 bg-slate-950 focus-within:border-indigo-500/60">
+              <Search className="w-3.5 h-3.5 text-slate-500 shrink-0" />
+              <input
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder={dict.searchCollections}
+                aria-label={dict.searchCollections}
+                className="flex-1 min-w-0 bg-transparent text-xs text-slate-200 outline-none placeholder:text-slate-500"
               />
-            );
-          })
-        ) : (
-          <div className="space-y-1.5">
-            {history.length > 0 && (
+              {searchQuery && (
+                <button
+                  type="button"
+                  onClick={() => setSearchQuery("")}
+                  aria-label={dict.close}
+                  className="text-slate-500 hover:text-slate-200 cursor-pointer"
+                >
+                  <X className="w-3 h-3" />
+                </button>
+              )}
+            </div>
+          )}
+
+          {addingCol && (
+            <div className="flex gap-1">
+              <input
+                value={newColName}
+                onChange={(e) => setNewColName(e.target.value)}
+                onKeyDown={(e) => e.key === "Enter" && submitNewCol()}
+                placeholder={dict.newCollection}
+                aria-label={dict.newCollection}
+                className="flex-1 px-2 py-1 text-xs rounded border border-indigo-500/60 bg-slate-950 text-slate-100 outline-none"
+                autoFocus
+              />
               <button
                 type="button"
-                onClick={onClearHistory}
-                className="w-full py-1 text-[11px] text-slate-400 hover:text-rose-400 border border-slate-800 rounded cursor-pointer"
+                onClick={submitNewCol}
+                className="px-2 py-1 text-xs rounded bg-indigo-500 text-white cursor-pointer"
               >
-                {dict.clearHistory}
+                {dict.confirm}
               </button>
-            )}
-            {history.length === 0 ? (
-              <p className="text-xs text-slate-500 text-center py-6">{dict.noHistory}</p>
-            ) : (
-              history.map((h) => (
-                <button
-                  key={h.id}
-                  type="button"
-                  onClick={() => onSelectHistory(h)}
-                  className="w-full p-2 rounded-lg border border-slate-800 bg-slate-950/60 hover:border-indigo-500/40 text-start space-y-1 cursor-pointer"
-                >
-                  <div className="flex items-center justify-between gap-1">
-                    <span
-                      className={`text-[10px] font-mono font-semibold px-1.5 py-0.5 rounded border ${methodBadgeClass(h.method)}`}
-                    >
-                      {h.method}
-                    </span>
-                    <span
-                      className={`text-[10px] font-mono px-1.5 py-0.5 rounded border ${statusBadgeClass(h.status)}`}
-                    >
-                      {h.status} · {formatMs(h.durationMs, locale)}
-                    </span>
-                  </div>
-                  <div className="text-[11px] font-mono text-slate-300 truncate">{h.url}</div>
-                </button>
-              ))
-            )}
-          </div>
-        )}
-      </div>
+            </div>
+          )}
+        </div>
 
-      <div className="p-2.5 border-t border-slate-800 bg-slate-950/60">
-        <button
-          type="button"
-          onClick={onChooseWorkspace}
-          className="w-full flex items-center gap-2 text-start text-[11px] text-slate-400 hover:text-indigo-400 cursor-pointer"
-          title={workspacePath}
-          aria-label={dict.chooseWorkspace}
-        >
-          <FolderOpen className="w-3.5 h-3.5 shrink-0 text-indigo-400" />
-          <div className="min-w-0 flex-1">
-            <div className="font-medium text-slate-300">{dict.workspaceDir}</div>
-            <div className="font-mono truncate text-[10px] text-slate-500">{workspacePath}</div>
-          </div>
-        </button>
-      </div>
-    </aside>
+        <div className="flex-1 overflow-y-auto p-2 space-y-1.5">
+          {tab === "collections" ? (
+            filteredCollections.map(({ col, requests }) => {
+              const open = isExpanded(col.id);
+              return (
+                <SidebarCollectionCard
+                  key={col.id}
+                  dict={dict}
+                  collection={col}
+                  requests={requests}
+                  open={open}
+                  activeRequestId={props.activeRequestId}
+                  onToggleOpen={() => setExpanded((prev) => ({ ...prev, [col.id]: !open }))}
+                  onSelectRequest={props.onSelectRequest}
+                  onCreateRequest={props.onCreateRequest}
+                  onDuplicateRequest={props.onDuplicateRequest}
+                  onDeleteRequest={props.onDeleteRequest}
+                  onRenameCollection={props.onRenameCollection}
+                  onExportCollection={props.onExportCollection}
+                  onRequestTrashCollection={props.onRequestTrashCollection}
+                />
+              );
+            })
+          ) : (
+            <div className="space-y-1.5">
+              {history.length > 0 && (
+                <button
+                  type="button"
+                  onClick={props.onClearHistory}
+                  className="w-full py-1 text-[11px] text-slate-400 hover:text-rose-400 border border-slate-800 rounded cursor-pointer"
+                >
+                  {dict.clearHistory}
+                </button>
+              )}
+              {history.length === 0 ? (
+                <p className="text-xs text-slate-500 text-center py-6">{dict.noHistory}</p>
+              ) : (
+                history.map((h) => (
+                  <button
+                    key={h.id}
+                    type="button"
+                    onClick={() => props.onSelectHistory(h)}
+                    className="w-full p-2 rounded-lg border border-slate-800 bg-slate-950/60 hover:border-indigo-500/40 text-start space-y-1 cursor-pointer"
+                  >
+                    <div className="flex items-center justify-between gap-1">
+                      <span className={`text-[10px] font-mono font-semibold px-1.5 py-0.5 rounded border ${methodBadgeClass(h.method)}`}>
+                        {h.method}
+                      </span>
+                      <span className={`text-[10px] font-mono px-1.5 py-0.5 rounded border ${statusBadgeClass(h.status)}`}>
+                        {h.status} · {formatMs(h.durationMs, locale)}
+                      </span>
+                    </div>
+                    <div className="text-[11px] font-mono text-slate-300 truncate">{h.url}</div>
+                  </button>
+                ))
+              )}
+            </div>
+          )}
+        </div>
+
+        <div className="p-2.5 border-t border-slate-800 bg-slate-950/60">
+          <button
+            type="button"
+            onClick={props.onChooseWorkspace}
+            className="w-full flex items-center gap-2 text-start text-[11px] text-slate-400 hover:text-indigo-400 cursor-pointer"
+            title={workspacePath}
+            aria-label={dict.chooseWorkspace}
+          >
+            <FolderOpen className="w-3.5 h-3.5 shrink-0 text-indigo-400" />
+            <div className="min-w-0 flex-1">
+              <div className="font-medium text-slate-300">{dict.workspaceDir}</div>
+              <div className="font-mono truncate text-[10px] text-slate-500">{workspacePath}</div>
+            </div>
+          </button>
+        </div>
+      </aside>
+    </>
   );
 }

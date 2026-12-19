@@ -1,14 +1,7 @@
 pub mod commands;
-pub mod error;
-pub mod license;
-pub mod mcp;
-pub mod models;
-pub mod models_ext;
-pub mod models_mcp;
-pub mod net;
-pub mod settings;
-pub mod state;
-pub mod workspace;
+pub use apiforge_core::{
+    error, license, mcp, models, models_ext, models_mcp, net, settings, state, workspace,
+};
 
 use tauri::Manager;
 

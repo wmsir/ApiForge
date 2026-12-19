@@ -1,4 +1,5 @@
 pub mod curl;
+pub mod defaults;
 pub mod env;
 pub mod export;
 mod export_openapi;

@@ -16,26 +16,40 @@ import type {
 import { interpolateRequestSpec, redactSecrets, SECRET_MASK } from "../utils/interpolation";
 import { evaluateJsonPath } from "../utils/jsonPath";
 import * as fb from "./fallbackMock";
+import {
+  isDesktopOrHarmonyRuntime,
+  isOhosRuntime,
+  isTauriRuntime,
+  ohosInvoke,
+  ohosListen,
+  ohosPickFiles,
+  ohosSaveText,
+} from "./ohosBridge";
 
-function inTauri(): boolean {
-  return typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
+function invokeNative<T>(cmd: string, args?: Record<string, unknown>): Promise<T> {
+  return isTauriRuntime() ? invoke<T>(cmd, args) : ohosInvoke<T>(cmd, args);
 }
 
 export async function runCollection(request: CollectionRunRequest): Promise<CollectionRunReport> {
-  if (!inTauri()) return previewRunCollection(request);
-  return invoke<CollectionRunReport>("run_collection", { request });
+  if (!isDesktopOrHarmonyRuntime()) return previewRunCollection(request);
+  return invokeNative<CollectionRunReport>("run_collection", { request });
 }
 
 export async function cancelCollectionRun(runId?: string): Promise<boolean> {
-  if (!inTauri()) return true;
-  return invoke<boolean>("cancel_collection_run", { runId: runId ?? null });
+  if (!isDesktopOrHarmonyRuntime()) return true;
+  return invokeNative<boolean>("cancel_collection_run", { runId: runId ?? null });
 }
 
 export async function subscribeRunnerProgress(
   handler: (progress: CollectionRunProgress) => void
 ): Promise<() => void> {
-  if (!inTauri()) return () => {};
-  return listen<CollectionRunProgress>("apiforge://runner-progress", (ev) => handler(ev.payload));
+  if (isTauriRuntime()) {
+    return listen<CollectionRunProgress>("apiforge://runner-progress", (ev) => handler(ev.payload));
+  }
+  if (isOhosRuntime()) {
+    return ohosListen<CollectionRunProgress>("apiforge://runner-progress", handler);
+  }
+  return () => {};
 }
 
 export async function exportCollectionSpec(
@@ -44,10 +58,10 @@ export async function exportCollectionSpec(
   maskSecrets: boolean,
   fallbackCollection?: CollectionFile
 ): Promise<ExportSpecResult> {
-  if (!inTauri()) {
+  if (!isDesktopOrHarmonyRuntime()) {
     return previewExportCollection(collectionId, format, maskSecrets, fallbackCollection);
   }
-  return invoke<ExportSpecResult>("export_collection_spec", {
+  return invokeNative<ExportSpecResult>("export_collection_spec", {
     collectionId,
     format,
     maskSecrets,
@@ -58,53 +72,62 @@ export async function saveTextWithDialog(
   suggestedFilename: string,
   content: string
 ): Promise<string | null> {
-  if (!inTauri()) {
-    const blob = new Blob([content], { type: "text/plain;charset=utf-8" });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = suggestedFilename;
-    a.click();
-    URL.revokeObjectURL(url);
-    return suggestedFilename;
+  if (isTauriRuntime()) {
+    const picked = await save({ defaultPath: suggestedFilename });
+    if (!picked) return null;
+    return invoke<string>("save_exported_spec", { filePath: picked, content });
   }
-  const picked = await save({ defaultPath: suggestedFilename });
-  if (!picked) return null;
-  return invoke<string>("save_exported_spec", { filePath: picked, content });
+  if (isOhosRuntime()) {
+    return ohosSaveText(suggestedFilename, content);
+  }
+  const blob = new Blob([content], { type: "text/plain;charset=utf-8" });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = suggestedFilename;
+  a.click();
+  URL.revokeObjectURL(url);
+  return suggestedFilename;
 }
 
 export async function pickLocalFile(): Promise<string | null> {
-  if (!inTauri()) return null;
-  const selected = await open({ multiple: false });
-  return typeof selected === "string" ? selected : null;
+  if (isTauriRuntime()) {
+    const selected = await open({ multiple: false });
+    return typeof selected === "string" ? selected : null;
+  }
+  if (isOhosRuntime()) {
+    const paths = await ohosPickFiles({ multiple: false });
+    return paths[0] ?? null;
+  }
+  return null;
 }
 
 export async function listCookies(): Promise<StoredCookie[]> {
-  if (!inTauri()) return fb.previewListCookies();
-  return invoke<StoredCookie[]>("list_cookies");
+  if (!isDesktopOrHarmonyRuntime()) return fb.previewListCookies();
+  return invokeNative<StoredCookie[]>("list_cookies");
 }
 
 export async function upsertCookie(cookie: StoredCookie): Promise<StoredCookie[]> {
-  if (!inTauri()) return fb.previewUpsertCookie(cookie);
-  const res = await invoke<unknown>("upsert_cookie", { cookie });
+  if (!isDesktopOrHarmonyRuntime()) return fb.previewUpsertCookie(cookie);
+  const res = await invokeNative<unknown>("upsert_cookie", { cookie });
   return Array.isArray(res) ? (res as StoredCookie[]) : listCookies();
 }
 
 export async function deleteCookie(id: string): Promise<StoredCookie[]> {
-  if (!inTauri()) return fb.previewDeleteCookie(id);
-  const res = await invoke<unknown>("delete_cookie", { id });
+  if (!isDesktopOrHarmonyRuntime()) return fb.previewDeleteCookie(id);
+  const res = await invokeNative<unknown>("delete_cookie", { id });
   return Array.isArray(res) ? (res as StoredCookie[]) : listCookies();
 }
 
 export async function clearCookies(): Promise<StoredCookie[]> {
-  if (!inTauri()) return fb.previewClearCookies();
-  const res = await invoke<unknown>("clear_cookies");
+  if (!isDesktopOrHarmonyRuntime()) return fb.previewClearCookies();
+  const res = await invokeNative<unknown>("clear_cookies");
   return Array.isArray(res) ? (res as StoredCookie[]) : listCookies();
 }
 
 export async function mockGenerateFromCollection(collectionId: string): Promise<MockServerStatus> {
-  if (!inTauri()) return fb.previewMockGenerateFromCollection(collectionId);
-  return invoke<MockServerStatus>("mock_generate_from_collection", { collectionId });
+  if (!isDesktopOrHarmonyRuntime()) return fb.previewMockGenerateFromCollection(collectionId);
+  return invokeNative<MockServerStatus>("mock_generate_from_collection", { collectionId });
 }
 
 async function previewRunCollection(req: CollectionRunRequest): Promise<CollectionRunReport> {

@@ -1,0 +1,16 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/apiforge-core",
+    "src-tauri",
+]
+exclude = [
+    "crates/apiforge-ohos",
+]
+
+[profile.release]
+panic = "abort"
+codegen-units = 1
+lto = "thin"
+opt-level = "s"
+strip = true

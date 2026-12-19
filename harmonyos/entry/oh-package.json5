@@ -1,0 +1,11 @@
+{
+  "name": "entry",
+  "version": "0.2.1",
+  "description": "ApiForge Entry Module",
+  "main": "",
+  "author": "fwpt.cn",
+  "license": "Proprietary",
+  "dependencies": {
+    "libapiforge_ohos.so": "file:./src/main/cpp/types/libapiforge_ohos"
+  }
+}

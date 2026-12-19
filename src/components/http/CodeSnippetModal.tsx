@@ -1,6 +1,7 @@
 import { Check, Code2, Copy, ShieldCheck, X } from "lucide-react";
 import { useEffect, useId, useMemo, useState } from "react";
 import type { I18nDict } from "../../i18n";
+import { copyTextToClipboard } from "../../services/tauriBridge";
 import type { EnvVariable, HttpRequestSpec } from "../../types/api";
 import {
   CODE_TARGETS,
@@ -40,7 +41,7 @@ export function CodeSnippetModal({
   );
 
   const handleCopy = async () => {
-    await navigator.clipboard?.writeText(snippet);
+    await copyTextToClipboard(snippet);
     setCopied(true);
     setTimeout(() => setCopied(false), 1600);
   };

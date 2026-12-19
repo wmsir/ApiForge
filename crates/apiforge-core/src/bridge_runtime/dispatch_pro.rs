@@ -1,0 +1,162 @@
+use std::sync::Arc;
+
+use serde::Deserialize;
+use serde_json::{json, Value};
+
+use crate::error::ApiForgeError;
+use crate::models::{BenchmarkConfig, MockRule};
+use crate::net::http_exec::apply_runtime_http_settings;
+use crate::net::mock_server::generate_rules_from_collection;
+use crate::state::AppState;
+use crate::workspace::yaml_store;
+
+use super::dispatch::{parse_args, to_val};
+use super::{
+    push_control_to_clients, ClientMap, BENCHMARK_PROGRESS_EVENT, MOCK_HIT_EVENT, PROXY_ENTRY_EVENT,
+};
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct PortArgs {
+    port: u16,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct MockUpdateRulesArgs {
+    rules: Vec<MockRule>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct MockGenerateArgs {
+    collection_id: String,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct RunBenchmarkArgs {
+    config: BenchmarkConfig,
+    #[serde(default)]
+    channel_id: String,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct CancelBenchmarkArgs {
+    run_id: String,
+}
+
+pub(crate) async fn dispatch_pro_command(
+    state: Arc<AppState>,
+    clients: ClientMap,
+    client_id: &str,
+    cmd: &str,
+    args: &Value,
+) -> Option<Result<Value, ApiForgeError>> {
+    match cmd {
+        "proxy_start" => Some(
+            async {
+                let a: PortArgs = parse_args(args.clone())?;
+                state.license.require_pro(&["proxy_start"])?;
+                state
+                    .proxy
+                    .set_exclude_hosts(state.settings.get().proxy_exclude_hosts);
+                let c_emit = Arc::clone(&clients);
+                let status = state
+                    .proxy
+                    .start(a.port, move |entry| {
+                        push_control_to_clients(&c_emit, None, PROXY_ENTRY_EVENT, json!(entry));
+                    })
+                    .await?;
+                to_val(status)
+            }
+            .await,
+        ),
+        "proxy_stop" => {
+            state.proxy.stop();
+            Some(to_val(state.proxy.status()))
+        }
+        "proxy_status" => Some(to_val(state.proxy.status())),
+        "proxy_list_entries" => Some(to_val(state.proxy.list_entries())),
+        "proxy_clear_entries" => {
+            state.proxy.clear_entries();
+            Some(to_val(state.proxy.status()))
+        }
+        "mock_start" => Some(
+            async {
+                let a: PortArgs = parse_args(args.clone())?;
+                state.license.require_pro(&["mock_start"])?;
+                let c_emit = Arc::clone(&clients);
+                let status = state
+                    .mock
+                    .start(a.port, move |rule_id, hit_count| {
+                        push_control_to_clients(
+                            &c_emit,
+                            None,
+                            MOCK_HIT_EVENT,
+                            json!({ "ruleId": rule_id, "hitCount": hit_count }),
+                        );
+                    })
+                    .await?;
+                to_val(status)
+            }
+            .await,
+        ),
+        "mock_stop" => {
+            state.mock.stop();
+            Some(to_val(state.mock.status()))
+        }
+        "mock_status" => Some(to_val(state.mock.status())),
+        "mock_update_rules" => Some((|| {
+            let a: MockUpdateRulesArgs = parse_args(args.clone())?;
+            to_val(state.mock.update_rules(a.rules))
+        })()),
+        "mock_generate_from_collection" => Some((|| {
+            let a: MockGenerateArgs = parse_args(args.clone())?;
+            state
+                .license
+                .require_pro(&["mock_generate_from_collection"])?;
+            let root = state.workspace_root();
+            yaml_store::ensure_workspace_dir(&root)?;
+            let cols = yaml_store::list_collections(&root)?;
+            let col = cols
+                .into_iter()
+                .find(|c| c.id == a.collection_id || c.file_name == a.collection_id)
+                .ok_or_else(|| {
+                    ApiForgeError::Workspace(format!("collection not found: {}", a.collection_id))
+                })?;
+            let generated = generate_rules_from_collection(&col);
+            to_val(state.mock.merge_rules(generated))
+        })()),
+        "run_benchmark" => Some(
+            async {
+                let mut a: RunBenchmarkArgs = parse_args(args.clone())?;
+                state.license.require_pro(&["run_benchmark"])?;
+                let settings = state.settings.get();
+                apply_runtime_http_settings(&mut a.config.request, &settings);
+                let c_emit = Arc::clone(&clients);
+                let cid = client_id.to_string();
+                let ch_id = a.channel_id;
+                let report = state
+                    .benchmark
+                    .run(a.config, move |progress| {
+                        push_control_to_clients(
+                            &c_emit,
+                            Some(&cid),
+                            BENCHMARK_PROGRESS_EVENT,
+                            json!({ "channelId": ch_id, "progress": progress }),
+                        );
+                    })
+                    .await?;
+                to_val(report)
+            }
+            .await,
+        ),
+        "cancel_benchmark" => Some((|| {
+            let a: CancelBenchmarkArgs = parse_args(args.clone())?;
+            to_val(state.benchmark.cancel(&a.run_id))
+        })()),
+        _ => None,
+    }
+}

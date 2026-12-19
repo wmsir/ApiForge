@@ -15,6 +15,8 @@ use crate::net::sse::SseManager;
 use crate::net::websocket::WebSocketManager;
 use crate::settings::SettingsStore;
 
+pub use crate::net::http_exec::{apply_runtime_http_settings, execute_and_record_history};
+
 const MAX_HISTORY: usize = 200;
 const APP_DATA_FOLDER: &str = "cn.fwpt.apiforge";
 
@@ -55,10 +57,17 @@ pub fn fallback_user_data_dir() -> PathBuf {
                 return path.join(".local").join("share").join(APP_DATA_FOLDER);
             }
         }
+        #[cfg(target_env = "ohos")]
+        {
+            return PathBuf::from("/data/storage/el2/base/haps/entry/files").join(APP_DATA_FOLDER);
+        }
     }
-    std::env::current_dir()
-        .unwrap_or_else(|_| PathBuf::from("."))
-        .join(".apiforge-data")
+    #[cfg(not(target_env = "ohos"))]
+    {
+        std::env::current_dir()
+            .unwrap_or_else(|_| PathBuf::from("."))
+            .join(".apiforge-data")
+    }
 }
 
 /// Returns the legacy temp-dir workspace location used by early versions prior to persistent migration.

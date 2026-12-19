@@ -7,8 +7,18 @@ dist-ssr/
 
 # Rust / Tauri build artifacts
 src-tauri/target/
+crates/apiforge-ohos/target/
 target/
 src-tauri/gen/schemas/
+
+# HarmonyOS build & staging artifacts
+harmonyos/build/
+harmonyos/entry/build/
+harmonyos/.hvigor/
+harmonyos/oh_modules/
+harmonyos/entry/libs/
+harmonyos/entry/src/main/resources/rawfile/web/
+.ohos-cc/
 
 # OS / IDE files
 .DS_Store

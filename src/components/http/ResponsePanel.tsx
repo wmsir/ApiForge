@@ -11,7 +11,7 @@ import {
 } from "lucide-react";
 import { useDeferredValue, useEffect, useMemo, useState } from "react";
 import { fmt, type I18nDict, type Locale } from "../../i18n";
-import { extractErrorMessage, saveTextWithDialog } from "../../services/tauriBridge";
+import { copyTextToClipboard, extractErrorMessage, saveTextWithDialog } from "../../services/tauriBridge";
 import type { ExtractedVarResult, HttpResponseData } from "../../types/api";
 import {
   filterLines,
@@ -128,7 +128,7 @@ export function ResponsePanel({
   const handleCopyBody = async () => {
     try {
       const content = tab === "raw" ? response.body : jsonInfo.formatted || response.body;
-      await navigator.clipboard?.writeText(content);
+      await copyTextToClipboard(content);
       setCopiedBody(true);
       setTimeout(() => setCopiedBody(false), 1500);
     } catch (err) {

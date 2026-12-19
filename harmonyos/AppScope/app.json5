@@ -1,0 +1,10 @@
+{
+  "app": {
+    "bundleName": "cn.fwpt.apiforge",
+    "vendor": "fwpt.cn",
+    "versionCode": 201000,
+    "versionName": "0.2.1",
+    "icon": "$media:app_icon",
+    "label": "$string:app_name"
+  }
+}

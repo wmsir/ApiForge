@@ -1,4 +1,5 @@
 import { fmt, getDict } from "../i18n";
+import { isOhosRuntime } from "./ohosBridge";
 
 const FWPT_LICENSE_API = "https://fwpt.cn/api/v1/inquiry/license";
 const APIFORGE_DEVICE_KEY = "apiforge_device_id_v1";
@@ -20,13 +21,15 @@ function getApiForgeDeviceMeta(): { deviceId: string; deviceName: string; platfo
     deviceId = `af-ephemeral-${Date.now().toString(36)}`;
   }
   const ua = typeof navigator !== "undefined" ? navigator.userAgent || "" : "";
-  const platform = /Windows/i.test(ua)
-    ? "windows"
-    : /Macintosh|Mac OS/i.test(ua)
-      ? "macos"
-      : /Linux/i.test(ua)
-        ? "linux"
-        : "desktop";
+  const platform = isOhosRuntime()
+    ? "harmonyos"
+    : /Windows/i.test(ua)
+      ? "windows"
+      : /Macintosh|Mac OS/i.test(ua)
+        ? "macos"
+        : /Linux/i.test(ua)
+          ? "linux"
+          : "desktop";
   return { deviceId, deviceName: `ApiForge (${platform})-${deviceId.slice(-6)}`, platform };
 }
 

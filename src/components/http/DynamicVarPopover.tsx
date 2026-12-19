@@ -1,6 +1,7 @@
 import { Check, Sparkles } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import type { I18nDict } from "../../i18n";
+import { copyTextToClipboard } from "../../services/tauriBridge";
 import type { Locale } from "../../types/api";
 import { DYNAMIC_VAR_SPECS } from "../../utils/interpolation";
 
@@ -65,7 +66,7 @@ export function DynamicVarPopover({
 
   const handlePick = async (token: string) => {
     onSelect?.(token);
-    await navigator.clipboard?.writeText(token);
+    await copyTextToClipboard(token);
     setCopiedToken(token);
     setTimeout(() => setCopiedToken((cur) => (cur === token ? null : cur)), 1200);
   };

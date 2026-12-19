@@ -8,7 +8,7 @@ import {
   mcpServerStop,
   mcpServerUpdateConfig,
 } from "../../services/mcpBridge";
-import { extractErrorMessage } from "../../services/tauriBridge";
+import { copyTextToClipboard, extractErrorMessage } from "../../services/tauriBridge";
 import type { McpAuditEntry, McpServerConfig, McpServerStatus } from "../../types/mcp";
 import { maskMcpToken } from "./McpConfigSnippets";
 import { McpServerAuditLog } from "./McpServerAuditLog";
@@ -106,10 +106,7 @@ export function McpServerPanel({
 
   const handleCopyText = async (value: string, markToken = false) => {
     try {
-      if (!navigator.clipboard?.writeText) {
-        throw new Error("Clipboard unavailable");
-      }
-      await navigator.clipboard.writeText(value);
+      await copyTextToClipboard(value, true);
       if (markToken) {
         if (copyTimerRef.current !== null) window.clearTimeout(copyTimerRef.current);
         setCopiedToken(true);

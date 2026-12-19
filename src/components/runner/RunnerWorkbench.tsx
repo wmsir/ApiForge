@@ -142,7 +142,7 @@ export function RunnerWorkbench({
 
   const handleCopyReport = async () => {
     if (!reportContent) return;
-    await navigator.clipboard?.writeText(reportContent);
+    await api.copyTextToClipboard(reportContent);
     onNotify(dict.copied);
   };
 

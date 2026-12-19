@@ -8,6 +8,7 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
+    "build:harmony": "pnpm build && node scripts/sync-harmony-web.mjs",
     "preview": "vite preview",
     "typecheck": "tsc --noEmit",
     "guardrails": "node scripts/check-guardrails.mjs",

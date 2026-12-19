@@ -1,0 +1,14 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "version": "0.2.1",
+  "identifier": "cn.fwpt.apiforge",
+  "app": {
+    "windows": [
+      {
+        "label": "main",
+        "title": "ApiForge",
+        "decorations": true
+      }
+    ]
+  }
+}

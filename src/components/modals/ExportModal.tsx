@@ -55,7 +55,7 @@ export function ExportModal({
 
   const handleCopy = async () => {
     if (!result) return;
-    await navigator.clipboard?.writeText(result.content);
+    await api.copyTextToClipboard(result.content);
     setCopied(true);
     setTimeout(() => setCopied(false), 1600);
   };

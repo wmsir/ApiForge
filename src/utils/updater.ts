@@ -1,9 +1,6 @@
 import { relaunch } from "@tauri-apps/plugin-process";
 import { check, type DownloadEvent, type Update } from "@tauri-apps/plugin-updater";
-
-interface TauriGlobalWindow {
-  __TAURI_INTERNALS__?: unknown;
-}
+import { isOhosRuntime, isTauriRuntime } from "../services/ohosBridge";
 
 export interface UpdateDownloadProgress {
   downloadedBytes: number;
@@ -13,11 +10,9 @@ export interface UpdateDownloadProgress {
 
 export type AppUpdateHandle = Update;
 
-/** Auto-update is available inside the Tauri desktop runtime (Windows / macOS / Linux). */
+/** Auto-update is available inside the desktop runtime (Windows / macOS / Linux) only. */
 export function updaterSupported(): boolean {
-  if (typeof window === "undefined") return false;
-  const win = window as unknown as TauriGlobalWindow;
-  return typeof win.__TAURI_INTERNALS__ !== "undefined";
+  return isTauriRuntime() && !isOhosRuntime();
 }
 
 export async function checkForAppUpdate(): Promise<AppUpdateHandle | null> {

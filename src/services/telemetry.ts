@@ -1,5 +1,5 @@
 import type { RuntimeInfo } from "../types/api";
-import { isTauriRuntime } from "./tauriBridge";
+import { isOhosRuntime, isTauriRuntime } from "./ohosBridge";
 
 export const FWPT_DEVICE_PING_URL = "https://fwpt.cn/api/v1/inquiry/device-ping";
 export const TELEMETRY_INITIAL_DELAY_MS = 5000;
@@ -79,10 +79,12 @@ export function setTelemetryOptOut(optOut: boolean): void {
 
 function detectOs(rawOs: string | undefined): string {
   const p = (rawOs ?? "").trim().toLowerCase();
+  if (p === "harmonyos" || p === "ohos" || p.includes("harmony")) return "harmonyos";
   if (p === "windows" || p === "macos" || p === "linux") return p;
   if (p.includes("win")) return "windows";
   if (p.includes("mac") || p.includes("darwin")) return "macos";
   if (p.includes("linux")) return "linux";
+  if (isOhosRuntime()) return "harmonyos";
   const ua = typeof navigator !== "undefined" ? navigator.userAgent : "";
   if (/Windows/i.test(ua)) return "windows";
   if (/Macintosh|Mac OS/i.test(ua)) return "macos";
@@ -92,6 +94,7 @@ function detectOs(rawOs: string | undefined): string {
 
 function detectChannel(os: string, rawChannel?: string): string {
   if (rawChannel && rawChannel !== "direct") return rawChannel;
+  if (isOhosRuntime()) return "harmonyos";
   if (isTauriRuntime()) {
     if (os === "windows" || os === "macos" || os === "linux") return `desktop-${os}`;
     return "desktop";

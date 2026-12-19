@@ -1,0 +1,28 @@
+[package]
+name = "apiforge-core"
+version = "0.2.1"
+description = "Tauri-free pure-Rust core engine for ApiForge — HTTP/GraphQL, WebSocket/SSE, capture proxy, mock server, benchmark, MCP, YAML workspace, and HarmonyOS bridge runtime."
+authors = ["fwpt.cn <admin@fwpt.cn>"]
+edition = "2021"
+
+[dependencies]
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "json", "stream", "gzip", "brotli", "deflate"] }
+tokio = { version = "1", features = ["rt-multi-thread", "sync", "net", "time", "io-util", "macros"] }
+tokio-tungstenite = { version = "0.26", default-features = false, features = ["connect", "rustls-tls-webpki-roots"] }
+futures-util = "0.3"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+serde_yaml = "0.9"
+url = "2"
+uuid = { version = "1", features = ["v4"] }
+regex = "1"
+thiserror = "2"
+ed25519-dalek = "2"
+log = "0.4"
+sys-locale = "0.3"
+
+[target.'cfg(not(any(target_os = "android", target_os = "ios", target_env = "ohos")))'.dependencies]
+trash = "5"
+
+[dev-dependencies]
+tempfile = "3"

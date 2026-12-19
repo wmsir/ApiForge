@@ -1,7 +1,7 @@
 import { Check, Copy, Eye, EyeOff, Lock, Terminal, Wrench } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { I18nDict } from "../../i18n";
-import { extractErrorMessage } from "../../services/tauriBridge";
+import { copyTextToClipboard, extractErrorMessage } from "../../services/tauriBridge";
 import type { McpServerConfig } from "../../types/mcp";
 import {
   buildMcpConfigSnippet,
@@ -48,10 +48,7 @@ export function McpServerQuickConfig({
 
   const handleCopy = async () => {
     try {
-      if (!navigator.clipboard?.writeText) {
-        throw new Error("Clipboard unavailable");
-      }
-      await navigator.clipboard.writeText(copySnippet);
+      await copyTextToClipboard(copySnippet, true);
       if (copyTimerRef.current !== null) window.clearTimeout(copyTimerRef.current);
       setCopied(true);
       onNotify(dict.copied);

@@ -1,0 +1,16 @@
+{
+  "string": [
+    {
+      "name": "module_desc",
+      "value": "ApiForge API Workbench"
+    },
+    {
+      "name": "EntryAbility_desc",
+      "value": "ApiForge Main Window"
+    },
+    {
+      "name": "EntryAbility_label",
+      "value": "ApiForge"
+    }
+  ]
+}

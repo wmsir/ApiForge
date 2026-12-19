@@ -1,7 +1,7 @@
 import { Check, Copy } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { I18nDict, Locale } from "../../i18n";
-import { extractErrorMessage } from "../../services/tauriBridge";
+import { copyTextToClipboard, extractErrorMessage } from "../../services/tauriBridge";
 import type { McpClientCallResult } from "../../types/mcp";
 import { formatBytes, formatMs, parseAndFormatJson } from "../../utils/format";
 
@@ -65,11 +65,8 @@ export function McpResultCard({ dict, locale, result, onNotify }: McpResultCardP
 
   const handleCopy = async () => {
     try {
-      if (!navigator.clipboard?.writeText) {
-        throw new Error("Clipboard unavailable");
-      }
       const copyPayload = isPreviewClipped ? rawText : displayText;
-      await navigator.clipboard.writeText(copyPayload);
+      await copyTextToClipboard(copyPayload, true);
       if (copyTimerRef.current !== null) window.clearTimeout(copyTimerRef.current);
       setCopied(true);
       onNotify(dict.copied);

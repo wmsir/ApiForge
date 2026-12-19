@@ -7,6 +7,7 @@ import {
   Globe,
   Languages,
   ListChecks,
+  Menu,
   Moon,
   Radio,
   Server,
@@ -38,6 +39,8 @@ interface TopBarProps {
   onOpenLicense: () => void;
   onOpenSettings: () => void;
   isPreview: boolean;
+  mobileSidebarOpen?: boolean;
+  onToggleMobileSidebar?: () => void;
 }
 
 export function TopBar({
@@ -55,6 +58,8 @@ export function TopBar({
   onOpenLicense,
   onOpenSettings,
   isPreview,
+  mobileSidebarOpen = false,
+  onToggleMobileSidebar,
 }: TopBarProps) {
   const isPro = license.state === "active";
   const modes: { id: WorkbenchMode; label: string; icon: typeof Globe; pro?: boolean }[] = [
@@ -79,9 +84,21 @@ export function TopBar({
   return (
     <header className="h-12 shrink-0 border-b border-slate-800 bg-slate-900 px-3 flex items-center justify-between gap-2 select-none">
       <div className="flex items-center gap-2.5 min-w-0">
+        {onToggleMobileSidebar && (
+          <button
+            type="button"
+            onClick={onToggleMobileSidebar}
+            title={dict.collections}
+            aria-label={dict.collections}
+            aria-expanded={mobileSidebarOpen}
+            className="md:hidden h-7 w-7 rounded-md border border-slate-700 bg-slate-950 text-slate-300 hover:text-indigo-400 flex items-center justify-center shrink-0 cursor-pointer"
+          >
+            <Menu className="w-4 h-4" />
+          </button>
+        )}
         <img src="./app-icon.png" alt="ApiForge" className="w-7 h-7 rounded-lg shadow-xs shrink-0" />
         <div className="flex items-baseline gap-1.5 shrink-0">
-          <span className="font-semibold text-sm tracking-tight text-slate-100">
+          <span className="font-semibold text-sm tracking-tight text-slate-100 hidden sm:inline">
             {dict.appName}
           </span>
           <span className="text-[11px] text-slate-500 hidden xl:inline">{dict.appSubtitle}</span>
