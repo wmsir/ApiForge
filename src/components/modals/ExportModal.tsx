@@ -1,5 +1,5 @@
 import { Check, Copy, Download, FileOutput, ShieldCheck, X } from "lucide-react";
-import { useEffect, useId, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import type { I18nDict } from "../../i18n";
 import * as api from "../../services/tauriBridge";
 import type { CollectionFile, ExportFormat, ExportSpecResult } from "../../types/api";
@@ -29,6 +29,13 @@ export function ExportModal({
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [copied, setCopied] = useState(false);
+  const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
+    };
+  }, []);
 
   const selectedCol = collections.find((c) => c.id === collectionId) ?? collections[0];
 
@@ -55,9 +62,17 @@ export function ExportModal({
 
   const handleCopy = async () => {
     if (!result) return;
-    await api.copyTextToClipboard(result.content);
-    setCopied(true);
-    setTimeout(() => setCopied(false), 1600);
+    try {
+      await api.copyTextToClipboard(result.content);
+      setCopied(true);
+      if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
+      copyTimerRef.current = setTimeout(() => {
+        copyTimerRef.current = null;
+        setCopied(false);
+      }, 1600);
+    } catch (err: unknown) {
+      onNotify(api.extractErrorMessage(err));
+    }
   };
 
   const handleSave = async () => {

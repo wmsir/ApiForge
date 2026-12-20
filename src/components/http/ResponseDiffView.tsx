@@ -1,5 +1,6 @@
+import { useVirtualizer } from "@tanstack/react-virtual";
 import { CheckCircle2, Maximize2, Pin, Trash2 } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { fmt, formatNumberLocale, type I18nDict, type Locale } from "../../i18n";
 import { statusBadgeClass } from "../../utils/format";
 import { computeLineDiff } from "../../utils/textDiff";
@@ -37,6 +38,7 @@ export function ResponseDiffView({
   onClearBaseline,
 }: ResponseDiffViewProps) {
   const [showAllLines, setShowAllLines] = useState(false);
+  const scrollRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     setShowAllLines(false);
@@ -53,6 +55,13 @@ export function ResponseDiffView({
       ? diff.lines
       : diff.lines.slice(0, MAX_DIFF_LINES);
   }, [diff, showAllLines]);
+
+  const virtualizer = useVirtualizer({
+    count: visibleLines.length,
+    getScrollElement: () => scrollRef.current,
+    estimateSize: () => 22,
+    overscan: 20,
+  });
 
   if (!baseline || !diff) {
     return (
@@ -131,28 +140,50 @@ export function ResponseDiffView({
               </button>
             </div>
           )}
-          <div className="flex-1 overflow-auto font-mono text-xs leading-relaxed">
-            {visibleLines.map((line, idx) => {
-              const rowCls =
-                line.type === "added"
-                  ? "bg-emerald-950/60 text-emerald-300"
-                  : line.type === "removed"
-                    ? "bg-rose-950/60 text-rose-300"
-                    : "text-slate-300";
-              const sign = line.type === "added" ? "+" : line.type === "removed" ? "-" : " ";
-              return (
-                <div key={idx} className={`flex px-2 py-0.5 ${rowCls}`}>
-                  <span className="w-8 shrink-0 text-right pr-2 text-slate-500 select-none">
-                    {line.oldLineNum ?? ""}
-                  </span>
-                  <span className="w-8 shrink-0 text-right pr-2 text-slate-500 select-none">
-                    {line.newLineNum ?? ""}
-                  </span>
-                  <span className="w-4 shrink-0 font-bold select-none">{sign}</span>
-                  <span className="whitespace-pre-wrap break-all flex-1">{line.text}</span>
-                </div>
-              );
-            })}
+          <div ref={scrollRef} className="flex-1 overflow-auto font-mono text-xs leading-relaxed">
+            <div
+              style={{
+                height: `${virtualizer.getTotalSize()}px`,
+                width: "100%",
+                position: "relative",
+              }}
+            >
+              {virtualizer.getVirtualItems().map((row) => {
+                const line = visibleLines[row.index];
+                if (!line) return null;
+                const rowCls =
+                  line.type === "added"
+                    ? "bg-emerald-950/60 text-emerald-300"
+                    : line.type === "removed"
+                      ? "bg-rose-950/60 text-rose-300"
+                      : "text-slate-300";
+                const sign = line.type === "added" ? "+" : line.type === "removed" ? "-" : " ";
+                return (
+                  <div
+                    key={row.key}
+                    data-index={row.index}
+                    ref={virtualizer.measureElement}
+                    style={{
+                      position: "absolute",
+                      top: 0,
+                      left: 0,
+                      width: "100%",
+                      transform: `translateY(${row.start}px)`,
+                    }}
+                    className={`flex px-2 py-0.5 ${rowCls}`}
+                  >
+                    <span className="w-8 shrink-0 text-right pr-2 text-slate-500 select-none">
+                      {line.oldLineNum ?? ""}
+                    </span>
+                    <span className="w-8 shrink-0 text-right pr-2 text-slate-500 select-none">
+                      {line.newLineNum ?? ""}
+                    </span>
+                    <span className="w-4 shrink-0 font-bold select-none">{sign}</span>
+                    <span className="whitespace-pre-wrap break-all flex-1">{line.text}</span>
+                  </div>
+                );
+              })}
+            </div>
           </div>
         </div>
       )}

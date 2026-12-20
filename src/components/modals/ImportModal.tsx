@@ -1,6 +1,7 @@
 import { FolderOpen, X } from "lucide-react";
 import { useEffect, useId, useRef, useState } from "react";
 import type { I18nDict } from "../../i18n";
+import { extractErrorMessage } from "../../services/tauriBridge";
 
 interface ImportModalProps {
   dict: I18nDict;
@@ -21,17 +22,24 @@ export function ImportModal({
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const [raw, setRaw] = useState(initialContent);
   const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    if (initialContent) setRaw(initialContent);
+    if (initialContent) {
+      setRaw(initialContent);
+      setError(null);
+    }
   }, [initialContent]);
 
   const run = async (fn: () => Promise<void>) => {
     if (!raw.trim()) return;
     setBusy(true);
+    setError(null);
     try {
       await fn();
       onClose();
+    } catch (err) {
+      setError(extractErrorMessage(err));
     } finally {
       setBusy(false);
     }
@@ -39,8 +47,13 @@ export function ImportModal({
 
   const handleFileChange = async (file: File | undefined) => {
     if (!file) return;
-    const text = await file.text();
-    setRaw(text);
+    setError(null);
+    try {
+      const text = await file.text();
+      setRaw(text);
+    } catch (err) {
+      setError(extractErrorMessage(err));
+    }
   };
 
   return (
@@ -85,12 +98,23 @@ export function ImportModal({
           />
           <textarea
             value={raw}
-            onChange={(e) => setRaw(e.target.value)}
+            onChange={(e) => {
+              setRaw(e.target.value);
+              if (error) setError(null);
+            }}
             rows={12}
             placeholder={dict.importPlaceholder}
             aria-label={dict.importTitle}
             className="w-full p-3 text-xs font-mono rounded-lg border border-slate-700 bg-slate-950 text-slate-100 outline-none focus:border-indigo-500"
           />
+          {error && (
+            <div
+              role="alert"
+              className="p-2.5 rounded-lg border border-rose-500/40 bg-rose-950 text-rose-300 text-xs font-mono break-all"
+            >
+              {error}
+            </div>
+          )}
           <div className="flex items-center justify-between gap-2 flex-wrap">
             <button
               type="button"

@@ -3,28 +3,12 @@ import { listen } from "@tauri-apps/api/event";
 import { open } from "@tauri-apps/plugin-dialog";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { DEFAULT_SETTINGS } from "../data/defaults";
+import { getDict } from "../i18n";
 import type {
-  AppInfo,
-  AppSettings,
-  AuthConfig,
-  BenchmarkConfig,
-  BenchmarkProgress,
-  BenchmarkReport,
-  CollectionFile,
-  EnvVariable,
-  EnvironmentsFile,
-  HistoryEntry,
-  HttpRequestSpec,
-  HttpResponseData,
-  KeyValueItem,
-  LicenseStatus,
-  MockRule,
-  MockServerStatus,
-  ProxyStatus,
-  ProxyTrafficEntry,
-  RuntimeInfo,
-  StreamFrame,
-  WorkspaceSnapshot,
+  AppInfo, AppSettings, AuthConfig, BenchmarkConfig, BenchmarkProgress, BenchmarkReport,
+  CollectionFile, EnvVariable, EnvironmentsFile, HistoryEntry, HttpRequestSpec, HttpResponseData,
+  KeyValueItem, LicenseStatus, MockRule, MockServerStatus, ProxyStatus, ProxyTrafficEntry,
+  RuntimeInfo, StreamFrame, WorkspaceSnapshot,
 } from "../types/api";
 import { buildCurlClient, parseCurlClient } from "../utils/curl";
 import * as fb from "./fallbackMock";
@@ -53,12 +37,21 @@ async function listenNative<T>(eventName: string, handler: (payload: T) => void)
 }
 
 export function extractErrorMessage(err: unknown): string {
-  if (typeof err === "string") return err;
-  if (err && typeof err === "object") {
+  let code = "";
+  let message = "";
+  if (typeof err === "string") {
+    message = err;
+  } else if (err && typeof err === "object") {
     const rec = err as Record<string, unknown>;
-    if (typeof rec.message === "string") return rec.message;
+    if (typeof rec.code === "string") code = rec.code;
+    message = typeof rec.message === "string" ? rec.message : String(err);
+  } else {
+    message = String(err);
   }
-  return String(err);
+  if (code === "PRO_REQUIRED" || /pro license required/i.test(message)) {
+    return getDict().proLockedTitle;
+  }
+  return message;
 }
 
 export function getAppInfo(): Promise<AppInfo> {
@@ -150,7 +143,8 @@ export function sendHttpRequest(
   request: HttpRequestSpec,
   envVariables: EnvVariable[],
   collectionAuth?: AuthConfig | null,
-  collectionHeaders?: KeyValueItem[] | null
+  collectionHeaders?: KeyValueItem[] | null,
+  requestId?: string
 ): Promise<HttpResponseData> {
   return route(
     "send_http_request",
@@ -159,6 +153,7 @@ export function sendHttpRequest(
       envVariables,
       collectionAuth: collectionAuth ?? null,
       collectionHeaders: collectionHeaders ?? null,
+      requestId: requestId ?? null,
     },
     () => fb.previewSendHttp(request, envVariables, collectionAuth, collectionHeaders)
   );

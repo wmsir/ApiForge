@@ -86,6 +86,37 @@ pub async fn execute_and_record_history(
     Ok(response)
 }
 
+struct HttpCancelGuard<'a> {
+    state: &'a AppState,
+    request_id: String,
+}
+
+impl Drop for HttpCancelGuard<'_> {
+    fn drop(&mut self) {
+        self.state.unregister_http_cancel(&self.request_id);
+    }
+}
+
+pub async fn execute_and_record_history_cancellable(
+    state: &AppState,
+    request: HttpRequestSpec,
+    env_variables: Vec<EnvVariable>,
+    request_id: Option<String>,
+) -> Result<HttpResponseData, ApiForgeError> {
+    let Some(req_id) = request_id.filter(|s| !s.trim().is_empty()) else {
+        return execute_and_record_history(state, request, env_variables).await;
+    };
+    let rx = state.register_http_cancel(req_id.clone());
+    let _guard = HttpCancelGuard {
+        state,
+        request_id: req_id,
+    };
+    tokio::select! {
+        res = execute_and_record_history(state, request, env_variables) => res,
+        _ = rx => Err(ApiForgeError::Http("Request cancelled".into())),
+    }
+}
+
 pub async fn run_collection_with_progress<F>(
     state: &AppState,
     mut request: CollectionRunRequest,

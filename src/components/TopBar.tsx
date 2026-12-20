@@ -82,8 +82,8 @@ export function TopBar({
     theme === "light" ? dict.themeLight : theme === "eyecare" ? dict.themeEyecare : dict.themeDark;
 
   return (
-    <header className="h-12 shrink-0 border-b border-slate-800 bg-slate-900 px-3 flex items-center justify-between gap-2 select-none">
-      <div className="flex items-center gap-2.5 min-w-0">
+    <header className="h-12 shrink-0 border-b border-slate-800 bg-slate-900 px-2 xl:px-3 flex items-center justify-between gap-1.5 xl:gap-2 select-none">
+      <div className="flex items-center gap-1.5 xl:gap-2.5 shrink-0">
         {onToggleMobileSidebar && (
           <button
             type="button"
@@ -96,21 +96,26 @@ export function TopBar({
             <Menu className="w-4 h-4" />
           </button>
         )}
-        <img src="./app-icon.png" alt="ApiForge" className="w-7 h-7 rounded-lg shadow-xs shrink-0" />
+        <img
+          src="./app-icon.png"
+          alt={dict.appName}
+          title={dict.appName}
+          className="w-7 h-7 rounded-lg shadow-xs shrink-0"
+        />
         <div className="flex items-baseline gap-1.5 shrink-0">
-          <span className="font-semibold text-sm tracking-tight text-slate-100 hidden sm:inline">
+          <span className="font-semibold text-sm tracking-tight text-slate-100 hidden xl:inline">
             {dict.appName}
           </span>
-          <span className="text-[11px] text-slate-500 hidden xl:inline">{dict.appSubtitle}</span>
+          <span className="text-[11px] text-slate-500 hidden 2xl:inline">{dict.appSubtitle}</span>
         </div>
         {isPreview && (
-          <span className="text-[10px] px-1.5 py-0.5 rounded bg-amber-950 text-amber-400 border border-amber-500/30 font-medium">
+          <span className="text-[10px] px-1.5 py-0.5 rounded bg-amber-950 text-amber-400 border border-amber-500/30 font-medium hidden lg:inline">
             {dict.previewBadge}
           </span>
         )}
       </div>
 
-      <nav className="flex items-center gap-1 bg-slate-950 p-1 rounded-lg border border-slate-800 overflow-x-auto">
+      <nav className="flex items-center gap-0.5 xl:gap-1 bg-slate-950 p-0.5 xl:p-1 rounded-lg border border-slate-800 min-w-0 overflow-x-auto">
         {modes.map((m) => {
           const Icon = m.icon;
           const active = mode === m.id;
@@ -118,31 +123,34 @@ export function TopBar({
             <button
               key={m.id}
               type="button"
+              title={m.label}
               aria-current={active ? "page" : undefined}
               onClick={() => onModeChange(m.id)}
-              className={`px-2.5 py-1 rounded-md text-xs font-medium flex items-center gap-1.5 transition-colors whitespace-nowrap cursor-pointer ${
+              className={`px-1.5 xl:px-2.5 py-1 rounded-md text-[11px] xl:text-xs font-medium flex items-center gap-1 xl:gap-1.5 transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                 active
                   ? "bg-indigo-500 text-white shadow-xs"
                   : "text-slate-400 hover:text-slate-100 hover:bg-slate-800/70"
               }`}
             >
-              <Icon className="w-3.5 h-3.5" />
+              <Icon className="w-3.5 h-3.5 shrink-0" />
               <span>{m.label}</span>
               {m.pro && !isPro && (
-                <Crown className={`w-3 h-3 ${active ? "text-amber-200" : "text-amber-400"}`} />
+                <Crown
+                  className={`w-3 h-3 hidden xl:inline-block shrink-0 ${active ? "text-amber-200" : "text-amber-400"}`}
+                />
               )}
             </button>
           );
         })}
       </nav>
 
-      <div className="flex items-center gap-1.5 shrink-0">
+      <div className="flex items-center gap-1 xl:gap-1.5 shrink-0">
         <div className="flex items-center rounded-md border border-slate-700 bg-slate-950 overflow-hidden">
           <select
             aria-label={dict.environments}
             value={environments.activeId}
             onChange={(e) => onActiveEnvChange(e.target.value)}
-            className="bg-transparent text-xs text-slate-200 px-2 py-1 outline-none cursor-pointer"
+            className="bg-transparent text-xs text-slate-200 px-1.5 xl:px-2 py-1 outline-none cursor-pointer max-w-20 xl:max-w-32"
           >
             {environments.profiles.map((p) => (
               <option key={p.id} value={p.id} className="bg-slate-900 text-slate-100">
@@ -155,7 +163,7 @@ export function TopBar({
             onClick={onOpenEnvModal}
             title={dict.environments}
             aria-label={dict.environments}
-            className="px-2 py-1 border-s border-slate-700 text-slate-400 hover:text-indigo-400 hover:bg-slate-800 text-xs cursor-pointer"
+            className="px-1.5 xl:px-2 py-1 border-s border-slate-700 text-slate-400 hover:text-indigo-400 hover:bg-slate-800 text-xs cursor-pointer"
           >
             {"{{}}"}
           </button>
@@ -166,7 +174,7 @@ export function TopBar({
           onClick={cycleTheme}
           title={themeLabel}
           aria-label={themeLabel}
-          className="h-7 px-2 rounded-md border border-slate-700 bg-slate-950 text-slate-300 hover:text-indigo-400 flex items-center gap-1 text-xs cursor-pointer"
+          className="h-7 px-1.5 xl:px-2 rounded-md border border-slate-700 bg-slate-950 text-slate-300 hover:text-indigo-400 flex items-center gap-1 text-xs cursor-pointer"
         >
           {theme === "light" ? (
             <Sun className="w-3.5 h-3.5" />
@@ -178,14 +186,14 @@ export function TopBar({
           <span className="hidden 2xl:inline">{themeLabel}</span>
         </button>
 
-        <div className="h-7 px-1.5 rounded-md border border-slate-700 bg-slate-950 text-slate-300 flex items-center gap-1">
+        <div className="h-7 px-1 xl:px-1.5 rounded-md border border-slate-700 bg-slate-950 text-slate-300 flex items-center gap-1">
           <Languages className="w-3.5 h-3.5 text-slate-400 shrink-0" />
           <select
             aria-label={dict.languageLabel}
             title={dict.languageLabel}
             value={locale}
             onChange={(e) => onLocaleChange(e.target.value as Locale)}
-            className="bg-transparent text-xs text-slate-200 outline-none cursor-pointer max-w-28"
+            className="bg-transparent text-xs text-slate-200 outline-none cursor-pointer max-w-16 xl:max-w-28"
           >
             {SUPPORTED_LOCALES.map((loc) => (
               <option key={loc.code} value={loc.code} className="bg-slate-900 text-slate-100">
@@ -198,14 +206,15 @@ export function TopBar({
         <button
           type="button"
           onClick={onOpenLicense}
-          className={`h-7 px-2.5 rounded-md border text-xs font-medium flex items-center gap-1 cursor-pointer ${
+          title={isPro ? dict.proBadge : dict.freeBadge}
+          className={`h-7 px-2 xl:px-2.5 rounded-md border text-xs font-medium flex items-center gap-1 cursor-pointer ${
             isPro
               ? "bg-emerald-950 text-emerald-400 border-emerald-500/40"
               : "bg-indigo-950 text-indigo-400 border-indigo-500/40 hover:bg-indigo-500 hover:text-white"
           }`}
         >
           {isPro ? <ShieldCheck className="w-3.5 h-3.5" /> : <Crown className="w-3.5 h-3.5" />}
-          <span>{isPro ? dict.proBadge : dict.freeBadge}</span>
+          <span className="hidden xl:inline">{isPro ? dict.proBadge : dict.freeBadge}</span>
         </button>
 
         <button

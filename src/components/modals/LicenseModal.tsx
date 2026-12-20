@@ -15,6 +15,7 @@ interface LicenseModalProps {
   dict: I18nDict;
   license: LicenseStatus;
   appVersion?: string;
+  promptNotice?: string | null;
   onChange: (next: LicenseStatus) => void;
   onClose: () => void;
 }
@@ -23,6 +24,7 @@ export function LicenseModal({
   dict,
   license,
   appVersion,
+  promptNotice,
   onChange,
   onClose,
 }: LicenseModalProps) {
@@ -95,6 +97,12 @@ export function LicenseModal({
         </div>
 
         <div className="p-4 space-y-3">
+          {promptNotice && !isPro && (
+            <div className="p-2.5 rounded-lg border border-amber-500/40 bg-amber-950/60 text-amber-200 text-xs flex items-start gap-2">
+              <Crown className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
+              <span className="leading-relaxed">{promptNotice}</span>
+            </div>
+          )}
           <div className="p-3 rounded-lg border border-slate-800 bg-slate-950 space-y-1 text-xs">
             <div className="font-semibold text-slate-100">
               {license.state === "active"

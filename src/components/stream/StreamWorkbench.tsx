@@ -44,6 +44,7 @@ export function StreamWorkbench({ dict, locale, envVariables, onNotify }: Stream
   const [sseBody, setSseBody] = useState("");
   const [headers, setHeaders] = useState<KeyValueItem[]>([]);
   const [sessionId, setSessionId] = useState<string | null>(null);
+  const [connecting, setConnecting] = useState(false);
   const [outgoing, setOutgoing] = useState('{"type":"ping","ts":1}');
   const [frames, setFrames] = useState<StreamFrame[]>([]);
   const [showHeaders, setShowHeaders] = useState(false);
@@ -51,6 +52,7 @@ export function StreamWorkbench({ dict, locale, envVariables, onNotify }: Stream
   const listRef = useRef<HTMLDivElement>(null);
   const frameQueueRef = useRef<BatchQueue<StreamFrame> | null>(null);
   const activeSessionRef = useRef<ActiveStreamSession | null>(null);
+  const connectingRef = useRef(false);
   const mountedRef = useRef(true);
 
   useEffect(() => {
@@ -80,15 +82,22 @@ export function StreamWorkbench({ dict, locale, envVariables, onNotify }: Stream
   });
 
   const handleToggleConnect = async () => {
+    if (connectingRef.current) return;
     const active = activeSessionRef.current;
     if (active) {
       activeSessionRef.current = null;
       setSessionId(null);
-      if (active.protocol === "ws") await wsDisconnect(active.id);
-      else await sseDisconnect(active.id);
+      try {
+        if (active.protocol === "ws") await wsDisconnect(active.id);
+        else await sseDisconnect(active.id);
+      } catch (err) {
+        if (mountedRef.current) onNotify(extractErrorMessage(err));
+      }
       return;
     }
 
+    connectingRef.current = true;
+    setConnecting(true);
     const currentProto = protocol;
     const resolvedUrl = interpolateTemplate(url, envVariables);
     const resolvedHeaders = headers.map((h) => ({
@@ -100,10 +109,8 @@ export function StreamWorkbench({ dict, locale, envVariables, onNotify }: Stream
       if (!mountedRef.current) return;
       frameQueueRef.current?.push(frame);
       if (frame.eventType === "disconnected") {
-        if (activeSessionRef.current?.id === frame.sessionId) {
-          activeSessionRef.current = null;
-        }
-        setSessionId(null);
+        if (activeSessionRef.current?.id === frame.sessionId) activeSessionRef.current = null;
+        setSessionId((cur) => (cur === frame.sessionId ? null : cur));
       }
     };
     try {
@@ -121,10 +128,15 @@ export function StreamWorkbench({ dict, locale, envVariables, onNotify }: Stream
         disconnectSession({ protocol: currentProto, id: sid });
         return;
       }
+      const prev = activeSessionRef.current as ActiveStreamSession | null;
+      if (prev && prev.id !== sid) disconnectSession(prev);
       activeSessionRef.current = { protocol: currentProto, id: sid };
       setSessionId(sid);
     } catch (err) {
       if (mountedRef.current) onNotify(extractErrorMessage(err));
+    } finally {
+      connectingRef.current = false;
+      if (mountedRef.current) setConnecting(false);
     }
   };
 
@@ -138,7 +150,7 @@ export function StreamWorkbench({ dict, locale, envVariables, onNotify }: Stream
   };
 
   const switchProtocol = (next: "ws" | "sse") => {
-    if (sessionId) return;
+    if (sessionId || connectingRef.current) return;
     setProtocol(next);
     setUrl(next === "ws" ? "ws://127.0.0.1:8765/ws" : "http://127.0.0.1:9099/api/events");
   };
@@ -150,8 +162,9 @@ export function StreamWorkbench({ dict, locale, envVariables, onNotify }: Stream
           <div className="flex items-center gap-1 bg-slate-950 p-0.5 rounded-lg border border-slate-800">
             <button
               type="button"
+              disabled={Boolean(sessionId) || connecting}
               onClick={() => switchProtocol("ws")}
-              className={`px-3 py-1 text-xs font-medium rounded-md cursor-pointer ${
+              className={`px-3 py-1 text-xs font-medium rounded-md disabled:opacity-60 cursor-pointer ${
                 protocol === "ws" ? "bg-indigo-500 text-white" : "text-slate-400 hover:text-slate-100"
               }`}
             >
@@ -159,8 +172,9 @@ export function StreamWorkbench({ dict, locale, envVariables, onNotify }: Stream
             </button>
             <button
               type="button"
+              disabled={Boolean(sessionId) || connecting}
               onClick={() => switchProtocol("sse")}
-              className={`px-3 py-1 text-xs font-medium rounded-md cursor-pointer ${
+              className={`px-3 py-1 text-xs font-medium rounded-md disabled:opacity-60 cursor-pointer ${
                 protocol === "sse" ? "bg-indigo-500 text-white" : "text-slate-400 hover:text-slate-100"
               }`}
             >
@@ -180,10 +194,12 @@ export function StreamWorkbench({ dict, locale, envVariables, onNotify }: Stream
               className={`px-2 py-0.5 rounded-full text-[11px] font-medium border ${
                 sessionId
                   ? "bg-emerald-950 text-emerald-400 border-emerald-500/40"
-                  : "bg-slate-800 text-slate-400 border-slate-700"
+                  : connecting
+                    ? "bg-amber-950 text-amber-400 border-amber-500/40"
+                    : "bg-slate-800 text-slate-400 border-slate-700"
               }`}
             >
-              {sessionId ? dict.connected : dict.disconnected}
+              {sessionId ? dict.connected : connecting ? dict.connecting : dict.disconnected}
             </span>
           </div>
         </div>
@@ -194,7 +210,7 @@ export function StreamWorkbench({ dict, locale, envVariables, onNotify }: Stream
               aria-label={dict.httpMethodLabel}
               value={sseMethod}
               onChange={(e) => setSseMethod(e.target.value)}
-              disabled={Boolean(sessionId)}
+              disabled={Boolean(sessionId) || connecting}
               className="h-9 px-2.5 rounded-lg border border-slate-700 bg-slate-950 text-xs font-mono font-bold text-indigo-400"
             >
               <option value="GET">GET</option>
@@ -205,18 +221,19 @@ export function StreamWorkbench({ dict, locale, envVariables, onNotify }: Stream
             aria-label={dict.requestUrlLabel}
             value={url}
             onChange={(e) => setUrl(e.target.value)}
-            disabled={Boolean(sessionId)}
+            disabled={Boolean(sessionId) || connecting}
             className="h-9 flex-1 px-3 rounded-lg border border-slate-700 bg-slate-950 text-xs font-mono text-slate-100 outline-none focus:border-indigo-500 disabled:opacity-60"
           />
           <button
             type="button"
+            disabled={connecting}
             onClick={() => void handleToggleConnect()}
-            className={`h-9 px-4 rounded-lg text-white text-xs font-semibold flex items-center gap-1.5 cursor-pointer ${
+            className={`h-9 px-4 rounded-lg text-white text-xs font-semibold flex items-center gap-1.5 disabled:opacity-50 cursor-pointer ${
               sessionId ? "bg-rose-500 hover:bg-rose-600" : "bg-indigo-500 hover:bg-indigo-600"
             }`}
           >
             {sessionId ? <Unplug className="w-3.5 h-3.5" /> : <Plug className="w-3.5 h-3.5" />}
-            <span>{sessionId ? dict.disconnect : dict.connect}</span>
+            <span>{sessionId ? dict.disconnect : connecting ? dict.connecting : dict.connect}</span>
           </button>
           <button
             type="button"
@@ -281,13 +298,7 @@ export function StreamWorkbench({ dict, locale, envVariables, onNotify }: Stream
             {dict.streamEmptyFrames}
           </div>
         ) : (
-          <div
-            style={{
-              height: `${virtualizer.getTotalSize()}px`,
-              width: "100%",
-              position: "relative",
-            }}
-          >
+          <div style={{ height: `${virtualizer.getTotalSize()}px`, width: "100%", position: "relative" }}>
             {virtualizer.getVirtualItems().map((row) => {
               const frame = frames[row.index];
               if (!frame) return null;
@@ -296,32 +307,16 @@ export function StreamWorkbench({ dict, locale, envVariables, onNotify }: Stream
               return (
                 <div
                   key={frame.id}
-                  style={{
-                    position: "absolute",
-                    top: 0,
-                    left: 0,
-                    width: "100%",
-                    transform: `translateY(${row.start}px)`,
-                  }}
+                  style={{ position: "absolute", top: 0, left: 0, width: "100%", transform: `translateY(${row.start}px)` }}
                   className="pb-1.5"
                 >
                   <div className="p-2 rounded-lg border border-slate-800 bg-slate-900 flex items-center gap-2.5 text-xs">
                     <span
                       className={`px-1.5 py-0.5 rounded font-mono text-[10px] font-semibold flex items-center gap-1 shrink-0 ${
-                        isSys
-                          ? "bg-slate-800 text-slate-400"
-                          : isOut
-                            ? "bg-indigo-950 text-indigo-400"
-                            : "bg-emerald-950 text-emerald-400"
+                        isSys ? "bg-slate-800 text-slate-400" : isOut ? "bg-indigo-950 text-indigo-400" : "bg-emerald-950 text-emerald-400"
                       }`}
                     >
-                      {isSys ? (
-                        <Info className="w-3 h-3" />
-                      ) : isOut ? (
-                        <ArrowUpRight className="w-3 h-3" />
-                      ) : (
-                        <ArrowDownLeft className="w-3 h-3" />
-                      )}
+                      {isSys ? <Info className="w-3 h-3" /> : isOut ? <ArrowUpRight className="w-3 h-3" /> : <ArrowDownLeft className="w-3 h-3" />}
                       {frame.eventType}
                     </span>
                     <span className="font-mono text-slate-200 truncate flex-1">{frame.payload}</span>

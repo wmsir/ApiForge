@@ -1,5 +1,5 @@
 import { Check, Code2, Copy, ShieldCheck, X } from "lucide-react";
-import { useEffect, useId, useMemo, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 import type { I18nDict } from "../../i18n";
 import { copyTextToClipboard } from "../../services/tauriBridge";
 import type { EnvVariable, HttpRequestSpec } from "../../types/api";
@@ -26,13 +26,17 @@ export function CodeSnippetModal({
   const [target, setTarget] = useState<CodeTarget>("curl");
   const [maskSecrets, setMaskSecrets] = useState(true);
   const [copied, setCopied] = useState(false);
+  const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") onClose();
     };
     window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
+    return () => {
+      window.removeEventListener("keydown", onKey);
+      if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
+    };
   }, [onClose]);
 
   const snippet = useMemo(
@@ -41,9 +45,17 @@ export function CodeSnippetModal({
   );
 
   const handleCopy = async () => {
-    await copyTextToClipboard(snippet);
-    setCopied(true);
-    setTimeout(() => setCopied(false), 1600);
+    try {
+      await copyTextToClipboard(snippet);
+      setCopied(true);
+      if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
+      copyTimerRef.current = setTimeout(() => {
+        copyTimerRef.current = null;
+        setCopied(false);
+      }, 1600);
+    } catch {
+      // ignore clipboard errors
+    }
   };
 
   return (

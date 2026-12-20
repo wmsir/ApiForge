@@ -32,6 +32,11 @@ function invokeNative<T>(cmd: string, args?: Record<string, unknown>): Promise<T
   return isTauriRuntime() ? invoke<T>(cmd, args) : ohosInvoke<T>(cmd, args);
 }
 
+export async function cancelHttpRequest(requestId: string): Promise<boolean> {
+  if (!isDesktopOrHarmonyRuntime()) return true;
+  return invokeNative<boolean>("cancel_http_request", { requestId });
+}
+
 export async function runCollection(request: CollectionRunRequest): Promise<CollectionRunReport> {
   if (!isDesktopOrHarmonyRuntime()) return previewRunCollection(request);
   return invokeNative<CollectionRunReport>("run_collection", { request });

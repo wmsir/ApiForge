@@ -10,7 +10,7 @@ use crate::models::{
     OAuth2TokenRequest, StoredCookie,
 };
 use crate::net::http_exec::{
-    apply_collection_defaults, execute_and_record_history, run_collection_with_progress,
+    apply_collection_defaults, execute_and_record_history_cancellable, run_collection_with_progress,
 };
 use crate::net::oauth2::fetch_oauth2_token;
 use crate::settings::AppSettings;
@@ -83,6 +83,14 @@ struct SendHttpArgs {
     collection_auth: Option<AuthConfig>,
     #[serde(default)]
     collection_headers: Option<Vec<KeyValueItem>>,
+    #[serde(default)]
+    request_id: Option<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct CancelHttpArgs {
+    request_id: String,
 }
 
 #[derive(Deserialize)]
@@ -212,8 +220,18 @@ pub(crate) async fn dispatch_command(
                 a.collection_auth.as_ref(),
                 a.collection_headers.as_deref(),
             );
-            let resp = execute_and_record_history(&state, effective, a.env_variables).await?;
+            let resp = execute_and_record_history_cancellable(
+                &state,
+                effective,
+                a.env_variables,
+                a.request_id,
+            )
+            .await?;
             to_val(resp)
+        }
+        "cancel_http_request" => {
+            let a: CancelHttpArgs = parse_args(args)?;
+            to_val(state.cancel_http_request(&a.request_id))
         }
         "fetch_oauth2_token" => {
             let a: FetchOAuth2Args = parse_args(args)?;

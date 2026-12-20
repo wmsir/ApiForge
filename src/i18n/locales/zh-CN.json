@@ -238,7 +238,7 @@
   "licenseSeatsLabel": "席位",
   "licenseExpiresLabel": "到期时间",
   "licensePerpetual": "永久有效",
-  "licenseDevBuildHint": "开发签名构建（接受 license-tool issue --dev 签发的测试码）",
+  "licenseDevBuildHint": "开发预览构建（仅用于本地评估测试）",
   "licenseSuitePassHint": "支持 ApiForge 专业版 (AF-)、FWPT 全能旗舰通票 (FWP-) 以及离线数字证书 (AF1-) 授权码。",
   "licensePurchaseLink": "获取专业版 / FWP- 全能通票",
   "autoCheckUpdates": "启动时自动检查更新",
@@ -386,5 +386,13 @@
   "envImportedToast": "已导入 {count} 个环境变量",
   "respPreview": "预览",
   "previewSandboxHint": "安全沙箱预览（已禁用脚本与外部主动内容）",
-  "searchHistory": "搜索历史记录..."
+  "searchHistory": "搜索历史记录...",
+  "connecting": "连接中...",
+  "requestCancelled": "已取消请求",
+  "confirmDeleteRequest": "确定从集合中删除此已保存的请求吗？",
+  "confirmClearHistory": "确定清空全部请求历史记录吗？",
+  "confirmClearCookies": "确定清空全部已保存的会话 Cookie 吗？",
+  "confirmDeleteEnv": "确定删除此环境配置及其全部变量吗？",
+  "confirmCloseDirtyTab": "当前标签页存在未保存的修改，确定不保存并关闭吗？",
+  "proActionPrompt": "请激活 ApiForge 专业版授权以解锁本地抓包代理、Mock 服务与压测工坊。"
 }

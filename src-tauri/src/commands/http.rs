@@ -9,6 +9,7 @@ use crate::state::AppState;
 
 pub use apiforge_core::net::http_exec::{
     apply_collection_defaults, apply_runtime_http_settings, execute_and_record_history,
+    execute_and_record_history_cancellable,
 };
 
 pub const RUNNER_PROGRESS_EVENT: &str = "apiforge://runner-progress";
@@ -20,13 +21,19 @@ pub async fn send_http_request(
     env_variables: Vec<EnvVariable>,
     collection_auth: Option<AuthConfig>,
     collection_headers: Option<Vec<KeyValueItem>>,
+    request_id: Option<String>,
 ) -> Result<HttpResponseData, ApiForgeError> {
     let effective = apply_collection_defaults(
         &request,
         collection_auth.as_ref(),
         collection_headers.as_deref(),
     );
-    execute_and_record_history(&state, effective, env_variables).await
+    execute_and_record_history_cancellable(&state, effective, env_variables, request_id).await
+}
+
+#[tauri::command]
+pub fn cancel_http_request(state: State<'_, AppState>, request_id: String) -> bool {
+    state.cancel_http_request(&request_id)
 }
 
 #[tauri::command]

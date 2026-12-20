@@ -1,5 +1,5 @@
 use std::path::PathBuf;
-use std::sync::RwLock;
+use std::sync::{Arc, RwLock};
 
 use serde::{Deserialize, Serialize};
 
@@ -52,10 +52,10 @@ impl Default for AppSettings {
     }
 }
 
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct SettingsStore {
     storage_dir: Option<PathBuf>,
-    current: RwLock<AppSettings>,
+    current: Arc<RwLock<AppSettings>>,
 }
 
 impl SettingsStore {
@@ -75,7 +75,7 @@ impl SettingsStore {
         }
         Self {
             storage_dir,
-            current: RwLock::new(settings),
+            current: Arc::new(RwLock::new(settings)),
         }
     }
 

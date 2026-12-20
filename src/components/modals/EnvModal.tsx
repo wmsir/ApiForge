@@ -1,10 +1,12 @@
-import { Download, Eye, EyeOff, Plus, Trash2, Upload, X } from "lucide-react";
+import { Download, Plus, Trash2, Upload, X } from "lucide-react";
 import { useId, useRef, useState } from "react";
 import { fmt, type I18nDict } from "../../i18n";
 import { extractErrorMessage, saveTextWithDialog } from "../../services/tauriBridge";
 import type { EnvVariable, EnvironmentsFile, Locale } from "../../types/api";
 import { exportDotEnv, mergeEnvVariables, parseEnvOrPostman } from "../../utils/envPortability";
 import { DynamicVarPopover } from "../http/DynamicVarPopover";
+import { ConfirmModal } from "./ConfirmModal";
+import { EnvVarRow } from "./EnvVarRow";
 
 interface EnvModalProps {
   dict: I18nDict;
@@ -25,6 +27,9 @@ export function EnvModal({ dict, locale, environments, onSave, onNotify, onClose
   const [revealed, setRevealed] = useState<Record<string, boolean>>({});
   const [addingProfile, setAddingProfile] = useState(false);
   const [newProfileName, setNewProfileName] = useState("");
+  const [saving, setSaving] = useState(false);
+  const [saveError, setSaveError] = useState<string | null>(null);
+  const [confirmDeleteEnv, setConfirmDeleteEnv] = useState(false);
 
   const activeProfile =
     draft.profiles.find((p) => p.id === tabId) ?? draft.profiles[0] ?? null;
@@ -86,7 +91,23 @@ export function EnvModal({ dict, locale, environments, onSave, onNotify, onClose
     }
   };
 
+  const handleSave = async () => {
+    setSaving(true);
+    setSaveError(null);
+    try {
+      await onSave(draft);
+      onClose();
+    } catch (err) {
+      const msg = extractErrorMessage(err);
+      setSaveError(msg);
+      onNotify?.(msg);
+    } finally {
+      setSaving(false);
+    }
+  };
+
   return (
+    <>
     <div
       className="fixed inset-0 z-50 flex items-center justify-center p-4"
       style={{ backgroundColor: "var(--af-backdrop)" }}
@@ -173,7 +194,7 @@ export function EnvModal({ dict, locale, environments, onSave, onNotify, onClose
             {draft.profiles.length > 1 && activeProfile && (
               <button
                 type="button"
-                onClick={deleteActiveProfile}
+                onClick={() => setConfirmDeleteEnv(true)}
                 title={dict.envDeleteProfile}
                 aria-label={dict.envDeleteProfile}
                 className="px-2 py-1 rounded-md text-[11px] border border-slate-800 bg-slate-950 text-slate-400 hover:text-rose-400 hover:border-rose-500/40 inline-flex items-center gap-1 cursor-pointer"
@@ -190,82 +211,19 @@ export function EnvModal({ dict, locale, environments, onSave, onNotify, onClose
             const rowKey = `${activeProfile.id}-${idx}`;
             const isRevealed = Boolean(revealed[rowKey]);
             return (
-              <div key={rowKey} className="flex items-center gap-1.5">
-                <input
-                  type="checkbox"
-                  checked={v.enabled}
-                  onChange={(e) =>
-                    updateVars(
-                      activeProfile.variables.map((x, i) =>
-                        i === idx ? { ...x, enabled: e.target.checked } : x
-                      )
-                    )
-                  }
-                  className="accent-indigo-500"
-                />
-                <input
-                  value={v.key}
-                  onChange={(e) =>
-                    updateVars(
-                      activeProfile.variables.map((x, i) =>
-                        i === idx ? { ...x, key: e.target.value } : x
-                      )
-                    )
-                  }
-                  placeholder="baseUrl"
-                  className="w-40 px-2.5 py-1.5 text-xs font-mono rounded border border-slate-700 bg-slate-950 text-slate-100"
-                />
-                <div className="flex-1 flex items-center rounded border border-slate-700 bg-slate-950 overflow-hidden">
-                  <input
-                    type={v.secret && !isRevealed ? "password" : "text"}
-                    value={v.value}
-                    onChange={(e) =>
-                      updateVars(
-                        activeProfile.variables.map((x, i) =>
-                          i === idx ? { ...x, value: e.target.value } : x
-                        )
-                      )
-                    }
-                    placeholder={dict.valueLabel}
-                    className="flex-1 px-2.5 py-1.5 text-xs font-mono bg-transparent text-slate-100 outline-none"
-                  />
-                  {v.secret && (
-                    <button
-                      type="button"
-                      onClick={() => setRevealed((prev) => ({ ...prev, [rowKey]: !isRevealed }))}
-                      aria-label={dict.revealSecret}
-                      className="px-2 text-slate-400 hover:text-indigo-400 cursor-pointer"
-                    >
-                      {isRevealed ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
-                    </button>
-                  )}
-                </div>
-                <label className="text-[11px] text-slate-400 flex items-center gap-1 shrink-0 cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={v.secret}
-                    onChange={(e) =>
-                      updateVars(
-                        activeProfile.variables.map((x, i) =>
-                          i === idx ? { ...x, secret: e.target.checked } : x
-                        )
-                      )
-                    }
-                    className="accent-amber-500"
-                  />
-                  <span>{dict.envSecret}</span>
-                </label>
-                <button
-                  type="button"
-                  onClick={() =>
-                    updateVars(activeProfile.variables.filter((_, i) => i !== idx))
-                  }
-                  aria-label={dict.removeRow}
-                  className="p-1.5 text-slate-500 hover:text-rose-400 cursor-pointer"
-                >
-                  <Trash2 className="w-3.5 h-3.5" />
-                </button>
-              </div>
+              <EnvVarRow
+                key={rowKey}
+                dict={dict}
+                variable={v}
+                revealed={isRevealed}
+                onToggleReveal={() => setRevealed((prev) => ({ ...prev, [rowKey]: !isRevealed }))}
+                onChange={(patch) =>
+                  updateVars(
+                    activeProfile.variables.map((x, i) => (i === idx ? { ...x, ...patch } : x))
+                  )
+                }
+                onRemove={() => updateVars(activeProfile.variables.filter((_, i) => i !== idx))}
+              />
             );
           })}
 
@@ -285,6 +243,15 @@ export function EnvModal({ dict, locale, environments, onSave, onNotify, onClose
             </button>
           )}
         </div>
+
+        {saveError && (
+          <div
+            role="alert"
+            className="mx-4 mb-2 p-2.5 rounded-lg border border-rose-500/40 bg-rose-950 text-rose-300 text-xs font-mono break-all"
+          >
+            {saveError}
+          </div>
+        )}
 
         <div className="px-4 py-3 border-t border-slate-800 flex items-center justify-between gap-2 flex-wrap">
           <div className="flex items-center gap-1.5">
@@ -325,11 +292,9 @@ export function EnvModal({ dict, locale, environments, onSave, onNotify, onClose
             </button>
             <button
               type="button"
-              onClick={async () => {
-                await onSave(draft);
-                onClose();
-              }}
-              className="px-3.5 py-1.5 text-xs rounded-md bg-indigo-500 hover:bg-indigo-600 text-white font-semibold cursor-pointer"
+              disabled={saving}
+              onClick={() => void handleSave()}
+              className="px-3.5 py-1.5 text-xs rounded-md bg-indigo-500 hover:bg-indigo-600 disabled:opacity-50 text-white font-semibold cursor-pointer"
             >
               {dict.saveChanges}
             </button>
@@ -337,5 +302,20 @@ export function EnvModal({ dict, locale, environments, onSave, onNotify, onClose
         </div>
       </div>
     </div>
+    {confirmDeleteEnv && activeProfile && (
+      <ConfirmModal
+        dict={dict}
+        title={dict.envDeleteProfile}
+        message={dict.confirmDeleteEnv}
+        detail={activeProfile.name}
+        confirmLabel={dict.envDeleteProfile}
+        onConfirm={() => {
+          setConfirmDeleteEnv(false);
+          deleteActiveProfile();
+        }}
+        onCancel={() => setConfirmDeleteEnv(false)}
+      />
+    )}
+    </>
   );
 }

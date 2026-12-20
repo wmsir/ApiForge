@@ -21,7 +21,7 @@ interface BenchmarkWorkbenchProps {
   isPro: boolean;
   activeRequest: HttpRequestSpec;
   envVariables: EnvVariable[];
-  onUnlockPro: () => void;
+  onUnlockPro: (notice?: string) => void;
   onNotify: (msg: string) => void;
 }
 
@@ -55,6 +55,11 @@ export function BenchmarkWorkbench({
   }, []);
 
   const handleStart = async () => {
+    if (!isPro) {
+      onNotify(dict.proActionPrompt);
+      onUnlockPro(dict.proActionPrompt);
+      return;
+    }
     activeRunIdRef.current = null;
     cancelRequestedRef.current = false;
     setRunning(true);

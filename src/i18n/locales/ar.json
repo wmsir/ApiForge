@@ -238,7 +238,7 @@
   "licenseSeatsLabel": "المقاعد",
   "licenseExpiresLabel": "ينتهي في",
   "licensePerpetual": "دائم",
-  "licenseDevBuildHint": "نسخة مفتاح تطوير (تقبل مفاتيح license-tool issue --dev)",
+  "licenseDevBuildHint": "إصدار معاينة للتطوير (للتقييم المحلي فقط)",
   "licenseSuitePassHint": "يدعم مفاتيح ApiForge Pro (AF-)، وبطاقة FWPT الشاملة (FWP-)، ومفاتيح الشهادة الرقمية دون اتصال (AF1-).",
   "licensePurchaseLink": "احصل على Pro / FWP- Suite Pass",
   "autoCheckUpdates": "التحقق التلقائي من التحديثات عند البدء",
@@ -386,5 +386,13 @@
   "envImportedToast": "تم استيراد {count} متغير",
   "respPreview": "معاينة",
   "previewSandboxHint": "معاينة معزولة (تم تعطيل البرامج النصية والمحتوى النشط للأمان)",
-  "searchHistory": "تصفية السجل..."
+  "searchHistory": "تصفية السجل...",
+  "connecting": "جارٍ الاتصال...",
+  "requestCancelled": "تم إلغاء الطلب",
+  "confirmDeleteRequest": "هل تريد حذف هذا الطلب المحفوظ من المجموعة؟",
+  "confirmClearHistory": "هل تريد مسح كل سجل الطلبات؟",
+  "confirmClearCookies": "هل تريد مسح جميع ملفات تعريف ارتباط الجلسة؟",
+  "confirmDeleteEnv": "هل تريد حذف ملف البيئة هذا وجميع متغيراته؟",
+  "confirmCloseDirtyTab": "تحتوي علامة التبويب هذه على تغييرات غير محفوظة. هل تريد الإغلاق دون حفظ؟",
+  "proActionPrompt": "قم بتفعيل ApiForge Pro لفتح وكيل الالتقاط وخادم المحاكاة واختبار الأداء."
 }

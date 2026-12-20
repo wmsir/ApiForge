@@ -238,7 +238,7 @@
   "licenseSeatsLabel": "Koltuk",
   "licenseExpiresLabel": "Bitiş",
   "licensePerpetual": "Süresiz",
-  "licenseDevBuildHint": "DEV anahtar derlemesi (license-tool issue --dev anahtarlarını kabul eder)",
+  "licenseDevBuildHint": "Geliştirme önizleme sürümü (yalnızca yerel değerlendirme için)",
   "licenseSuitePassHint": "ApiForge Pro (AF-), FWPT Suite Pass (FWP-) çoklu uygulama ve çevrimdışı dijital sertifika (AF1-) anahtarlarını destekler.",
   "licensePurchaseLink": "Pro / FWP- Suite Pass Al",
   "autoCheckUpdates": "Başlangıçta güncellemeleri otomatik denetle",
@@ -386,5 +386,13 @@
   "envImportedToast": "{count} değişken içe aktarıldı",
   "respPreview": "Önizleme",
   "previewSandboxHint": "Korumalı alan önizlemesi (güvenlik için betikler ve etkin içerik devre dışı)",
-  "searchHistory": "Geçmişi filtrele..."
+  "searchHistory": "Geçmişi filtrele...",
+  "connecting": "Bağlanıyor...",
+  "requestCancelled": "İstek iptal edildi",
+  "confirmDeleteRequest": "Bu kayıtlı istek koleksiyondan silinsin mi?",
+  "confirmClearHistory": "Kaydedilen tüm istek geçmişi temizlensin mi?",
+  "confirmClearCookies": "Kaydedilen tüm oturum çerezleri temizlensin mi?",
+  "confirmDeleteEnv": "Bu ortam profili ve tüm değişkenleri silinsin mi?",
+  "confirmCloseDirtyTab": "Bu sekmede kaydedilmemiş değişiklikler var. Kaydetmeden kapatılsın mı?",
+  "proActionPrompt": "Yakalama Proxy, Mock Sunucusu ve Yük Testi için ApiForge Pro lisansını etkinleştirin."
 }

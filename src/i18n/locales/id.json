@@ -238,7 +238,7 @@
   "licenseSeatsLabel": "Kursi",
   "licenseExpiresLabel": "Berakhir",
   "licensePerpetual": "Selamanya",
-  "licenseDevBuildHint": "Build kunci DEV (menerima kunci dari license-tool issue --dev)",
+  "licenseDevBuildHint": "Build pratinjau pengembangan (khusus evaluasi lokal)",
   "licenseSuitePassHint": "Mendukung ApiForge Pro (AF-), FWPT Suite Pass (FWP-) semua aplikasi, dan kunci sertifikat digital offline (AF1-).",
   "licensePurchaseLink": "Dapatkan Pro / FWP- Suite Pass",
   "autoCheckUpdates": "Periksa pembaruan secara otomatis saat mulai",
@@ -386,5 +386,13 @@
   "envImportedToast": "Berhasil mengimpor {count} variabel",
   "respPreview": "Pratinjau",
   "previewSandboxHint": "Pratinjau kotak pasir (skrip & konten aktif dinonaktifkan demi keamanan)",
-  "searchHistory": "Saring riwayat..."
+  "searchHistory": "Saring riwayat...",
+  "connecting": "Menghubungkan...",
+  "requestCancelled": "Permintaan dibatalkan",
+  "confirmDeleteRequest": "Hapus permintaan tersimpan ini dari koleksi?",
+  "confirmClearHistory": "Hapus semua riwayat permintaan?",
+  "confirmClearCookies": "Hapus semua cookie sesi yang tersimpan?",
+  "confirmDeleteEnv": "Hapus profil lingkungan ini beserta seluruh variabelnya?",
+  "confirmCloseDirtyTab": "Tab ini memiliki perubahan yang belum disimpan. Tutup tanpa menyimpan?",
+  "proActionPrompt": "Aktifkan ApiForge Pro untuk membuka Proxy Tangkap, Server Mock, dan Uji Beban."
 }

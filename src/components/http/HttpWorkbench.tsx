@@ -1,5 +1,5 @@
-import { Check, Code2, Cookie, Copy, Save, Send } from "lucide-react";
-import { useMemo, useState } from "react";
+import { Check, Code2, Cookie, Copy, Save, Send, Square } from "lucide-react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { RequestTab } from "../../hooks/useRequestTabs";
 import type { I18nDict } from "../../i18n";
 import type {
@@ -36,12 +36,14 @@ interface HttpWorkbenchProps {
   response: HttpResponseData | null;
   error: string | null;
   loading: boolean;
+  loadingStartedAt: number | null;
   baseline: PinnedBaseline | null;
   autoApplyExtractors: boolean;
   onChange: (next: HttpRequestSpec) => void;
   onSend: () => void;
+  onCancel: () => void;
   onSave: () => void;
-  onCopyCurl: () => Promise<void>;
+  onCopyCurl: () => Promise<boolean | void>;
   onPinBaseline: (formattedBody: string) => void;
   onClearBaseline: () => void;
   onApplyExtractedVars: (vars: ExtractedVarResult[]) => void;
@@ -66,10 +68,12 @@ export function HttpWorkbench({
   response,
   error,
   loading,
+  loadingStartedAt,
   baseline,
   autoApplyExtractors,
   onChange,
   onSend,
+  onCancel,
   onSave,
   onCopyCurl,
   onPinBaseline,
@@ -81,6 +85,13 @@ export function HttpWorkbench({
 }: HttpWorkbenchProps) {
   const [copied, setCopied] = useState(false);
   const [showCode, setShowCode] = useState(false);
+  const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
+    };
+  }, []);
 
   const previewUrl = useMemo(
     () => interpolatePreviewUrl(request.url, request.params, envVariables, request.pathParams ?? []),
@@ -93,9 +104,14 @@ export function HttpWorkbench({
   };
 
   const handleCopy = async () => {
-    await onCopyCurl();
+    const ok = await onCopyCurl();
+    if (ok === false) return;
     setCopied(true);
-    setTimeout(() => setCopied(false), 1600);
+    if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
+    copyTimerRef.current = setTimeout(() => {
+      copyTimerRef.current = null;
+      setCopied(false);
+    }, 1600);
   };
 
   const handleAddExtractor = (expression: string, targetVar: string) => {
@@ -201,19 +217,31 @@ export function HttpWorkbench({
             aria-label={dict.requestUrlLabel}
             value={request.url}
             onChange={(e) => handleUrlChange(e.target.value)}
-            onKeyDown={(e) => e.key === "Enter" && onSend()}
+            onKeyDown={(e) => {
+              if (e.key === "Enter" && !loading) onSend();
+            }}
             placeholder="https://api.example.com/v1/resource"
             className="h-9 flex-1 px-3 rounded-lg border border-slate-700 bg-slate-950 text-xs font-mono text-slate-100 outline-none focus:border-indigo-500"
           />
-          <button
-            type="button"
-            disabled={loading}
-            onClick={onSend}
-            className="h-9 px-4 rounded-lg bg-indigo-500 hover:bg-indigo-600 disabled:opacity-50 text-white text-xs font-semibold flex items-center gap-1.5 shadow-xs cursor-pointer"
-          >
-            <Send className="w-3.5 h-3.5" />
-            <span>{loading ? dict.sending : dict.send}</span>
-          </button>
+          {loading ? (
+            <button
+              type="button"
+              onClick={onCancel}
+              className="h-9 px-4 rounded-lg bg-rose-500 hover:bg-rose-600 text-white text-xs font-semibold flex items-center gap-1.5 shadow-xs cursor-pointer"
+            >
+              <Square className="w-3.5 h-3.5" />
+              <span>{dict.cancel}</span>
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={onSend}
+              className="h-9 px-4 rounded-lg bg-indigo-500 hover:bg-indigo-600 text-white text-xs font-semibold flex items-center gap-1.5 shadow-xs cursor-pointer"
+            >
+              <Send className="w-3.5 h-3.5" />
+              <span>{dict.send}</span>
+            </button>
+          )}
         </div>
       </div>
 
@@ -235,6 +263,8 @@ export function HttpWorkbench({
             response={response}
             error={error}
             loading={loading}
+            loadingStartedAt={loadingStartedAt}
+            onCancel={onCancel}
             baseline={baseline}
             currentEnvName={currentEnvName}
             onPinBaseline={onPinBaseline}

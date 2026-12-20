@@ -1,34 +1,17 @@
-import {
-  Check,
-  Copy,
-  Download,
-  Eye,
-  Filter,
-  GitCompare,
-  Pin,
-  Plus,
-  Search,
-} from "lucide-react";
-import { useDeferredValue, useEffect, useMemo, useState } from "react";
+import { Check, Copy, Download, Eye, Filter, GitCompare, Pin, Plus, Search, Square } from "lucide-react";
+import { useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
 import { fmt, type I18nDict, type Locale } from "../../i18n";
 import { copyTextToClipboard, extractErrorMessage, saveTextWithDialog } from "../../services/tauriBridge";
 import type { ExtractedVarResult, HttpResponseData } from "../../types/api";
 import {
-  filterLines,
-  formatBytes,
-  formatMs,
-  MAX_AUTO_FORMAT_CHARS,
-  parseAndFormatJson,
-  statusBadgeClass,
+  filterLines, formatBytes, formatMs, MAX_AUTO_FORMAT_CHARS,
+  parseAndFormatJson, statusBadgeClass,
 } from "../../utils/format";
 import { evaluateJsonPath, suggestVarNameFromPath } from "../../utils/jsonPath";
 import { ResponseBodyView } from "./ResponseBodyView";
 import { ResponseDiffView, type PinnedBaseline } from "./ResponseDiffView";
 import {
-  ResponseAssertionsView,
-  ResponseCookiesView,
-  ResponseExtractedBar,
-  ResponseHeadersView,
+  ResponseAssertionsView, ResponseCookiesView, ResponseExtractedBar, ResponseHeadersView,
 } from "./ResponseMetaTabs";
 import { ResponsePreviewView } from "./ResponsePreviewView";
 
@@ -40,6 +23,8 @@ interface ResponsePanelProps {
   response: HttpResponseData | null;
   error: string | null;
   loading: boolean;
+  loadingStartedAt?: number | null;
+  onCancel?: () => void;
   baseline: PinnedBaseline | null;
   currentEnvName: string;
   onPinBaseline: (formattedBody: string) => void;
@@ -52,26 +37,17 @@ interface ResponsePanelProps {
 }
 
 export function ResponsePanel({
-  dict,
-  locale,
-  response,
-  error,
-  loading,
-  baseline,
-  currentEnvName,
-  onPinBaseline,
-  onClearBaseline,
-  onAddExtractor,
-  onApplyExtractedVars,
-  autoApplyExtractors,
-  onToggleAutoApply,
-  onNotify,
+  dict, locale, response, error, loading, loadingStartedAt = null, onCancel,
+  baseline, currentEnvName, onPinBaseline, onClearBaseline,
+  onAddExtractor, onApplyExtractedVars, autoApplyExtractors, onToggleAutoApply, onNotify,
 }: ResponsePanelProps) {
   const [tab, setTab] = useState<RespTab>("pretty");
   const [search, setSearch] = useState("");
   const [jsonPath, setJsonPath] = useState("");
   const [showFullBody, setShowFullBody] = useState(false);
   const [copiedBody, setCopiedBody] = useState(false);
+  const [elapsedMs, setElapsedMs] = useState(0);
+  const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const deferredSearch = useDeferredValue(search);
   const deferredJsonPath = useDeferredValue(jsonPath);
@@ -79,6 +55,25 @@ export function ResponsePanel({
   useEffect(() => {
     setShowFullBody(false);
   }, [response]);
+
+  useEffect(() => {
+    return () => {
+      if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!loading) {
+      setElapsedMs(0);
+      return;
+    }
+    const base = loadingStartedAt ?? Date.now();
+    setElapsedMs(Math.max(0, Date.now() - base));
+    const id = setInterval(() => {
+      setElapsedMs(Math.max(0, Date.now() - base));
+    }, 100);
+    return () => clearInterval(id);
+  }, [loading, loadingStartedAt]);
 
   const jsonInfo = useMemo(() => {
     if (!response) return { formatted: "", parsed: null, isJson: false };
@@ -97,8 +92,22 @@ export function ResponsePanel({
 
   if (loading) {
     return (
-      <div className="flex-1 flex items-center justify-center text-xs text-slate-400">
-        {dict.sending}
+      <div className="flex-1 flex flex-col items-center justify-center gap-3 text-xs text-slate-400 p-6">
+        <div className="flex items-center gap-2">
+          <span className="w-2 h-2 rounded-full bg-indigo-400 animate-pulse" />
+          <span className="font-medium text-slate-200">{dict.sending}</span>
+          <span className="font-mono text-slate-400">{formatMs(elapsedMs, locale)}</span>
+        </div>
+        {onCancel && (
+          <button
+            type="button"
+            onClick={onCancel}
+            className="px-3 py-1.5 rounded-md bg-rose-500 hover:bg-rose-600 text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+          >
+            <Square className="w-3 h-3" />
+            <span>{dict.cancel}</span>
+          </button>
+        )}
       </div>
     );
   }
@@ -130,7 +139,11 @@ export function ResponsePanel({
       const content = tab === "raw" ? response.body : jsonInfo.formatted || response.body;
       await copyTextToClipboard(content);
       setCopiedBody(true);
-      setTimeout(() => setCopiedBody(false), 1500);
+      if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
+      copyTimerRef.current = setTimeout(() => {
+        copyTimerRef.current = null;
+        setCopiedBody(false);
+      }, 1500);
     } catch (err) {
       onNotify(extractErrorMessage(err));
     }

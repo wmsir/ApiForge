@@ -238,7 +238,7 @@
   "licenseSeatsLabel": "Seats",
   "licenseExpiresLabel": "Expires",
   "licensePerpetual": "Perpetual",
-  "licenseDevBuildHint": "DEV key build (accepts keys from license-tool issue --dev)",
+  "licenseDevBuildHint": "Development preview build (for local evaluation only)",
   "licenseSuitePassHint": "Supports ApiForge Pro (AF-), FWPT Suite Pass (FWP-) all-in-one keys, and offline certificate (AF1-) keys.",
   "licensePurchaseLink": "Get Pro / FWP- Suite Pass",
   "autoCheckUpdates": "Automatically check for updates on startup",
@@ -386,5 +386,13 @@
   "envImportedToast": "Imported {count} variable(s)",
   "respPreview": "Preview",
   "previewSandboxHint": "Sandboxed preview (scripts & active content disabled for safety)",
-  "searchHistory": "Filter history..."
+  "searchHistory": "Filter history...",
+  "connecting": "Connecting...",
+  "requestCancelled": "Request cancelled",
+  "confirmDeleteRequest": "Delete this saved request from the collection?",
+  "confirmClearHistory": "Clear all recorded request history?",
+  "confirmClearCookies": "Clear all stored session cookies?",
+  "confirmDeleteEnv": "Delete this environment profile and all of its variables?",
+  "confirmCloseDirtyTab": "This tab has unsaved changes. Close without saving?",
+  "proActionPrompt": "Activate ApiForge Pro to unlock Capture Proxy, Mock Server, and Load Benchmark."
 }

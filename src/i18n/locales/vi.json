@@ -238,7 +238,7 @@
   "licenseSeatsLabel": "Thiết bị",
   "licenseExpiresLabel": "Hết hạn",
   "licensePerpetual": "Vĩnh viễn",
-  "licenseDevBuildHint": "Bản dựng khóa DEV (chấp nhận mã từ license-tool issue --dev)",
+  "licenseDevBuildHint": "Bản xem trước phát triển (chỉ dùng đánh giá cục bộ)",
   "licenseSuitePassHint": "Hỗ trợ ApiForge Pro (AF-), thẻ trọn bộ FWPT Suite Pass (FWP-) và mã chứng chỉ số ngoại tuyến (AF1-).",
   "licensePurchaseLink": "Mua Pro / FWP- Suite Pass",
   "autoCheckUpdates": "Tự động kiểm tra cập nhật khi khởi động",
@@ -386,5 +386,13 @@
   "envImportedToast": "Đã nhập {count} biến",
   "respPreview": "Xem trước",
   "previewSandboxHint": "Xem trước trong hộp cát (đã vô hiệu hóa tập lệnh và nội dung động để đảm bảo an toàn)",
-  "searchHistory": "Lọc lịch sử..."
+  "searchHistory": "Lọc lịch sử...",
+  "connecting": "Đang kết nối...",
+  "requestCancelled": "Đã hủy yêu cầu",
+  "confirmDeleteRequest": "Xóa yêu cầu đã lưu này khỏi bộ sưu tập?",
+  "confirmClearHistory": "Xóa toàn bộ lịch sử yêu cầu?",
+  "confirmClearCookies": "Xóa toàn bộ cookie phiên đã lưu?",
+  "confirmDeleteEnv": "Xóa hồ sơ môi trường này và toàn bộ biến bên trong?",
+  "confirmCloseDirtyTab": "Tab này có thay đổi chưa lưu. Đóng mà không lưu?",
+  "proActionPrompt": "Kích hoạt ApiForge Pro để mở khóa Proxy bắt gói, Máy chủ Mock và Kiểm thử tải."
 }

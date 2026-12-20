@@ -7,7 +7,7 @@ import type {
   LicenseStatus,
 } from "../../types/api";
 import { CollectionSettingsModal } from "./CollectionSettingsModal";
-import { ConfirmModal } from "./ConfirmModal";
+import { ConfirmModal, type ConfirmDialogState } from "./ConfirmModal";
 import { CookieJarModal } from "./CookieJarModal";
 import { EnvModal } from "./EnvModal";
 import { ExportModal } from "./ExportModal";
@@ -28,13 +28,14 @@ interface AppModalsProps {
   exportColId: string | null;
   onCloseExport: () => void;
   showLicense: boolean;
+  licensePrompt?: string | null;
   onCloseLicense: () => void;
   showSettings: boolean;
   onCloseSettings: () => void;
   showCookieJar: boolean;
   onCloseCookieJar: () => void;
-  pendingTrashCol: CollectionFile | null;
-  onCloseTrashCol: () => void;
+  pendingConfirm: ConfirmDialogState | null;
+  onCloseConfirm: () => void;
   environments: EnvironmentsFile;
   collections: CollectionFile[];
   license: LicenseStatus;
@@ -47,7 +48,6 @@ interface AppModalsProps {
   onLicenseChange: (next: LicenseStatus) => void;
   onSaveSettings: (next: AppSettings) => Promise<void>;
   onCookiesChanged: (count: number) => void;
-  onTrashCollection: (fileName: string) => void;
   onNotify: (msg: string) => void;
 }
 
@@ -64,13 +64,14 @@ export function AppModals({
   exportColId,
   onCloseExport,
   showLicense,
+  licensePrompt,
   onCloseLicense,
   showSettings,
   onCloseSettings,
   showCookieJar,
   onCloseCookieJar,
-  pendingTrashCol,
-  onCloseTrashCol,
+  pendingConfirm,
+  onCloseConfirm,
   environments,
   collections,
   license,
@@ -83,7 +84,6 @@ export function AppModals({
   onLicenseChange,
   onSaveSettings,
   onCookiesChanged,
-  onTrashCollection,
   onNotify,
 }: AppModalsProps) {
   return (
@@ -133,6 +133,7 @@ export function AppModals({
           dict={dict}
           license={license}
           appVersion={appInfo?.version}
+          promptNotice={licensePrompt}
           onChange={onLicenseChange}
           onClose={onCloseLicense}
         />
@@ -144,6 +145,7 @@ export function AppModals({
           settings={settings}
           appInfo={appInfo}
           onSave={onSaveSettings}
+          onNotify={onNotify}
           onClose={onCloseSettings}
         />
       )}
@@ -157,19 +159,20 @@ export function AppModals({
         />
       )}
 
-      {pendingTrashCol && (
+      {pendingConfirm && (
         <ConfirmModal
           dict={dict}
-          title={dict.trashCollection}
-          message={dict.deleteConfirm}
-          detail={`${pendingTrashCol.name} (${pendingTrashCol.fileName})`}
-          confirmLabel={dict.trashCollection}
+          title={pendingConfirm.title}
+          message={pendingConfirm.message}
+          detail={pendingConfirm.detail}
+          confirmLabel={pendingConfirm.confirmLabel}
+          destructive={pendingConfirm.destructive}
           onConfirm={() => {
-            const fileName = pendingTrashCol.fileName;
-            onCloseTrashCol();
-            onTrashCollection(fileName);
+            const action = pendingConfirm.onConfirm;
+            onCloseConfirm();
+            action();
           }}
-          onCancel={onCloseTrashCol}
+          onCancel={onCloseConfirm}
         />
       )}
     </>

@@ -238,7 +238,7 @@
   "licenseSeatsLabel": "Postes",
   "licenseExpiresLabel": "Expire le",
   "licensePerpetual": "Perpétuelle",
-  "licenseDevBuildHint": "Build clé DEV (accepte les clés de license-tool issue --dev)",
+  "licenseDevBuildHint": "Version de prévisualisation (évaluation locale uniquement)",
   "licenseSuitePassHint": "Prend en charge ApiForge Pro (AF-), le passe tout-en-un FWPT Suite Pass (FWP-) et les clés de certificat hors ligne (AF1-).",
   "licensePurchaseLink": "Obtenir Pro / FWP- Suite Pass",
   "autoCheckUpdates": "Vérifier automatiquement les mises à jour au démarrage",
@@ -386,5 +386,13 @@
   "envImportedToast": "{count} variable(s) importée(s)",
   "respPreview": "Aperçu",
   "previewSandboxHint": "Aperçu en bac à sable (scripts et contenus actifs désactivés par sécurité)",
-  "searchHistory": "Filtrer l'historique..."
+  "searchHistory": "Filtrer l'historique...",
+  "connecting": "Connexion...",
+  "requestCancelled": "Requête annulée",
+  "confirmDeleteRequest": "Supprimer cette requête enregistrée de la collection ?",
+  "confirmClearHistory": "Effacer tout l’historique des requêtes ?",
+  "confirmClearCookies": "Effacer tous les cookies de session enregistrés ?",
+  "confirmDeleteEnv": "Supprimer ce profil d’environnement et toutes ses variables ?",
+  "confirmCloseDirtyTab": "Cet onglet contient des modifications non enregistrées. Fermer sans enregistrer ?",
+  "proActionPrompt": "Activez ApiForge Pro pour débloquer le proxy de capture, le serveur Mock et le test de charge."
 }

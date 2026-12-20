@@ -238,7 +238,7 @@
   "licenseSeatsLabel": "सीटें",
   "licenseExpiresLabel": "समाप्ति",
   "licensePerpetual": "स्थायी",
-  "licenseDevBuildHint": "DEV कुंजी बिल्ड (license-tool issue --dev कुंजियाँ स्वीकार करता है)",
+  "licenseDevBuildHint": "डेवलपमेंट प्रीव्यू बिल्ड (केवल स्थानीय मूल्यांकन के लिए)",
   "licenseSuitePassHint": "ApiForge Pro (AF-), FWPT Suite Pass (FWP-) ऑल-इन-वन और ऑफ़लाइन डिजिटल प्रमाणपत्र (AF1-) कुंजियों का समर्थन करता है।",
   "licensePurchaseLink": "Pro / FWP- Suite Pass प्राप्त करें",
   "autoCheckUpdates": "प्रारंभ होने पर स्वचालित रूप से अपडेट जांचें",
@@ -386,5 +386,13 @@
   "envImportedToast": "{count} वेरिएबल आयात किए गए",
   "respPreview": "पूर्वावलोकन",
   "previewSandboxHint": "सैंडबॉक्स पूर्वावलोकन (सुरक्षा के लिए स्क्रिप्ट और सक्रिय सामग्री अक्षम)",
-  "searchHistory": "इतिहास फ़िल्टर करें..."
+  "searchHistory": "इतिहास फ़िल्टर करें...",
+  "connecting": "कनेक्ट हो रहा है...",
+  "requestCancelled": "अनुरोध रद्द किया गया",
+  "confirmDeleteRequest": "क्या इस सहेजे गए अनुरोध को संग्रह से हटाएं?",
+  "confirmClearHistory": "क्या सभी अनुरोध इतिहास साफ़ करें?",
+  "confirmClearCookies": "क्या सभी सहेजे गए सत्र कुकीज़ साफ़ करें?",
+  "confirmDeleteEnv": "क्या इस पर्यावरण प्रोफ़ाइल और इसके सभी चर हटाएं?",
+  "confirmCloseDirtyTab": "इस टैब में बिना सहेजे गए बदलाव हैं। क्या सहेजे बिना बंद करें?",
+  "proActionPrompt": "कैप्चर प्रॉक्सी, मॉक सर्वर और लोड बेंचमार्क अनलॉक करने के लिए ApiForge Pro सक्रिय करें।"
 }

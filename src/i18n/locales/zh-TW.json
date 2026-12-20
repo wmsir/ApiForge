@@ -238,7 +238,7 @@
   "licenseSeatsLabel": "授權數",
   "licenseExpiresLabel": "到期日",
   "licensePerpetual": "永久有效",
-  "licenseDevBuildHint": "開發金鑰建置（接受 license-tool issue --dev 測試碼）",
+  "licenseDevBuildHint": "開發預覽建置（僅供本地評估測試）",
   "licenseSuitePassHint": "支援 ApiForge Pro (AF-)、FWPT 全能通票 (FWP-) 及離線數位憑證 (AF1-) 金鑰。",
   "licensePurchaseLink": "取得專業版 / FWP- 全能通票",
   "autoCheckUpdates": "啟動時自動檢查更新",
@@ -386,5 +386,13 @@
   "envImportedToast": "已匯入 {count} 個變數",
   "respPreview": "預覽",
   "previewSandboxHint": "安全沙箱預覽（已停用指令碼與主動內容）",
-  "searchHistory": "篩選歷史紀錄..."
+  "searchHistory": "篩選歷史紀錄...",
+  "connecting": "連線中...",
+  "requestCancelled": "已取消請求",
+  "confirmDeleteRequest": "確定從集合中刪除此已儲存的請求嗎？",
+  "confirmClearHistory": "確定清除所有請求歷史紀錄嗎？",
+  "confirmClearCookies": "確定清除所有已儲存的會話 Cookie 嗎？",
+  "confirmDeleteEnv": "確定刪除此環境設定及其所有變數嗎？",
+  "confirmCloseDirtyTab": "此分頁有未儲存的變更，確定不儲存並關閉嗎？",
+  "proActionPrompt": "請啟用 ApiForge 專業版授權以解鎖本地抓包代理、Mock 服務與壓測工坊。"
 }

@@ -238,7 +238,7 @@
   "licenseSeatsLabel": "Plätze",
   "licenseExpiresLabel": "Ablauf",
   "licensePerpetual": "Unbefristet",
-  "licenseDevBuildHint": "DEV-Key-Build (akzeptiert Schlüssel aus license-tool issue --dev)",
+  "licenseDevBuildHint": "Entwicklungs-Vorschauversion (nur für lokale Tests)",
   "licenseSuitePassHint": "Unterstützt ApiForge Pro (AF-), FWPT Suite Pass (FWP-) und Offline-Zertifikatsschlüssel (AF1-).",
   "licensePurchaseLink": "Pro / FWP- Suite Pass holen",
   "autoCheckUpdates": "Beim Start automatisch nach Updates suchen",
@@ -386,5 +386,13 @@
   "envImportedToast": "{count} Variable(n) importiert",
   "respPreview": "Vorschau",
   "previewSandboxHint": "Sandbox-Vorschau (Skripte und aktive Inhalte aus Sicherheitsgründen deaktiviert)",
-  "searchHistory": "Verlauf filtern..."
+  "searchHistory": "Verlauf filtern...",
+  "connecting": "Verbinden...",
+  "requestCancelled": "Anfrage abgebrochen",
+  "confirmDeleteRequest": "Diese gespeicherte Anfrage aus der Sammlung löschen?",
+  "confirmClearHistory": "Gesamten Anfrageverlauf löschen?",
+  "confirmClearCookies": "Alle gespeicherten Sitzungs-Cookies löschen?",
+  "confirmDeleteEnv": "Dieses Umgebungsprofil und alle zugehörigen Variablen löschen?",
+  "confirmCloseDirtyTab": "Dieser Tab enthält ungespeicherte Änderungen. Trotzdem schließen?",
+  "proActionPrompt": "Aktivieren Sie ApiForge Pro für Capture-Proxy, Mock-Server und Last-Benchmark."
 }

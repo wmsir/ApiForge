@@ -94,21 +94,25 @@ pub fn mock_update_rules(
 }
 
 #[tauri::command]
-pub fn mock_generate_from_collection(
+pub async fn mock_generate_from_collection(
     state: State<'_, AppState>,
     collection_id: String,
 ) -> Result<MockServerStatus, ApiForgeError> {
     state.license.require_pro(&["mock_generate_from_collection"])?;
     let root = state.workspace_root();
-    crate::workspace::yaml_store::ensure_workspace_dir(&root)?;
-    let cols = crate::workspace::yaml_store::list_collections(&root)?;
-    let col = cols
-        .into_iter()
-        .find(|c| c.id == collection_id || c.file_name == collection_id)
-        .ok_or_else(|| {
-            ApiForgeError::Workspace(format!("collection not found: {collection_id}"))
-        })?;
-    let generated = crate::net::mock_server::generate_rules_from_collection(&col);
+    let generated = tauri::async_runtime::spawn_blocking(move || {
+        crate::workspace::yaml_store::ensure_workspace_dir(&root)?;
+        let cols = crate::workspace::yaml_store::list_collections(&root)?;
+        let col = cols
+            .into_iter()
+            .find(|c| c.id == collection_id || c.file_name == collection_id)
+            .ok_or_else(|| {
+                ApiForgeError::Workspace(format!("collection not found: {collection_id}"))
+            })?;
+        Ok::<_, ApiForgeError>(crate::net::mock_server::generate_rules_from_collection(&col))
+    })
+    .await
+    .map_err(|err| ApiForgeError::Workspace(format!("blocking task failed: {err}")))??;
     Ok(state.mock.merge_rules(generated))
 }
 

@@ -238,7 +238,7 @@
   "licenseSeatsLabel": "시트",
   "licenseExpiresLabel": "만료일",
   "licensePerpetual": "영구",
-  "licenseDevBuildHint": "개발 키 빌드 (license-tool issue --dev 키 허용)",
+  "licenseDevBuildHint": "개발 미리보기 빌드 (로컬 평가 전용)",
   "licenseSuitePassHint": "ApiForge Pro (AF-), FWPT 스위트 패스 (FWP-) 통합 키 및 오프라인 디지털 인증서 (AF1-) 키를 지원합니다.",
   "licensePurchaseLink": "Pro / FWP- 스위트 패스 구매",
   "autoCheckUpdates": "시작 시 자동으로 업데이트 확인",
@@ -386,5 +386,13 @@
   "envImportedToast": "변수 {count}개를 가져왔습니다",
   "respPreview": "미리보기",
   "previewSandboxHint": "샌드박스 미리보기 (보안을 위해 스크립트 및 활성 콘텐츠 비활성화)",
-  "searchHistory": "기록 필터링..."
+  "searchHistory": "기록 필터링...",
+  "connecting": "연결 중...",
+  "requestCancelled": "요청이 취소되었습니다",
+  "confirmDeleteRequest": "컬렉션에서 이 저장된 요청을 삭제하시겠습니까?",
+  "confirmClearHistory": "기록된 모든 요청 기록을 지우시겠습니까?",
+  "confirmClearCookies": "저장된 모든 세션 쿠키를 지우시겠습니까?",
+  "confirmDeleteEnv": "이 환경 프로필과 모든 변수를 삭제하시겠습니까?",
+  "confirmCloseDirtyTab": "이 탭에 저장되지 않은 변경 사항이 있습니다. 저장하지 않고 닫으시겠습니까?",
+  "proActionPrompt": "캡처 프록시, Mock 서버 및 부하 테스트를 사용하려면 ApiForge Pro를 활성화하세요."
 }

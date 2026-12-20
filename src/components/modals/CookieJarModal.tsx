@@ -10,6 +10,7 @@ import {
 } from "../../services/tauriBridge";
 import type { StoredCookie } from "../../types/api";
 import { SECRET_MASK } from "../../utils/interpolation";
+import { ConfirmModal } from "./ConfirmModal";
 
 interface CookieJarModalProps {
   dict: I18nDict;
@@ -33,6 +34,7 @@ export function CookieJarModal({
   const [value, setValue] = useState("");
   const [secure, setSecure] = useState(false);
   const [httpOnly, setHttpOnly] = useState(false);
+  const [confirmClearAll, setConfirmClearAll] = useState(false);
 
   useEffect(() => {
     let active = true;
@@ -94,6 +96,7 @@ export function CookieJarModal({
   };
 
   return (
+    <>
     <div
       className="fixed inset-0 z-50 flex items-center justify-center p-4"
       style={{ backgroundColor: "var(--af-backdrop)" }}
@@ -279,7 +282,7 @@ export function CookieJarModal({
           <button
             type="button"
             disabled={cookies.length === 0}
-            onClick={() => void handleClearAll()}
+            onClick={() => setConfirmClearAll(true)}
             className="px-3 py-1.5 text-xs rounded-md border border-rose-500/40 bg-rose-950/50 text-rose-300 hover:bg-rose-950 disabled:opacity-40 cursor-pointer"
           >
             {dict.cookieClearAll}
@@ -294,5 +297,19 @@ export function CookieJarModal({
         </div>
       </div>
     </div>
+    {confirmClearAll && (
+      <ConfirmModal
+        dict={dict}
+        title={dict.cookieClearAll}
+        message={dict.confirmClearCookies}
+        confirmLabel={dict.cookieClearAll}
+        onConfirm={() => {
+          setConfirmClearAll(false);
+          void handleClearAll();
+        }}
+        onCancel={() => setConfirmClearAll(false)}
+      />
+    )}
+    </>
   );
 }

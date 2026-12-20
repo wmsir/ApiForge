@@ -238,7 +238,7 @@
   "licenseSeatsLabel": "Licenties",
   "licenseExpiresLabel": "Verloopt",
   "licensePerpetual": "Permanent",
-  "licenseDevBuildHint": "DEV-sleutelbuild (accepteert sleutels van license-tool issue --dev)",
+  "licenseDevBuildHint": "Ontwikkelingsvoorbeeldbuild (alleen voor lokale evaluatie)",
   "licenseSuitePassHint": "Ondersteunt ApiForge Pro (AF-), FWPT Suite Pass (FWP-) alles-in-één en offline certificaatsleutels (AF1-).",
   "licensePurchaseLink": "Pro / FWP- Suite Pass verkrijgen",
   "autoCheckUpdates": "Automatisch controleren op updates bij opstarten",
@@ -386,5 +386,13 @@
   "envImportedToast": "{count} variabele(n) geïmporteerd",
   "respPreview": "Voorbeeld",
   "previewSandboxHint": "Sandbox-voorbeeld (scripts en actieve inhoud uitgeschakeld voor veiligheid)",
-  "searchHistory": "Geschiedenis filteren..."
+  "searchHistory": "Geschiedenis filteren...",
+  "connecting": "Verbinden...",
+  "requestCancelled": "Verzoek geannuleerd",
+  "confirmDeleteRequest": "Dit opgeslagen verzoek uit de collectie verwijderen?",
+  "confirmClearHistory": "Alle opgeslagen verzoekgeschiedenis wissen?",
+  "confirmClearCookies": "Alle opgeslagen sessiecookies wissen?",
+  "confirmDeleteEnv": "Dit omgevingsprofiel en alle variabelen verwijderen?",
+  "confirmCloseDirtyTab": "Dit tabblad heeft niet-opgeslagen wijzigingen. Sluiten zonder op te slaan?",
+  "proActionPrompt": "Activeer ApiForge Pro om Capture Proxy, Mock Server en Load Benchmark te ontgrendelen."
 }

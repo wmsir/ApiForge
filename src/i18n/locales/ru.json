@@ -238,7 +238,7 @@
   "licenseSeatsLabel": "Мест",
   "licenseExpiresLabel": "Истекает",
   "licensePerpetual": "Бессрочно",
-  "licenseDevBuildHint": "Сборка с DEV-ключом (принимает ключи license-tool issue --dev)",
+  "licenseDevBuildHint": "Предварительная сборка для разработки (только для локальной оценки)",
   "licenseSuitePassHint": "Поддерживаются ApiForge Pro (AF-), универсальный FWPT Suite Pass (FWP-) и офлайн-ключи сертификата (AF1-).",
   "licensePurchaseLink": "Получить Pro / FWP- Suite Pass",
   "autoCheckUpdates": "Автоматически проверять обновления при запуске",
@@ -386,5 +386,13 @@
   "envImportedToast": "Импортировано переменных: {count}",
   "respPreview": "Предпросмотр",
   "previewSandboxHint": "Безопасный предпросмотр в песочнице (скрипты и активный контент отключены)",
-  "searchHistory": "Фильтр истории..."
+  "searchHistory": "Фильтр истории...",
+  "connecting": "Подключение...",
+  "requestCancelled": "Запрос отменён",
+  "confirmDeleteRequest": "Удалить этот сохранённый запрос из коллекции?",
+  "confirmClearHistory": "Очистить всю историю запросов?",
+  "confirmClearCookies": "Очистить все сохранённые cookie сессии?",
+  "confirmDeleteEnv": "Удалить этот профиль окружения и все его переменные?",
+  "confirmCloseDirtyTab": "На этой вкладке есть несохранённые изменения. Закрыть без сохранения?",
+  "proActionPrompt": "Активируйте ApiForge Pro, чтобы открыть прокси перехвата, Mock-сервер и нагрузочное тестирование."
 }

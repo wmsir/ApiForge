@@ -67,6 +67,18 @@ pub fn run() {
             let data_dir = app.path().app_data_dir().ok();
             let app_state = state::AppState::new_with_data_dir(config_dir, data_dir);
             app.manage(app_state);
+            #[cfg(not(any(target_os = "android", target_os = "ios")))]
+            {
+                let handle = app.handle().clone();
+                std::thread::spawn(move || {
+                    std::thread::sleep(std::time::Duration::from_millis(1500));
+                    if let Some(win) = handle.get_webview_window("main") {
+                        if !win.is_visible().unwrap_or(true) {
+                            let _ = win.show();
+                        }
+                    }
+                });
+            }
             log::info!(
                 "ApiForge {} started (dev license key build: {})",
                 app.package_info().version,
@@ -97,6 +109,7 @@ pub fn run() {
             commands::workspace::list_history,
             commands::workspace::clear_history,
             commands::http::send_http_request,
+            commands::http::cancel_http_request,
             commands::http::fetch_oauth2_token,
             commands::http::run_collection,
             commands::http::cancel_collection_run,

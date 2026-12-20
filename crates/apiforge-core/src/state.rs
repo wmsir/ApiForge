@@ -1,4 +1,4 @@
-use std::collections::VecDeque;
+use std::collections::{HashMap, VecDeque};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
@@ -17,6 +17,7 @@ use crate::settings::SettingsStore;
 
 pub use crate::net::http_exec::{
     apply_collection_defaults, apply_runtime_http_settings, execute_and_record_history,
+    execute_and_record_history_cancellable,
 };
 
 const MAX_HISTORY: usize = 200;
@@ -164,6 +165,7 @@ pub struct AppState {
     default_workspace: PathBuf,
     history_dir: Option<PathBuf>,
     pub history: Mutex<VecDeque<HistoryEntry>>,
+    http_cancels: Mutex<HashMap<String, tokio::sync::oneshot::Sender<()>>>,
     pub proxy: ProxyService,
     pub mock: MockService,
     pub ws: Arc<WebSocketManager>,
@@ -207,6 +209,7 @@ impl AppState {
             default_workspace,
             history_dir,
             history: Mutex::new(initial_history),
+            http_cancels: Mutex::new(HashMap::new()),
             proxy,
             mock: MockService::default(),
             ws: Arc::new(WebSocketManager::default()),
@@ -246,14 +249,17 @@ impl AppState {
     }
 
     pub fn push_history(&self, entry: HistoryEntry) {
-        if let Ok(mut guard) = self.history.lock() {
+        let snapshot = {
+            let Ok(mut guard) = self.history.lock() else {
+                return;
+            };
             guard.push_front(entry);
             while guard.len() > MAX_HISTORY {
                 guard.pop_back();
             }
-            let snapshot: Vec<HistoryEntry> = guard.iter().cloned().collect();
-            self.persist_history(&snapshot);
-        }
+            guard.iter().cloned().collect::<Vec<HistoryEntry>>()
+        };
+        self.persist_history(&snapshot);
     }
 
     pub fn list_history(&self) -> Vec<HistoryEntry> {
@@ -264,13 +270,51 @@ impl AppState {
     }
 
     pub fn clear_history(&self) {
-        if let Ok(mut guard) = self.history.lock() {
+        {
+            let Ok(mut guard) = self.history.lock() else {
+                return;
+            };
             guard.clear();
-            self.persist_history(&[]);
+        }
+        self.persist_history(&[]);
+    }
+
+    pub fn register_http_cancel(&self, request_id: String) -> tokio::sync::oneshot::Receiver<()> {
+        let (tx, rx) = tokio::sync::oneshot::channel();
+        if let Ok(mut guard) = self.http_cancels.lock() {
+            if let Some(prev) = guard.insert(request_id, tx) {
+                let _ = prev.send(());
+            }
+        }
+        rx
+    }
+
+    pub fn unregister_http_cancel(&self, request_id: &str) {
+        if let Ok(mut guard) = self.http_cancels.lock() {
+            guard.remove(request_id);
+        }
+    }
+
+    pub fn cancel_http_request(&self, request_id: &str) -> bool {
+        let tx = self
+            .http_cancels
+            .lock()
+            .ok()
+            .and_then(|mut guard| guard.remove(request_id));
+        if let Some(sender) = tx {
+            let _ = sender.send(());
+            true
+        } else {
+            false
         }
     }
 
     pub fn shutdown_all(&self) {
+        if let Ok(mut guard) = self.http_cancels.lock() {
+            for (_, tx) in guard.drain() {
+                let _ = tx.send(());
+            }
+        }
         self.proxy.stop();
         self.mock.stop();
         self.ws.disconnect_all();

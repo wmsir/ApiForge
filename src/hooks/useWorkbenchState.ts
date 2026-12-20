@@ -11,10 +11,11 @@ import { subscribeMcpWorkspaceChanged } from "../services/mcpBridge";
 import * as api from "../services/tauriBridge";
 import type {
   AppInfo, AppSettings, CollectionFile, EnvironmentsFile, ExtractedVarResult, HistoryEntry,
-  HttpRequestSpec, LicenseStatus, MockServerStatus, ProxyStatus, ProxyTrafficEntry, WorkbenchMode,
+  LicenseStatus, MockServerStatus, ProxyStatus, ProxyTrafficEntry, WorkbenchMode,
 } from "../types/api";
 import { createBatchQueue, prependBounded } from "../utils/batchQueue";
 import { useCollectionActions } from "./useCollectionActions";
+import { useHttpExecution } from "./useHttpExecution";
 import { useRequestTabs } from "./useRequestTabs";
 import {
   buildReplayRequestSpec,
@@ -45,7 +46,6 @@ export function useWorkbenchState(dict: I18nDict, locale: Locale) {
   const [workspacePath, setWorkspacePath] = useState("./apiforge-workspace");
   const [collections, setCollections] = useState<CollectionFile[]>(DEFAULT_COLLECTIONS);
   const [environments, setEnvironments] = useState<EnvironmentsFile>(DEFAULT_ENVIRONMENTS);
-  const [loadingTabIds, setLoadingTabIds] = useState<Record<string, boolean>>({});
   const [history, setHistory] = useState<HistoryEntry[]>([]);
   const [cookieCount, setCookieCount] = useState(0);
   const [license, setLicense] = useState<LicenseStatus>(FREE_LICENSE);
@@ -65,7 +65,7 @@ export function useWorkbenchState(dict: I18nDict, locale: Locale) {
 
   const environmentsRef = useRef(environments);
   environmentsRef.current = environments;
-  const sendSeqRef = useRef<Record<string, number>>({});
+  const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const tabs = useRequestTabs(
     DEFAULT_COLLECTIONS[0]?.id ?? "starter-api",
@@ -74,9 +74,19 @@ export function useWorkbenchState(dict: I18nDict, locale: Locale) {
   const resetTabsRef = useRef(tabs.resetTabs);
   resetTabsRef.current = tabs.resetTabs;
 
+  useEffect(() => {
+    return () => {
+      if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+    };
+  }, []);
+
   const notify = useCallback((msg: string) => {
     setToast(msg);
-    setTimeout(() => setToast((cur) => (cur === msg ? null : cur)), 3200);
+    if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+    toastTimerRef.current = setTimeout(() => {
+      toastTimerRef.current = null;
+      setToast((cur) => (cur === msg ? null : cur));
+    }, 3200);
   }, []);
 
   const activeProfile = useMemo(
@@ -94,7 +104,6 @@ export function useWorkbenchState(dict: I18nDict, locale: Locale) {
   const response = tabs.activeTab.response;
   const httpError = tabs.activeTab.error;
   const baseline = tabs.activeTab.baseline;
-  const httpLoading = Boolean(loadingTabIds[tabs.activeTabId]);
 
   const resetActiveFromCollections = (nextCols: CollectionFile[], cfg: AppSettings) => {
     const firstCol = nextCols[0];
@@ -216,19 +225,27 @@ export function useWorkbenchState(dict: I18nDict, locale: Locale) {
       const curProfile =
         curEnvs.profiles.find((p) => p.id === curEnvs.activeId) ?? curEnvs.profiles[0] ?? null;
       if (!curProfile || matched.length === 0) return;
-      const nextEnvs = mergeExtractedIntoEnvironments(curEnvs, curProfile.id, matched);
-      const saved = await api.saveEnvironments(nextEnvs);
-      environmentsRef.current = saved;
-      setEnvironments(saved);
-      notify(
-        fmt(dictRef.current.toastAppliedExtracted, { count: matched.length, env: curProfile.name })
-      );
+      try {
+        const nextEnvs = mergeExtractedIntoEnvironments(curEnvs, curProfile.id, matched);
+        const saved = await api.saveEnvironments(nextEnvs);
+        environmentsRef.current = saved;
+        setEnvironments(saved);
+        notify(
+          fmt(dictRef.current.toastAppliedExtracted, { count: matched.length, env: curProfile.name })
+        );
+      } catch (err) {
+        notify(api.extractErrorMessage(err));
+      }
     },
     [notify]
   );
 
   const refreshEnvironments = async () => {
-    setEnvironments(await api.loadEnvironments());
+    try {
+      setEnvironments(await api.loadEnvironments());
+    } catch (err) {
+      notify(api.extractErrorMessage(err));
+    }
   };
 
   const pinBaseline = (formattedBody: string) => {
@@ -243,55 +260,22 @@ export function useWorkbenchState(dict: I18nDict, locale: Locale) {
     });
   };
 
-  const sendHttp = async () => {
-    const targetTabId = tabs.activeTabId;
-    const req = activeRequest;
-    const seq = (sendSeqRef.current[targetTabId] ?? 0) + 1;
-    sendSeqRef.current[targetTabId] = seq;
-    setLoadingTabIds((prev) => ({ ...prev, [targetTabId]: true }));
-    tabs.setTabResult(targetTabId, response, null);
-    try {
-      const effectiveReq: HttpRequestSpec = {
-        ...req,
-        timeoutMs: req.timeoutMs > 0 ? req.timeoutMs : settings.defaultTimeoutMs,
-        followRedirects: req.followRedirects ?? settings.followRedirects,
-        verifyTls: req.verifyTls ?? true,
-        useCookieJar: req.useCookieJar ?? true,
-      };
-      const activeCol = collections.find((c) => c.id === activeCollectionId) ?? null;
-      const res = await api.sendHttpRequest(
-        effectiveReq,
-        activeEnvVars,
-        activeCol?.auth ?? null,
-        activeCol?.headers ?? null
-      );
-      if (sendSeqRef.current[targetTabId] === seq) {
-        tabs.setTabResult(targetTabId, res, null);
-      }
-      const [hist, cookies] = await Promise.all([
-        api.listHistory(),
-        api.listCookies().catch(() => null),
-      ]);
-      setHistory(hist);
-      if (cookies) setCookieCount(cookies.length);
-      if (autoApplyExtractors && res.extractedVars && res.extractedVars.length > 0) {
-        await applyExtractedVars(res.extractedVars);
-      }
-    } catch (err) {
-      if (sendSeqRef.current[targetTabId] === seq) {
-        tabs.setTabResult(targetTabId, null, api.extractErrorMessage(err));
-      }
-    } finally {
-      if (sendSeqRef.current[targetTabId] === seq) {
-        setLoadingTabIds((prev) => {
-          if (!(targetTabId in prev)) return prev;
-          const next = { ...prev };
-          delete next[targetTabId];
-          return next;
-        });
-      }
-    }
-  };
+  const httpExec = useHttpExecution({
+    dictRef,
+    activeTabId: tabs.activeTabId,
+    activeCollectionId,
+    activeRequest,
+    activeEnvVars,
+    response,
+    settings,
+    collections,
+    autoApplyExtractors,
+    setTabResult: tabs.setTabResult,
+    setHistory,
+    setCookieCount,
+    applyExtractedVars,
+    notify,
+  });
 
   const saveSettingsAndSync = async (next: AppSettings) => {
     const saved = normalizeAppSettings(await api.saveSettings(next));
@@ -329,12 +313,13 @@ export function useWorkbenchState(dict: I18nDict, locale: Locale) {
     activeRequest, setActiveRequest: tabs.updateActiveRequest,
     openTabs: tabs.openTabs, activeTabId: tabs.activeTabId,
     selectTab: tabs.selectTab, openRequestTab: tabs.openRequestTab, newTab, closeTab,
-    response, httpError, httpLoading, baseline, pinBaseline,
+    response, httpError, httpLoading: httpExec.httpLoading,
+    httpLoadingStartedAt: httpExec.httpLoadingStartedAt, baseline, pinBaseline,
     clearBaseline: () => tabs.setTabBaseline(tabs.activeTabId, null),
     autoApplyExtractors, setAutoApplyExtractors, applyExtractedVars,
     refreshEnvironments, cookieCount, setCookieCount,
     history, setHistory, license, setLicense, proxyStat, setProxyStat,
     proxyEntries, setProxyEntries, mockStat, setMockStat, toast, notify,
-    sendHttp, replayProxyEntry, ...colActions,
+    sendHttp: httpExec.sendHttp, cancelHttp: httpExec.cancelHttp, replayProxyEntry, ...colActions,
   };
 }

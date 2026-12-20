@@ -2,14 +2,17 @@ import { AlertTriangle, X } from "lucide-react";
 import { useEffect, useId } from "react";
 import type { I18nDict } from "../../i18n";
 
-interface ConfirmModalProps {
-  dict: I18nDict;
+export interface ConfirmDialogState {
   title?: string;
   message: string;
   detail?: string;
   confirmLabel?: string;
   destructive?: boolean;
   onConfirm: () => void;
+}
+
+interface ConfirmModalProps extends ConfirmDialogState {
+  dict: I18nDict;
   onCancel: () => void;
 }
 
@@ -28,10 +31,15 @@ export function ConfirmModal({
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onCancel();
+      if (e.key === "Escape") {
+        e.preventDefault();
+        e.stopPropagation();
+        e.stopImmediatePropagation();
+        onCancel();
+      }
     };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
   }, [onCancel]);
 
   return (

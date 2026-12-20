@@ -16,6 +16,7 @@ interface SettingsModalProps {
   settings: AppSettings;
   appInfo: AppInfo | null;
   onSave: (next: AppSettings) => Promise<void>;
+  onNotify?: (msg: string) => void;
   onClose: () => void;
 }
 
@@ -41,6 +42,7 @@ export function SettingsModal({
   settings,
   appInfo,
   onSave,
+  onNotify,
   onClose,
 }: SettingsModalProps) {
   const titleId = useId();
@@ -58,6 +60,8 @@ export function SettingsModal({
   const [pendingUpdate, setPendingUpdate] = useState<AppUpdateHandle | null>(null);
   const [downloadPercent, setDownloadPercent] = useState<number | null>(null);
   const [updateError, setUpdateError] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [saveError, setSaveError] = useState<string | null>(null);
   const pendingRef = useRef<AppUpdateHandle | null>(null);
 
   useEffect(() => {
@@ -108,6 +112,24 @@ export function SettingsModal({
     } catch (err: unknown) {
       setUpdateError(extractErrorMessage(err));
       setUpdatePhase("error");
+    }
+  };
+
+  const handleSave = async () => {
+    setSaving(true);
+    setSaveError(null);
+    try {
+      await onSave({
+        ...draft,
+        proxyExcludeHosts: parseExcludeHosts(excludeText),
+      });
+      onClose();
+    } catch (err: unknown) {
+      const msg = extractErrorMessage(err);
+      setSaveError(msg);
+      onNotify?.(msg);
+    } finally {
+      setSaving(false);
     }
   };
 
@@ -268,6 +290,15 @@ export function SettingsModal({
             )}
           </div>
 
+          {saveError && (
+            <div
+              role="alert"
+              className="p-2.5 rounded-lg border border-rose-500/40 bg-rose-950 text-rose-300 text-xs font-mono break-all"
+            >
+              {saveError}
+            </div>
+          )}
+
           <div className="flex justify-end gap-2 pt-2">
             <button
               type="button"
@@ -278,14 +309,9 @@ export function SettingsModal({
             </button>
             <button
               type="button"
-              onClick={async () => {
-                await onSave({
-                  ...draft,
-                  proxyExcludeHosts: parseExcludeHosts(excludeText),
-                });
-                onClose();
-              }}
-              className="px-3.5 py-1.5 rounded-md bg-indigo-500 hover:bg-indigo-600 text-white font-semibold cursor-pointer"
+              disabled={saving}
+              onClick={() => void handleSave()}
+              className="px-3.5 py-1.5 rounded-md bg-indigo-500 hover:bg-indigo-600 disabled:opacity-50 text-white font-semibold cursor-pointer"
             >
               {dict.saveChanges}
             </button>

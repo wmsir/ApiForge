@@ -19,7 +19,7 @@ interface MockWorkbenchProps {
   collections: CollectionFile[];
   status: MockServerStatus;
   onStatusChange: (status: MockServerStatus) => void;
-  onUnlockPro: () => void;
+  onUnlockPro: (notice?: string) => void;
   onNotify: (msg: string) => void;
 }
 
@@ -61,6 +61,11 @@ export function MockWorkbench({
   const selected = effectiveRules.find((r) => r.id === selectedId) ?? effectiveRules[0] ?? null;
 
   const handleToggle = async () => {
+    if (!status.running && !isPro) {
+      onNotify(dict.proActionPrompt);
+      onUnlockPro(dict.proActionPrompt);
+      return;
+    }
     try {
       if (status.running) {
         onStatusChange(await mockStop());
@@ -85,6 +90,11 @@ export function MockWorkbench({
   };
 
   const handleGenerate = async () => {
+    if (!isPro) {
+      onNotify(dict.proActionPrompt);
+      onUnlockPro(dict.proActionPrompt);
+      return;
+    }
     if (!activeColId) return;
     setGenerating(true);
     try {

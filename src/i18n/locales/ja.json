@@ -238,7 +238,7 @@
   "licenseSeatsLabel": "シート数",
   "licenseExpiresLabel": "有効期限",
   "licensePerpetual": "永続",
-  "licenseDevBuildHint": "開発キービルド（license-tool issue --dev キーを受理）",
+  "licenseDevBuildHint": "開発プレビュービルド（ローカル評価専用）",
   "licenseSuitePassHint": "ApiForge Pro (AF-)、FWPT スイートパス (FWP-)、オフラインデジタル証明書 (AF1-) キーに対応しています。",
   "licensePurchaseLink": "Pro / FWP- スイートパスを取得",
   "autoCheckUpdates": "起動時に自動でアップデートを確認",
@@ -386,5 +386,13 @@
   "envImportedToast": "{count} 件の変数をインポートしました",
   "respPreview": "プレビュー",
   "previewSandboxHint": "サンドボックスプレビュー（安全のためスクリプトとアクティブコンテンツを無効化）",
-  "searchHistory": "履歴を絞り込み..."
+  "searchHistory": "履歴を絞り込み...",
+  "connecting": "接続中...",
+  "requestCancelled": "リクエストをキャンセルしました",
+  "confirmDeleteRequest": "この保存済みリクエストをコレクションから削除しますか？",
+  "confirmClearHistory": "記録されたリクエスト履歴をすべて消去しますか？",
+  "confirmClearCookies": "保存済みのセッション Cookie をすべて消去しますか？",
+  "confirmDeleteEnv": "この環境プロファイルとすべての変数を削除しますか？",
+  "confirmCloseDirtyTab": "このタブには未保存の変更があります。保存せずに閉じますか？",
+  "proActionPrompt": "キャプチャプロキシ、モックサーバー、負荷テストを利用するには ApiForge Pro を有効化してください。"
 }

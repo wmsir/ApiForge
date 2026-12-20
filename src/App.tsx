@@ -1,14 +1,9 @@
 import { useMemo, useRef, useState } from "react";
-import { BenchmarkWorkbench } from "./components/benchmark/BenchmarkWorkbench";
-import { HttpWorkbench } from "./components/http/HttpWorkbench";
-import { McpWorkbench } from "./components/mcp/McpWorkbench";
-import { MockWorkbench } from "./components/mock/MockWorkbench";
 import { AppModals } from "./components/modals/AppModals";
-import { ProxyWorkbench } from "./components/proxy/ProxyWorkbench";
-import { RunnerWorkbench } from "./components/runner/RunnerWorkbench";
+import type { ConfirmDialogState } from "./components/modals/ConfirmModal";
 import { Sidebar } from "./components/Sidebar";
-import { StreamWorkbench } from "./components/stream/StreamWorkbench";
 import { TopBar } from "./components/TopBar";
+import { WorkbenchDeck } from "./components/WorkbenchDeck";
 import { useAppBindings } from "./hooks/useAppBindings";
 import { useAutoUpdater } from "./hooks/useAutoUpdater";
 import { useTelemetry } from "./hooks/useTelemetry";
@@ -36,24 +31,33 @@ export function App() {
   const [settingsCol, setSettingsCol] = useState<CollectionFile | null>(null);
   const [exportColId, setExportColId] = useState<string | null>(null);
   const [showLicense, setShowLicense] = useState(false);
+  const [licensePrompt, setLicensePrompt] = useState<string | null>(null);
   const [showSettings, setShowSettings] = useState(false);
   const [showCookieJar, setShowCookieJar] = useState(false);
-  const [pendingTrashCol, setPendingTrashCol] = useState<CollectionFile | null>(null);
+  const [pendingConfirm, setPendingConfirm] = useState<ConfirmDialogState | null>(null);
 
   const hasModalOpen = Boolean(
-    pendingTrashCol || settingsCol || showCookieJar || showSettings || showLicense || exportColId || showImport || showEnv
+    pendingConfirm || settingsCol || showCookieJar || showSettings || showLicense || exportColId || showImport || showEnv
   );
 
   const closeImport = () => {
     setShowImport(false);
     setInitialImportContent("");
   };
+  const openLicenseModal = (notice?: string) => {
+    setLicensePrompt(notice ?? null);
+    setShowLicense(true);
+  };
+  const closeLicenseModal = () => {
+    setShowLicense(false);
+    setLicensePrompt(null);
+  };
   const closeTopModal = () => {
-    if (pendingTrashCol) setPendingTrashCol(null);
+    if (pendingConfirm) setPendingConfirm(null);
     else if (settingsCol) setSettingsCol(null);
     else if (showCookieJar) setShowCookieJar(false);
     else if (showSettings) setShowSettings(false);
-    else if (showLicense) setShowLicense(false);
+    else if (showLicense) closeLicenseModal();
     else if (exportColId) setExportColId(null);
     else if (showImport) closeImport();
     else if (showEnv) setShowEnv(false);
@@ -70,11 +74,74 @@ export function App() {
     } else focusInput();
   };
 
+  const requestCloseTab = (tabId: string) => {
+    const target = wb.openTabs.find((t) => t.tabId === tabId);
+    if (target?.dirty) {
+      setPendingConfirm({
+        title: dict.closeTab,
+        message: dict.confirmCloseDirtyTab,
+        detail: `${target.request.method} ${target.request.name.trim() || dict.newRequest}`,
+        confirmLabel: dict.closeTab,
+        onConfirm: () => wb.closeTab(tabId),
+      });
+      return;
+    }
+    wb.closeTab(tabId);
+  };
+
+  const handleActiveEnvChange = async (activeId: string) => {
+    const prev = wb.environments;
+    const next = { ...prev, activeId };
+    wb.setEnvironments(next);
+    try {
+      await api.saveEnvironments(next);
+    } catch (err) {
+      wb.setEnvironments(prev);
+      wb.notify(api.extractErrorMessage(err));
+    }
+  };
+
+  const handleClearHistoryConfirmed = async () => {
+    try {
+      await api.clearHistory();
+      wb.setHistory([]);
+    } catch (err) {
+      wb.notify(api.extractErrorMessage(err));
+    }
+  };
+
+  const handleCopyCurl = async (): Promise<boolean> => {
+    try {
+      const cmd = await api.exportCurlCommand(wb.activeRequest, wb.activeEnvVars, true);
+      await api.copyTextToClipboard(cmd);
+      return true;
+    } catch (err) {
+      wb.notify(api.extractErrorMessage(err));
+      return false;
+    }
+  };
+
+  const handleSaveEnvVar = async (key: string, value: string, secret: boolean) => {
+    try {
+      const next = upsertEnvVarInEnvironments(
+        wb.environments,
+        wb.environments.activeId,
+        key,
+        value,
+        secret
+      );
+      const saved = await api.saveEnvironments(next);
+      wb.setEnvironments(saved);
+    } catch (err) {
+      wb.notify(api.extractErrorMessage(err));
+    }
+  };
+
   useAppBindings({
     hasModalOpen, mobileSidebarOpen, mode: wb.mode, activeCollectionId: wb.activeCollectionId,
     httpLoading: wb.httpLoading, openTabsCount: wb.openTabs.length,
     sendHttp: wb.sendHttp, saveActiveRequest: wb.saveActiveRequest, createRequest: wb.createRequest,
-    newTab: wb.newTab, closeActiveTab: () => wb.closeTab(wb.activeTabId),
+    newTab: wb.newTab, closeActiveTab: () => requestCloseTab(wb.activeTabId),
     focusSidebarSearch: focusSearch, closeTopModal, closeMobileSidebar,
     onLaunchImport: (item) => {
       closeMobileSidebar();
@@ -90,18 +157,14 @@ export function App() {
         mode={wb.mode}
         onModeChange={wb.setMode}
         environments={wb.environments}
-        onActiveEnvChange={async (activeId) => {
-          const next = { ...wb.environments, activeId };
-          wb.setEnvironments(next);
-          await api.saveEnvironments(next);
-        }}
+        onActiveEnvChange={(id) => void handleActiveEnvChange(id)}
         onOpenEnvModal={() => setShowEnv(true)}
         theme={theme}
         onThemeChange={setTheme}
         locale={locale}
         onLocaleChange={setLocale}
         license={wb.license}
-        onOpenLicense={() => setShowLicense(true)}
+        onOpenLicense={() => openLicenseModal()}
         onOpenSettings={() => setShowSettings(true)}
         isPreview={isPreview}
         mobileSidebarOpen={mobileSidebarOpen}
@@ -130,7 +193,17 @@ export function App() {
             closeMobileSidebar();
           }}
           onDuplicateRequest={(cid, req) => void wb.duplicateRequest(cid, req)}
-          onDeleteRequest={(cid, reqId) => void wb.deleteRequest(cid, reqId)}
+          onDeleteRequest={(cid, reqId) => {
+            const col = wb.collections.find((c) => c.id === cid);
+            const target = col?.requests.find((r) => r.id === reqId);
+            setPendingConfirm({
+              title: dict.deleteRequest,
+              message: dict.confirmDeleteRequest,
+              detail: target ? `${target.method} ${target.name}` : undefined,
+              confirmLabel: dict.deleteRequest,
+              onConfirm: () => void wb.deleteRequest(cid, reqId),
+            });
+          }}
           onRenameCollection={(cid, name) => void wb.renameCollection(cid, name)}
           onOpenCollectionSettings={(col) => {
             closeMobileSidebar();
@@ -142,7 +215,13 @@ export function App() {
           }}
           onRequestTrashCollection={(col) => {
             closeMobileSidebar();
-            setPendingTrashCol(col);
+            setPendingConfirm({
+              title: dict.trashCollection,
+              message: dict.deleteConfirm,
+              detail: `${col.name} (${col.fileName})`,
+              confirmLabel: dict.trashCollection,
+              onConfirm: () => void wb.trashCollection(col.fileName),
+            });
           }}
           onChooseWorkspace={() => void wb.chooseWorkspace()}
           onOpenImport={() => {
@@ -155,123 +234,26 @@ export function App() {
             wb.setMode("http");
             closeMobileSidebar();
           }}
-          onClearHistory={async () => {
-            await api.clearHistory();
-            wb.setHistory([]);
+          onClearHistory={() => {
+            setPendingConfirm({
+              title: dict.clearHistory,
+              message: dict.confirmClearHistory,
+              confirmLabel: dict.clearHistory,
+              onConfirm: () => void handleClearHistoryConfirmed(),
+            });
           }}
         />
 
-        <main className="flex-1 flex flex-col min-h-0 min-w-0">
-          {wb.mode === "http" && (
-            <HttpWorkbench
-              dict={dict}
-              locale={locale}
-              tabs={wb.openTabs}
-              activeTabId={wb.activeTabId}
-              onSelectTab={wb.selectTab}
-              onCloseTab={wb.closeTab}
-              onNewTab={wb.newTab}
-              cookieCount={wb.cookieCount}
-              onOpenCookieJar={() => setShowCookieJar(true)}
-              request={wb.activeRequest}
-              envVariables={wb.activeEnvVars}
-              currentEnvName={wb.activeEnvName}
-              response={wb.response}
-              error={wb.httpError}
-              loading={wb.httpLoading}
-              baseline={wb.baseline}
-              autoApplyExtractors={wb.autoApplyExtractors}
-              onChange={wb.setActiveRequest}
-              onSend={() => void wb.sendHttp()}
-              onSave={() => void wb.saveActiveRequest()}
-              onCopyCurl={async () => {
-                const cmd = await api.exportCurlCommand(wb.activeRequest, wb.activeEnvVars, true);
-                await api.copyTextToClipboard(cmd);
-              }}
-              onPinBaseline={wb.pinBaseline}
-              onClearBaseline={wb.clearBaseline}
-              onApplyExtractedVars={(vars) => void wb.applyExtractedVars(vars)}
-              onSaveEnvVar={async (key, value, secret) => {
-                const next = upsertEnvVarInEnvironments(
-                  wb.environments,
-                  wb.environments.activeId,
-                  key,
-                  value,
-                  secret
-                );
-                const saved = await api.saveEnvironments(next);
-                wb.setEnvironments(saved);
-              }}
-              onToggleAutoApply={wb.setAutoApplyExtractors}
-              onNotify={wb.notify}
-            />
-          )}
-          {wb.mode === "runner" && (
-            <RunnerWorkbench
-              dict={dict}
-              locale={locale}
-              collections={wb.collections}
-              activeCollectionId={wb.activeCollectionId}
-              envVariables={wb.activeEnvVars}
-              onRefreshEnvs={wb.refreshEnvironments}
-              onNotify={wb.notify}
-            />
-          )}
-          {wb.mode === "stream" && (
-            <StreamWorkbench
-              dict={dict}
-              locale={locale}
-              envVariables={wb.activeEnvVars}
-              onNotify={wb.notify}
-            />
-          )}
-          <div className={wb.mode === "mcp" ? "flex-1 flex flex-col min-h-0 min-w-0" : "hidden"}>
-            <McpWorkbench
-              dict={dict}
-              locale={locale}
-              envVariables={wb.activeEnvVars}
-              onWorkspaceChanged={() => void wb.refreshCollections()}
-              onNotify={wb.notify}
-            />
-          </div>
-          {wb.mode === "proxy" && (
-            <ProxyWorkbench
-              dict={dict}
-              locale={locale}
-              isPro={wb.license.state === "active"}
-              status={wb.proxyStat}
-              entries={wb.proxyEntries}
-              onStatusChange={wb.setProxyStat}
-              onEntriesChange={wb.setProxyEntries}
-              onReplay={wb.replayProxyEntry}
-              onUnlockPro={() => setShowLicense(true)}
-              onNotify={wb.notify}
-            />
-          )}
-          {wb.mode === "mock" && (
-            <MockWorkbench
-              dict={dict}
-              locale={locale}
-              isPro={wb.license.state === "active"}
-              collections={wb.collections}
-              status={wb.mockStat}
-              onStatusChange={wb.setMockStat}
-              onUnlockPro={() => setShowLicense(true)}
-              onNotify={wb.notify}
-            />
-          )}
-          {wb.mode === "benchmark" && (
-            <BenchmarkWorkbench
-              dict={dict}
-              locale={locale}
-              isPro={wb.license.state === "active"}
-              activeRequest={wb.activeRequest}
-              envVariables={wb.activeEnvVars}
-              onUnlockPro={() => setShowLicense(true)}
-              onNotify={wb.notify}
-            />
-          )}
-        </main>
+        <WorkbenchDeck
+          dict={dict}
+          locale={locale}
+          wb={wb}
+          onCloseTab={requestCloseTab}
+          onOpenCookieJar={() => setShowCookieJar(true)}
+          onCopyCurl={handleCopyCurl}
+          onSaveEnvVar={handleSaveEnvVar}
+          onUnlockPro={openLicenseModal}
+        />
       </div>
 
       {wb.toast && (
@@ -297,13 +279,14 @@ export function App() {
         exportColId={exportColId}
         onCloseExport={() => setExportColId(null)}
         showLicense={showLicense}
-        onCloseLicense={() => setShowLicense(false)}
+        licensePrompt={licensePrompt}
+        onCloseLicense={closeLicenseModal}
         showSettings={showSettings}
         onCloseSettings={() => setShowSettings(false)}
         showCookieJar={showCookieJar}
         onCloseCookieJar={() => setShowCookieJar(false)}
-        pendingTrashCol={pendingTrashCol}
-        onCloseTrashCol={() => setPendingTrashCol(null)}
+        pendingConfirm={pendingConfirm}
+        onCloseConfirm={() => setPendingConfirm(null)}
         environments={wb.environments}
         collections={wb.collections}
         license={wb.license}
@@ -328,7 +311,6 @@ export function App() {
         onLicenseChange={wb.setLicense}
         onSaveSettings={wb.saveSettingsAndSync}
         onCookiesChanged={wb.setCookieCount}
-        onTrashCollection={(fileName) => void wb.trashCollection(fileName)}
         onNotify={wb.notify}
       />
     </div>

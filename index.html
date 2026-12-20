@@ -5,6 +5,26 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <title>ApiForge</title>
+    <style>
+      html, body { margin: 0; padding: 0; }
+      html[data-theme="light"], html[data-theme="light"] body { background-color: #faf8ff; color: #191b24; color-scheme: light; }
+      html[data-theme="eyecare"], html[data-theme="eyecare"] body { background-color: #edf3e8; color: #18271b; color-scheme: light; }
+      html[data-theme="dark"], html[data-theme="dark"] body { background-color: #11131c; color: #faf8ff; color-scheme: dark; }
+    </style>
+    <script>
+      (function () {
+        var bgMap = { light: "#faf8ff", eyecare: "#edf3e8", dark: "#11131c" };
+        var theme = "light";
+        try {
+          var saved = localStorage.getItem("apiforge.theme");
+          if (saved === "light" || saved === "eyecare" || saved === "dark") theme = saved;
+        } catch (_) {}
+        var root = document.documentElement;
+        root.setAttribute("data-theme", theme);
+        root.style.backgroundColor = bgMap[theme];
+        root.style.colorScheme = theme === "dark" ? "dark" : "light";
+      })();
+    </script>
   </head>
   <body class="bg-slate-950 text-slate-100 antialiased selection:bg-indigo-500/30">
     <div id="root"></div>

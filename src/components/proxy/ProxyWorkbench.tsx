@@ -22,7 +22,7 @@ interface ProxyWorkbenchProps {
   onStatusChange: (status: ProxyStatus) => void;
   onEntriesChange: (entries: ProxyTrafficEntry[]) => void;
   onReplay: (entry: ProxyTrafficEntry) => void;
-  onUnlockPro: () => void;
+  onUnlockPro: (notice?: string) => void;
   onNotify: (msg: string) => void;
 }
 
@@ -68,6 +68,11 @@ export function ProxyWorkbench({
   });
 
   const handleToggle = async () => {
+    if (!status.running && !isPro) {
+      onNotify(dict.proActionPrompt);
+      onUnlockPro(dict.proActionPrompt);
+      return;
+    }
     try {
       if (status.running) {
         onStatusChange(await proxyStop());
@@ -82,10 +87,14 @@ export function ProxyWorkbench({
   };
 
   const handleClear = async () => {
-    const next = await proxyClearEntries();
-    onStatusChange(next);
-    onEntriesChange([]);
-    setSelectedId(null);
+    try {
+      const next = await proxyClearEntries();
+      onStatusChange(next);
+      onEntriesChange([]);
+      setSelectedId(null);
+    } catch (err) {
+      onNotify(extractErrorMessage(err));
+    }
   };
 
   return (
