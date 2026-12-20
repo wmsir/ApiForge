@@ -133,7 +133,7 @@ export function SettingsModal({
     }
   };
 
-  const fallbackVersion = typeof __APP_VERSION__ !== "undefined" ? __APP_VERSION__ : "0.2.1";
+  const fallbackVersion = typeof __APP_VERSION__ !== "undefined" ? __APP_VERSION__ : "0.2.2";
   const busyUpdate = updatePhase === "checking" || updatePhase === "downloading";
 
   return (
