@@ -1,4 +1,4 @@
-import { ListChecks, Play, Square } from "lucide-react";
+import { ArrowDown, ArrowUp, ListChecks, Play, Square } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { I18nDict, Locale } from "../../i18n";
 import * as api from "../../services/tauriBridge";
@@ -40,6 +40,7 @@ export function RunnerWorkbench({
   );
 
   const [checkedIds, setCheckedIds] = useState<string[]>([]);
+  const [stepOrder, setStepOrder] = useState<string[]>([]);
   const [delayMs, setDelayMs] = useState(0);
   const [stopOnFailure, setStopOnFailure] = useState(false);
   const [persistVars, setPersistVars] = useState(true);
@@ -57,6 +58,7 @@ export function RunnerWorkbench({
       prevColIdRef.current = null;
       prevKnownIdsRef.current = new Set();
       setCheckedIds([]);
+      setStepOrder([]);
       return;
     }
     const reqIds = collection.requests.map((r) => r.id);
@@ -65,11 +67,17 @@ export function RunnerWorkbench({
       prevColIdRef.current = collection.id;
       prevKnownIdsRef.current = nextSet;
       setCheckedIds(reqIds);
+      setStepOrder(reqIds);
       return;
     }
     const prevKnown = prevKnownIdsRef.current;
     const added = reqIds.filter((id) => !prevKnown.has(id));
     prevKnownIdsRef.current = nextSet;
+    setStepOrder((prev) => {
+      const kept = prev.filter((id) => nextSet.has(id));
+      const keptSet = new Set(kept);
+      return [...kept, ...reqIds.filter((id) => !keptSet.has(id))];
+    });
     setCheckedIds((prev) => {
       const kept = prev.filter((id) => nextSet.has(id));
       const keptSet = new Set(kept);
@@ -78,6 +86,23 @@ export function RunnerWorkbench({
       return next;
     });
   }, [collection]);
+
+  const orderedRequests = useMemo(() => {
+    if (!collection) return [];
+    const byId = new Map(collection.requests.map((r) => [r.id, r]));
+    const list = stepOrder.map((id) => byId.get(id)).filter((r): r is NonNullable<typeof r> => Boolean(r));
+    return list.length === collection.requests.length ? list : collection.requests;
+  }, [collection, stepOrder]);
+
+  const moveStep = (idx: number, dir: -1 | 1) => {
+    const target = idx + dir;
+    if (target < 0 || target >= orderedRequests.length) return;
+    const ids = orderedRequests.map((r) => r.id);
+    const tmp = ids[idx]!;
+    ids[idx] = ids[target]!;
+    ids[target] = tmp;
+    setStepOrder(ids);
+  };
 
   useEffect(() => {
     let active = true;
@@ -112,12 +137,14 @@ export function RunnerWorkbench({
       const res = await api.runCollection({
         collectionId: collection.id,
         collectionName: collection.name,
-        requests: collection.requests,
+        requests: orderedRequests,
         selectedRequestIds: checkedIds,
         envVariables,
         delayMs,
         stopOnFailure,
         persistExtractedVars: persistVars,
+        collectionAuth: collection.auth ?? null,
+        collectionHeaders: collection.headers ?? null,
       });
       setReport(res);
       if (persistVars) {
@@ -256,14 +283,14 @@ export function RunnerWorkbench({
           </div>
 
           <div className="flex-1 overflow-y-auto p-2.5 space-y-1.5">
-            {(collection?.requests ?? []).map((req, idx) => {
+            {orderedRequests.map((req, idx) => {
               const checked = checkedSet.has(req.id);
               const exCount = (req.extractors ?? []).filter((e) => e.enabled).length;
               const asCount = req.assertions.filter((a) => a.enabled).length;
               return (
-                <label
+                <div
                   key={req.id}
-                  className={`p-2 rounded-lg border flex items-center gap-2 text-xs cursor-pointer transition-colors ${
+                  className={`p-2 rounded-lg border flex items-center gap-2 text-xs transition-colors ${
                     checked
                       ? "border-indigo-500/40 bg-slate-950/90"
                       : "border-slate-800 bg-slate-950/40 opacity-60"
@@ -273,31 +300,27 @@ export function RunnerWorkbench({
                     type="checkbox"
                     checked={checked}
                     onChange={() => toggleReq(req.id)}
-                    className="accent-indigo-500"
+                    className="accent-indigo-500 cursor-pointer"
                   />
                   <span className="text-[10px] font-mono text-slate-500 w-4">{idx + 1}</span>
-                  <span
-                    className={`text-[10px] font-mono font-semibold px-1.5 py-0.5 rounded border shrink-0 ${methodBadgeClass(req.method)}`}
-                  >
+                  <span className={`text-[10px] font-mono font-semibold px-1.5 py-0.5 rounded border shrink-0 ${methodBadgeClass(req.method)}`}>
                     {req.method}
                   </span>
-                  <div className="min-w-0 flex-1">
+                  <div className="min-w-0 flex-1" onClick={() => toggleReq(req.id)}>
                     <div className="font-medium text-slate-200 truncate">{req.name}</div>
                     <div className="text-[10px] font-mono text-slate-500 truncate">{req.url}</div>
                   </div>
-                  <div className="flex items-center gap-1 shrink-0 text-[10px] font-mono">
-                    {asCount > 0 && (
-                      <span className="px-1.5 py-0.5 rounded bg-slate-800 text-slate-300">
-                        A:{asCount}
-                      </span>
-                    )}
-                    {exCount > 0 && (
-                      <span className="px-1.5 py-0.5 rounded bg-indigo-950 text-indigo-400">
-                        E:{exCount}
-                      </span>
-                    )}
+                  <div className="flex items-center gap-0.5 shrink-0 text-[10px] font-mono">
+                    {asCount > 0 && <span className="px-1 py-0.5 rounded bg-slate-800 text-slate-300">A:{asCount}</span>}
+                    {exCount > 0 && <span className="px-1 py-0.5 rounded bg-indigo-950 text-indigo-400">E:{exCount}</span>}
+                    <button type="button" disabled={running || idx === 0} onClick={() => moveStep(idx, -1)} title={dict.moveStepUp} aria-label={dict.moveStepUp} className="p-0.5 text-slate-500 hover:text-indigo-400 disabled:opacity-30 cursor-pointer">
+                      <ArrowUp className="w-3 h-3" />
+                    </button>
+                    <button type="button" disabled={running || idx === orderedRequests.length - 1} onClick={() => moveStep(idx, 1)} title={dict.moveStepDown} aria-label={dict.moveStepDown} className="p-0.5 text-slate-500 hover:text-indigo-400 disabled:opacity-30 cursor-pointer">
+                      <ArrowDown className="w-3 h-3" />
+                    </button>
                   </div>
-                </label>
+                </div>
               );
             })}
           </div>

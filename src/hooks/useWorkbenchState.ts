@@ -100,6 +100,10 @@ export function useWorkbenchState(dict: I18nDict, locale: Locale) {
   const activeEnvVars = useMemo(() => activeProfile?.variables ?? [], [activeProfile]);
   const activeEnvName = activeProfile?.name ?? "Default";
   const activeCollectionId = tabs.activeTab.collectionId;
+  const activeCollection = useMemo(
+    () => collections.find((c) => c.id === activeCollectionId) ?? collections[0] ?? null,
+    [collections, activeCollectionId]
+  );
   const activeRequest = tabs.activeTab.request;
   const response = tabs.activeTab.response;
   const httpError = tabs.activeTab.error;
@@ -305,14 +309,21 @@ export function useWorkbenchState(dict: I18nDict, locale: Locale) {
     setMode("http");
   };
 
+  const saveProxyEntryToCollection = (entry: ProxyTrafficEntry) => {
+    void colActions.saveRequestToCollection(
+      buildReplayRequestSpec(entry, dictRef.current.replayPrefix, settings)
+    );
+  };
+
   return {
     mode, setMode, appInfo, settings, settingsLoaded, saveSettingsAndSync, workspacePath,
     collections, setCollections, environments, setEnvironments,
-    activeEnvVars, activeEnvName, activeCollectionId,
+    activeEnvVars, activeEnvName, activeCollectionId, activeCollection,
     setActiveCollectionId: tabs.setActiveCollectionId,
     activeRequest, setActiveRequest: tabs.updateActiveRequest,
     openTabs: tabs.openTabs, activeTabId: tabs.activeTabId,
-    selectTab: tabs.selectTab, openRequestTab: tabs.openRequestTab, newTab, closeTab,
+    selectTab: tabs.selectTab, openRequestTab: tabs.openRequestTab,
+    newTab, duplicateTab: tabs.duplicateTab, closeOtherTabs: tabs.closeOtherTabs, closeTab,
     response, httpError, httpLoading: httpExec.httpLoading,
     httpLoadingStartedAt: httpExec.httpLoadingStartedAt, baseline, pinBaseline,
     clearBaseline: () => tabs.setTabBaseline(tabs.activeTabId, null),
@@ -320,6 +331,7 @@ export function useWorkbenchState(dict: I18nDict, locale: Locale) {
     refreshEnvironments, cookieCount, setCookieCount,
     history, setHistory, license, setLicense, proxyStat, setProxyStat,
     proxyEntries, setProxyEntries, mockStat, setMockStat, toast, notify,
-    sendHttp: httpExec.sendHttp, cancelHttp: httpExec.cancelHttp, replayProxyEntry, ...colActions,
+    sendHttp: httpExec.sendHttp, cancelHttp: httpExec.cancelHttp,
+    replayProxyEntry, saveProxyEntryToCollection, ...colActions,
   };
 }

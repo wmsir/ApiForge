@@ -4,16 +4,29 @@ import type {
   AppSettings,
   CollectionFile,
   EnvironmentsFile,
+  HistoryEntry,
+  HttpRequestSpec,
   LicenseStatus,
+  ThemeMode,
+  WorkbenchMode,
 } from "../../types/api";
 import { CollectionSettingsModal } from "./CollectionSettingsModal";
+import { CommandPaletteModal } from "./CommandPaletteModal";
 import { ConfirmModal, type ConfirmDialogState } from "./ConfirmModal";
 import { CookieJarModal } from "./CookieJarModal";
+import { DevToolsModal, type DevToolsTab } from "./DevToolsModal";
 import { EnvModal } from "./EnvModal";
 import { ExportModal } from "./ExportModal";
 import { ImportModal } from "./ImportModal";
 import { LicenseModal } from "./LicenseModal";
 import { SettingsModal } from "./SettingsModal";
+import { ShortcutsModal } from "./ShortcutsModal";
+
+export interface DevToolsModalState {
+  tab: DevToolsTab;
+  jwt?: string;
+  json?: string;
+}
 
 interface AppModalsProps {
   dict: I18nDict;
@@ -34,10 +47,17 @@ interface AppModalsProps {
   onCloseSettings: () => void;
   showCookieJar: boolean;
   onCloseCookieJar: () => void;
+  showPalette: boolean;
+  onClosePalette: () => void;
+  showShortcuts: boolean;
+  onCloseShortcuts: () => void;
+  devTools: DevToolsModalState | null;
+  onCloseDevTools: () => void;
   pendingConfirm: ConfirmDialogState | null;
   onCloseConfirm: () => void;
   environments: EnvironmentsFile;
   collections: CollectionFile[];
+  history: HistoryEntry[];
   license: LicenseStatus;
   settings: AppSettings;
   appInfo: AppInfo | null;
@@ -47,132 +67,136 @@ interface AppModalsProps {
   onSaveCollectionSettings: (next: CollectionFile) => Promise<void>;
   onLicenseChange: (next: LicenseStatus) => void;
   onSaveSettings: (next: AppSettings) => Promise<void>;
+  onBuildDiagnostics: () => Promise<string>;
   onCookiesChanged: (count: number) => void;
+  onSelectRequest: (colId: string, req: HttpRequestSpec) => void;
+  onSelectHistory: (entry: HistoryEntry) => void;
+  onSelectEnv: (envId: string) => void;
+  onSelectMode: (mode: WorkbenchMode) => void;
+  onSelectTheme: (theme: ThemeMode) => void;
+  onPaletteAction: (
+    action:
+      | "new_tab"
+      | "new_request"
+      | "import"
+      | "env_modal"
+      | "cookie_jar"
+      | "toolkit"
+      | "shortcuts"
+      | "settings"
+      | "toggle_sidebar"
+  ) => void;
   onNotify: (msg: string) => void;
 }
 
-export function AppModals({
-  dict,
-  locale,
-  showEnv,
-  onCloseEnv,
-  showImport,
-  initialImportContent,
-  onCloseImport,
-  settingsCol,
-  onCloseCollectionSettings,
-  exportColId,
-  onCloseExport,
-  showLicense,
-  licensePrompt,
-  onCloseLicense,
-  showSettings,
-  onCloseSettings,
-  showCookieJar,
-  onCloseCookieJar,
-  pendingConfirm,
-  onCloseConfirm,
-  environments,
-  collections,
-  license,
-  settings,
-  appInfo,
-  onSaveEnvironments,
-  onImportCurl,
-  onImportSpec,
-  onSaveCollectionSettings,
-  onLicenseChange,
-  onSaveSettings,
-  onCookiesChanged,
-  onNotify,
-}: AppModalsProps) {
+export function AppModals(p: AppModalsProps) {
   return (
     <>
-      {showEnv && (
+      {p.showEnv && (
         <EnvModal
-          dict={dict}
-          locale={locale}
-          environments={environments}
-          onSave={onSaveEnvironments}
-          onNotify={onNotify}
-          onClose={onCloseEnv}
+          dict={p.dict}
+          locale={p.locale}
+          environments={p.environments}
+          onSave={p.onSaveEnvironments}
+          onNotify={p.onNotify}
+          onClose={p.onCloseEnv}
         />
       )}
-
-      {showImport && (
+      {p.showImport && (
         <ImportModal
-          dict={dict}
-          initialContent={initialImportContent}
-          onImportCurl={onImportCurl}
-          onImportSpec={onImportSpec}
-          onClose={onCloseImport}
+          dict={p.dict}
+          initialContent={p.initialImportContent}
+          onImportCurl={p.onImportCurl}
+          onImportSpec={p.onImportSpec}
+          onClose={p.onCloseImport}
         />
       )}
-
-      {settingsCol && (
+      {p.settingsCol && (
         <CollectionSettingsModal
-          dict={dict}
-          collection={settingsCol}
-          onSave={onSaveCollectionSettings}
-          onClose={onCloseCollectionSettings}
+          dict={p.dict}
+          collection={p.settingsCol}
+          onSave={p.onSaveCollectionSettings}
+          onClose={p.onCloseCollectionSettings}
         />
       )}
-
-      {exportColId && (
+      {p.exportColId && (
         <ExportModal
-          dict={dict}
-          collections={collections}
-          initialCollectionId={exportColId}
-          onNotify={onNotify}
-          onClose={onCloseExport}
+          dict={p.dict}
+          collections={p.collections}
+          initialCollectionId={p.exportColId}
+          onNotify={p.onNotify}
+          onClose={p.onCloseExport}
         />
       )}
-
-      {showLicense && (
+      {p.showLicense && (
         <LicenseModal
-          dict={dict}
-          license={license}
-          appVersion={appInfo?.version}
-          promptNotice={licensePrompt}
-          onChange={onLicenseChange}
-          onClose={onCloseLicense}
+          dict={p.dict}
+          license={p.license}
+          appVersion={p.appInfo?.version}
+          promptNotice={p.licensePrompt}
+          onChange={p.onLicenseChange}
+          onClose={p.onCloseLicense}
         />
       )}
-
-      {showSettings && (
+      {p.showSettings && (
         <SettingsModal
-          dict={dict}
-          settings={settings}
-          appInfo={appInfo}
-          onSave={onSaveSettings}
-          onNotify={onNotify}
-          onClose={onCloseSettings}
+          dict={p.dict}
+          settings={p.settings}
+          appInfo={p.appInfo}
+          onSave={p.onSaveSettings}
+          onBuildDiagnostics={p.onBuildDiagnostics}
+          onNotify={p.onNotify}
+          onClose={p.onCloseSettings}
         />
       )}
-
-      {showCookieJar && (
+      {p.showCookieJar && (
         <CookieJarModal
-          dict={dict}
-          onCookiesChanged={onCookiesChanged}
-          onNotify={onNotify}
-          onClose={onCloseCookieJar}
+          dict={p.dict}
+          onCookiesChanged={p.onCookiesChanged}
+          onNotify={p.onNotify}
+          onClose={p.onCloseCookieJar}
         />
       )}
-
-      {pendingConfirm && (
+      {p.showPalette && (
+        <CommandPaletteModal
+          dict={p.dict}
+          collections={p.collections}
+          history={p.history}
+          environments={p.environments}
+          onSelectRequest={p.onSelectRequest}
+          onSelectHistory={p.onSelectHistory}
+          onSelectEnv={p.onSelectEnv}
+          onSelectMode={p.onSelectMode}
+          onSelectTheme={p.onSelectTheme}
+          onAction={p.onPaletteAction}
+          onClose={p.onClosePalette}
+        />
+      )}
+      {p.showShortcuts && <ShortcutsModal dict={p.dict} onClose={p.onCloseShortcuts} />}
+      {p.devTools && (
+        <DevToolsModal
+          dict={p.dict}
+          initialTab={p.devTools.tab}
+          initialJwt={p.devTools.jwt}
+          initialJson={p.devTools.json}
+          onNotify={p.onNotify}
+          onClose={p.onCloseDevTools}
+        />
+      )}
+      {p.pendingConfirm && (
         <ConfirmModal
-          dict={dict}
-          title={pendingConfirm.title}
-          message={pendingConfirm.message}
-          detail={pendingConfirm.detail}
-          confirmLabel={pendingConfirm.confirmLabel}
-          destructive={pendingConfirm.destructive}
+          dict={p.dict}
+          title={p.pendingConfirm.title}
+          message={p.pendingConfirm.message}
+          detail={p.pendingConfirm.detail}
+          confirmLabel={p.pendingConfirm.confirmLabel}
+          destructive={p.pendingConfirm.destructive}
           onConfirm={() => {
-            const action = pendingConfirm.onConfirm;
-            onCloseConfirm();
+            const action = p.pendingConfirm!.onConfirm;
+            p.onCloseConfirm();
             action();
           }}
-          onCancel={onCloseConfirm}
+          onCancel={p.onCloseConfirm}
         />
       )}
     </>

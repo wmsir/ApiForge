@@ -2,7 +2,7 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
 use futures_util::StreamExt;
-use reqwest::header::{HeaderMap, HeaderName, HeaderValue, ACCEPT};
+use reqwest::header::{HeaderMap, HeaderName, HeaderValue, ACCEPT, CONTENT_TYPE};
 use tokio::sync::watch;
 
 use crate::error::ApiForgeError;
@@ -58,6 +58,12 @@ impl SseManager {
                 HeaderValue::from_str(&h.value),
             ) {
                 hdrs.insert(name, val);
+            }
+        }
+
+        if let Some(ref b) = body {
+            if should_infer_json_content_type(b) && !hdrs.contains_key(CONTENT_TYPE) {
+                hdrs.insert(CONTENT_TYPE, HeaderValue::from_static("application/json"));
             }
         }
 
@@ -228,6 +234,11 @@ impl SseManager {
     }
 }
 
+fn should_infer_json_content_type(body: &str) -> bool {
+    let trimmed = body.trim();
+    trimmed.starts_with('{') || trimmed.starts_with('[')
+}
+
 fn emit_sys_frame<F: Fn(StreamFrame)>(
     callback: &Arc<F>,
     sid: &str,
@@ -243,4 +254,17 @@ fn emit_sys_frame<F: Fn(StreamFrame)>(
         payload,
         timestamp_ms: now_ms(),
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::should_infer_json_content_type;
+
+    #[test]
+    fn infers_json_content_type_for_json_payloads_only() {
+        assert!(should_infer_json_content_type(r#"{"model":"gpt","stream":true}"#));
+        assert!(should_infer_json_content_type("  [1, 2, 3] "));
+        assert!(!should_infer_json_content_type(""));
+        assert!(!should_infer_json_content_type("plain text payload"));
+    }
 }

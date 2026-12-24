@@ -1,10 +1,13 @@
+import { Wand2 } from "lucide-react";
 import { useState } from "react";
-import type { I18nDict } from "../../i18n";
-import type { EnvVariable, HttpRequestSpec, KeyValueItem } from "../../types/api";
+import { fmt, type I18nDict } from "../../i18n";
+import { extractQueryParamsFromUrl } from "../../hooks/workbenchHelpers";
+import type { AuthConfig, EnvVariable, HttpRequestSpec, KeyValueItem } from "../../types/api";
 import { KeyValueEditor } from "../KeyValueEditor";
 import { AssertionsEditor } from "./AssertionsEditor";
 import { AuthEditor, BodyEditor } from "./AuthBodyEditors";
 import { ExtractorsEditor } from "./ExtractorsEditor";
+import { GraphqlEditor } from "./GraphqlEditor";
 
 type TabId =
   | "params"
@@ -20,7 +23,10 @@ interface RequestTabsProps {
   dict: I18nDict;
   request: HttpRequestSpec;
   envVariables?: EnvVariable[];
+  collectionAuth?: AuthConfig | null;
+  collectionHeaders?: KeyValueItem[] | null;
   onSaveEnvVar?: (key: string, value: string, secret: boolean) => Promise<void>;
+  onInspectJwt?: (token: string) => void;
   onNotify?: (msg: string) => void;
   onChange: (next: HttpRequestSpec) => void;
 }
@@ -29,7 +35,10 @@ export function RequestTabs({
   dict,
   request,
   envVariables = [],
+  collectionAuth,
+  collectionHeaders,
   onSaveEnvVar,
+  onInspectJwt,
   onNotify,
   onChange,
 }: RequestTabsProps) {
@@ -123,7 +132,25 @@ export function RequestTabs({
             </div>
 
             <div className="space-y-1.5 pt-2 border-t border-slate-800/80">
-              <div className="text-[11px] font-semibold text-slate-300">{dict.queryParamsTitle}</div>
+              <div className="flex items-center justify-between gap-2">
+                <div className="text-[11px] font-semibold text-slate-300">{dict.queryParamsTitle}</div>
+                {request.url.includes("?") && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const extracted = extractQueryParamsFromUrl(request.url, request.params);
+                      if (extracted.added > 0) {
+                        onChange({ ...request, url: extracted.cleanUrl, params: extracted.params });
+                        onNotify?.(fmt(dict.toastExtractedParams, { count: extracted.added }));
+                      }
+                    }}
+                    className="px-2 py-0.5 text-[11px] rounded border border-indigo-500/40 bg-indigo-950/60 text-indigo-300 hover:bg-indigo-500 hover:text-white inline-flex items-center gap-1 cursor-pointer"
+                  >
+                    <Wand2 className="w-3 h-3" />
+                    <span>{dict.extractQueryParams}</span>
+                  </button>
+                )}
+              </div>
               <KeyValueEditor
                 items={request.params}
                 onChange={(params) => onChange({ ...request, params })}
@@ -159,6 +186,7 @@ export function RequestTabs({
             request={request}
             envVariables={envVariables}
             onSaveEnvVar={onSaveEnvVar}
+            onInspectJwt={onInspectJwt}
             onNotify={onNotify}
             onChange={onChange}
           />
@@ -167,48 +195,15 @@ export function RequestTabs({
         {tab === "body" && <BodyEditor dict={dict} request={request} onChange={onChange} />}
 
         {tab === "graphql" && (
-          <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
-            <div className="space-y-1">
-              <div className="text-[11px] font-medium text-slate-400">{dict.graphqlQueryLabel}</div>
-              <textarea
-                value={request.body.mode === "graphql" ? request.body.query : ""}
-                onChange={(e) =>
-                  onChange({
-                    ...request,
-                    method: "POST",
-                    body: {
-                      mode: "graphql",
-                      query: e.target.value,
-                      variables: request.body.mode === "graphql" ? request.body.variables : "{}",
-                    },
-                  })
-                }
-                rows={10}
-                placeholder="query GetUser($id: ID!) { user(id: $id) { id name } }"
-                className="w-full p-2.5 text-xs font-mono rounded-md border border-slate-700 bg-slate-950 text-slate-100 outline-none focus:border-indigo-500"
-              />
-            </div>
-            <div className="space-y-1">
-              <div className="text-[11px] font-medium text-slate-400">{dict.graphqlVariablesLabel}</div>
-              <textarea
-                value={request.body.mode === "graphql" ? request.body.variables : "{}"}
-                onChange={(e) =>
-                  onChange({
-                    ...request,
-                    method: "POST",
-                    body: {
-                      mode: "graphql",
-                      query: request.body.mode === "graphql" ? request.body.query : "",
-                      variables: e.target.value,
-                    },
-                  })
-                }
-                rows={10}
-                placeholder='{"id": "1"}'
-                className="w-full p-2.5 text-xs font-mono rounded-md border border-slate-700 bg-slate-950 text-slate-100 outline-none focus:border-indigo-500"
-              />
-            </div>
-          </div>
+          <GraphqlEditor
+            dict={dict}
+            request={request}
+            envVariables={envVariables}
+            collectionAuth={collectionAuth}
+            collectionHeaders={collectionHeaders}
+            onChange={onChange}
+            onNotify={onNotify}
+          />
         )}
 
         {tab === "assertions" && (

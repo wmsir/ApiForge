@@ -1,21 +1,20 @@
-import { Check, Copy, Download, Eye, Filter, GitCompare, Pin, Plus, Search, Square } from "lucide-react";
+import { Filter, Plus, Search, Square } from "lucide-react";
 import { useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
 import { fmt, type I18nDict, type Locale } from "../../i18n";
 import { copyTextToClipboard, extractErrorMessage, saveTextWithDialog } from "../../services/tauriBridge";
 import type { ExtractedVarResult, HttpResponseData } from "../../types/api";
 import {
-  filterLines, formatBytes, formatMs, MAX_AUTO_FORMAT_CHARS,
-  parseAndFormatJson, statusBadgeClass,
+  filterLines, formatMs, MAX_AUTO_FORMAT_CHARS, parseAndFormatJson,
 } from "../../utils/format";
 import { evaluateJsonPath, suggestVarNameFromPath } from "../../utils/jsonPath";
+import { JsonTreeView } from "./JsonTreeView";
 import { ResponseBodyView } from "./ResponseBodyView";
 import { ResponseDiffView, type PinnedBaseline } from "./ResponseDiffView";
 import {
   ResponseAssertionsView, ResponseCookiesView, ResponseExtractedBar, ResponseHeadersView,
 } from "./ResponseMetaTabs";
 import { ResponsePreviewView } from "./ResponsePreviewView";
-
-type RespTab = "pretty" | "preview" | "headers" | "cookies" | "assertions" | "diff" | "raw";
+import { ResponseToolbar, type RespTab } from "./ResponseToolbar";
 
 interface ResponsePanelProps {
   dict: I18nDict;
@@ -30,6 +29,9 @@ interface ResponsePanelProps {
   onPinBaseline: (formattedBody: string) => void;
   onClearBaseline: () => void;
   onAddExtractor: (expression: string, targetVar: string) => void;
+  onAddAssertion?: (path: string, expected: string) => void;
+  onOpenTypeGen?: (jsonBody: string) => void;
+  onSaveAsMock?: (response: HttpResponseData) => void;
   onApplyExtractedVars: (vars: ExtractedVarResult[]) => void;
   autoApplyExtractors: boolean;
   onToggleAutoApply: (next: boolean) => void;
@@ -39,7 +41,8 @@ interface ResponsePanelProps {
 export function ResponsePanel({
   dict, locale, response, error, loading, loadingStartedAt = null, onCancel,
   baseline, currentEnvName, onPinBaseline, onClearBaseline,
-  onAddExtractor, onApplyExtractedVars, autoApplyExtractors, onToggleAutoApply, onNotify,
+  onAddExtractor, onAddAssertion, onOpenTypeGen, onSaveAsMock,
+  onApplyExtractedVars, autoApplyExtractors, onToggleAutoApply, onNotify,
 }: ResponsePanelProps) {
   const [tab, setTab] = useState<RespTab>("pretty");
   const [search, setSearch] = useState("");
@@ -69,9 +72,7 @@ export function ResponsePanel({
     }
     const base = loadingStartedAt ?? Date.now();
     setElapsedMs(Math.max(0, Date.now() - base));
-    const id = setInterval(() => {
-      setElapsedMs(Math.max(0, Date.now() - base));
-    }, 100);
+    const id = setInterval(() => setElapsedMs(Math.max(0, Date.now() - base)), 100);
     return () => clearInterval(id);
   }, [loading, loadingStartedAt]);
 
@@ -130,13 +131,13 @@ export function ResponsePanel({
     );
   }
 
-  const passedCount = response.assertions.filter((a) => a.passed).length;
+  const activeTab: RespTab = tab === "tree" && !jsonInfo.isJson ? "pretty" : tab;
   const cookies = response.cookies ?? [];
   const extractedVars = response.extractedVars ?? [];
 
   const handleCopyBody = async () => {
     try {
-      const content = tab === "raw" ? response.body : jsonInfo.formatted || response.body;
+      const content = activeTab === "raw" ? response.body : jsonInfo.formatted || response.body;
       await copyTextToClipboard(content);
       setCopiedBody(true);
       if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
@@ -160,80 +161,23 @@ export function ResponsePanel({
     }
   };
 
-  const respTabs: { id: RespTab; label: string }[] = [
-    { id: "pretty", label: dict.respPretty },
-    { id: "preview", label: dict.respPreview },
-    { id: "headers", label: `${dict.respHeaders} (${response.headers.length})` },
-    { id: "cookies", label: `${dict.respCookies} (${cookies.length})` },
-    { id: "assertions", label: `${dict.respAssertions} (${passedCount}/${response.assertions.length})` },
-    { id: "diff", label: dict.respDiff },
-    { id: "raw", label: dict.respRaw },
-  ];
-
   return (
     <div className="flex-1 flex flex-col min-h-0">
-      <div className="px-3 py-2 border-b border-slate-800 flex items-center justify-between gap-2 flex-wrap">
-        <div className="flex items-center gap-1 flex-wrap">
-          {respTabs.map((t) => (
-            <button
-              key={t.id}
-              type="button"
-              onClick={() => setTab(t.id)}
-              className={`px-2 py-1 rounded-md text-xs font-medium cursor-pointer flex items-center gap-1 ${
-                tab === t.id
-                  ? "bg-indigo-950 text-indigo-400 border border-indigo-500/40"
-                  : "text-slate-400 hover:text-slate-100"
-              }`}
-            >
-              {t.id === "preview" && <Eye className="w-3 h-3" />}
-              {t.id === "diff" && <GitCompare className="w-3 h-3" />}
-              <span>{t.label}</span>
-            </button>
-          ))}
-        </div>
-
-        <div className="flex items-center gap-1.5 text-xs font-mono flex-wrap">
-          <button
-            type="button"
-            onClick={() => void handleCopyBody()}
-            title={dict.copyBody}
-            className="px-2 py-0.5 rounded border border-slate-700 bg-slate-950 text-slate-300 hover:border-indigo-500/60 text-[11px] font-sans flex items-center gap-1 cursor-pointer"
-          >
-            {copiedBody ? <Check className="w-3 h-3 text-emerald-400" /> : <Copy className="w-3 h-3" />}
-            <span>{copiedBody ? dict.copied : dict.copyBody}</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => void handleSaveBody()}
-            title={dict.saveBody}
-            className="px-2 py-0.5 rounded border border-slate-700 bg-slate-950 text-slate-300 hover:border-indigo-500/60 text-[11px] font-sans flex items-center gap-1 cursor-pointer"
-          >
-            <Download className="w-3 h-3" />
-            <span>{dict.saveBody}</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => onPinBaseline(jsonInfo.formatted)}
-            className={`px-2 py-0.5 rounded border text-[11px] font-sans flex items-center gap-1 cursor-pointer ${
-              baseline
-                ? "border-emerald-500/40 bg-emerald-950/60 text-emerald-400"
-                : "border-slate-700 bg-slate-950 text-slate-300 hover:border-indigo-500/60"
-            }`}
-          >
-            <Pin className="w-3 h-3" />
-            <span>{baseline ? dict.baselinePinned : dict.pinBaseline}</span>
-          </button>
-          <span className={`px-2 py-0.5 rounded border font-semibold ${statusBadgeClass(response.status)}`}>
-            {response.status} {response.statusText}
-          </span>
-          <span className="px-2 py-0.5 rounded bg-slate-800 text-slate-200">
-            {formatMs(response.durationMs, locale)}
-          </span>
-          <span className="px-2 py-0.5 rounded bg-slate-800 text-slate-200">
-            {formatBytes(response.sizeBytes, locale)}
-          </span>
-        </div>
-      </div>
+      <ResponseToolbar
+        dict={dict}
+        locale={locale}
+        tab={activeTab}
+        onSelectTab={setTab}
+        response={response}
+        isJson={jsonInfo.isJson}
+        baseline={baseline}
+        copiedBody={copiedBody}
+        onCopyBody={() => void handleCopyBody()}
+        onSaveBody={() => void handleSaveBody()}
+        onPinBaseline={() => onPinBaseline(jsonInfo.formatted)}
+        onOpenTypeGen={onOpenTypeGen ? () => onOpenTypeGen(jsonInfo.formatted) : undefined}
+        onSaveAsMock={onSaveAsMock ? () => onSaveAsMock(response) : undefined}
+      />
 
       <ResponseExtractedBar
         dict={dict}
@@ -243,7 +187,7 @@ export function ResponsePanel({
         onApplyExtractedVars={onApplyExtractedVars}
       />
 
-      {tab === "pretty" && (
+      {activeTab === "pretty" && (
         <div className="flex-1 flex flex-col min-h-0">
           {jsonInfo.isJson && (
             <div className="px-3 py-1.5 border-b border-slate-800/80 bg-slate-900/50 flex items-center gap-2">
@@ -295,7 +239,17 @@ export function ResponsePanel({
         </div>
       )}
 
-      {tab === "preview" && (
+      {activeTab === "tree" && jsonInfo.isJson && (
+        <JsonTreeView
+          dict={dict}
+          data={jsonInfo.parsed}
+          onAddExtractor={onAddExtractor}
+          onAddAssertion={onAddAssertion}
+          onNotify={onNotify}
+        />
+      )}
+
+      {activeTab === "preview" && (
         <ResponsePreviewView
           dict={dict}
           locale={locale}
@@ -306,11 +260,11 @@ export function ResponsePanel({
         />
       )}
 
-      {tab === "headers" && <ResponseHeadersView dict={dict} headers={response.headers} />}
-      {tab === "cookies" && <ResponseCookiesView dict={dict} cookies={cookies} />}
-      {tab === "assertions" && <ResponseAssertionsView dict={dict} assertions={response.assertions} />}
+      {activeTab === "headers" && <ResponseHeadersView dict={dict} headers={response.headers} />}
+      {activeTab === "cookies" && <ResponseCookiesView dict={dict} cookies={cookies} />}
+      {activeTab === "assertions" && <ResponseAssertionsView dict={dict} assertions={response.assertions} />}
 
-      {tab === "diff" && (
+      {activeTab === "diff" && (
         <ResponseDiffView
           dict={dict}
           locale={locale}
@@ -323,7 +277,7 @@ export function ResponsePanel({
         />
       )}
 
-      {tab === "raw" && (
+      {activeTab === "raw" && (
         <ResponseBodyView
           dict={dict}
           locale={locale}

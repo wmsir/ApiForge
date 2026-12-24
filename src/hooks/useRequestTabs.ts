@@ -102,6 +102,30 @@ export function useRequestTabs(initialCollectionId: string, initialRequest: Http
     }));
   }, []);
 
+  const duplicateTab = useCallback((tabId: string) => {
+    setState((prev) => {
+      const target = prev.tabs.find((t) => t.tabId === tabId);
+      if (!target) return prev;
+      const cloned: HttpRequestSpec = {
+        ...structuredClone(target.request),
+        id: `req-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      };
+      const created = makeTab(target.collectionId, cloned, false);
+      return {
+        tabs: appendBounded(prev.tabs, created, prev.activeTabId),
+        activeTabId: created.tabId,
+      };
+    });
+  }, []);
+
+  const closeOtherTabs = useCallback((keepTabId: string) => {
+    setState((prev) => {
+      const kept = prev.tabs.find((t) => t.tabId === keepTabId);
+      if (!kept) return prev;
+      return { tabs: [kept], activeTabId: kept.tabId };
+    });
+  }, []);
+
   const closeTab = useCallback(
     (tabId: string, fallbackFactory: () => HttpRequestSpec, fallbackCollectionId: string) => {
       setState((prev) => {
@@ -270,6 +294,8 @@ export function useRequestTabs(initialCollectionId: string, initialRequest: Http
     selectTab,
     openRequestTab,
     newTab,
+    duplicateTab,
+    closeOtherTabs,
     closeTab,
     updateActiveRequest,
     setActiveCollectionId,

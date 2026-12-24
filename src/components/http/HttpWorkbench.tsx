@@ -1,8 +1,10 @@
 import { Check, Code2, Cookie, Copy, Save, Send, Square } from "lucide-react";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type ClipboardEvent } from "react";
 import type { RequestTab } from "../../hooks/useRequestTabs";
 import type { I18nDict } from "../../i18n";
+import { extractErrorMessage, parseCurlCommand } from "../../services/tauriBridge";
 import type {
+  CollectionFile,
   EnvVariable,
   ExtractedVarResult,
   HttpRequestSpec,
@@ -17,6 +19,7 @@ import { RequestTabs } from "./RequestTabs";
 import type { PinnedBaseline } from "./ResponseDiffView";
 import { ResponsePanel } from "./ResponsePanel";
 import { TabStrip } from "./TabStrip";
+import { VarChipsBar } from "./VarChipsBar";
 
 const METHODS = ["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"];
 
@@ -28,8 +31,15 @@ interface HttpWorkbenchProps {
   onSelectTab: (tabId: string) => void;
   onCloseTab: (tabId: string) => void;
   onNewTab: () => void;
+  onDuplicateTab?: (tabId: string) => void;
+  onCloseOtherTabs?: (tabId: string) => void;
   cookieCount: number;
   onOpenCookieJar: () => void;
+  onOpenEnvModal?: () => void;
+  onInspectJwt?: (token: string) => void;
+  onOpenTypeGen?: (jsonBody: string) => void;
+  onSaveAsMock?: (req: HttpRequestSpec, resp: HttpResponseData) => void;
+  activeCollection?: CollectionFile | null;
   request: HttpRequestSpec;
   envVariables: EnvVariable[];
   currentEnvName: string;
@@ -53,35 +63,13 @@ interface HttpWorkbenchProps {
 }
 
 export function HttpWorkbench({
-  dict,
-  locale,
-  tabs,
-  activeTabId,
-  onSelectTab,
-  onCloseTab,
-  onNewTab,
-  cookieCount,
-  onOpenCookieJar,
-  request,
-  envVariables,
-  currentEnvName,
-  response,
-  error,
-  loading,
-  loadingStartedAt,
-  baseline,
-  autoApplyExtractors,
-  onChange,
-  onSend,
-  onCancel,
-  onSave,
-  onCopyCurl,
-  onPinBaseline,
-  onClearBaseline,
-  onApplyExtractedVars,
-  onSaveEnvVar,
-  onToggleAutoApply,
-  onNotify,
+  dict, locale, tabs, activeTabId, onSelectTab, onCloseTab, onNewTab,
+  onDuplicateTab, onCloseOtherTabs, cookieCount, onOpenCookieJar, onOpenEnvModal,
+  onInspectJwt, onOpenTypeGen, onSaveAsMock, activeCollection,
+  request, envVariables, currentEnvName, response, error, loading, loadingStartedAt,
+  baseline, autoApplyExtractors, onChange, onSend, onCancel, onSave, onCopyCurl,
+  onPinBaseline, onClearBaseline, onApplyExtractedVars, onSaveEnvVar,
+  onToggleAutoApply, onNotify,
 }: HttpWorkbenchProps) {
   const [copied, setCopied] = useState(false);
   const [showCode, setShowCode] = useState(false);
@@ -103,6 +91,23 @@ export function HttpWorkbench({
     onChange({ ...request, url: nextUrl, pathParams: synced });
   };
 
+  const handleUrlPaste = (e: ClipboardEvent<HTMLInputElement>) => {
+    const pasted = e.clipboardData.getData("text").trim();
+    if (!/^curl\s+/i.test(pasted)) return;
+    e.preventDefault();
+    void parseCurlCommand(pasted)
+      .then((parsed) => {
+        onChange({
+          ...parsed,
+          id: request.id,
+          name: request.name.trim() && request.name !== dict.newRequest ? request.name : parsed.name,
+          pathParams: syncPathParams(parsed.url, parsed.pathParams ?? []),
+        });
+        onNotify(dict.toastPastedCurl);
+      })
+      .catch((err) => onNotify(extractErrorMessage(err)));
+  };
+
   const handleCopy = async () => {
     const ok = await onCopyCurl();
     if (ok === false) return;
@@ -115,11 +120,10 @@ export function HttpWorkbench({
   };
 
   const handleAddExtractor = (expression: string, targetVar: string) => {
-    const existing = request.extractors ?? [];
     onChange({
       ...request,
       extractors: [
-        ...existing,
+        ...(request.extractors ?? []),
         {
           id: `ext-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
           enabled: true,
@@ -134,6 +138,23 @@ export function HttpWorkbench({
     onNotify(`${dict.extractorAdded}: ${targetVar}`);
   };
 
+  const handleAddAssertion = (path: string, expected: string) => {
+    onChange({
+      ...request,
+      assertions: [
+        ...request.assertions,
+        {
+          id: `asrt-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
+          kind: "json_field_equals",
+          target: path,
+          expected,
+          enabled: true,
+        },
+      ],
+    });
+    onNotify(`${dict.assertionAdded}: ${path}`);
+  };
+
   return (
     <div className="flex-1 flex flex-col min-h-0 min-w-0">
       <TabStrip
@@ -143,6 +164,8 @@ export function HttpWorkbench({
         onSelectTab={onSelectTab}
         onCloseTab={onCloseTab}
         onNewTab={onNewTab}
+        onDuplicateTab={onDuplicateTab}
+        onCloseOtherTabs={onCloseOtherTabs}
       />
 
       <div className="p-3 border-b border-slate-800 bg-slate-900/70 space-y-2">
@@ -217,10 +240,11 @@ export function HttpWorkbench({
             aria-label={dict.requestUrlLabel}
             value={request.url}
             onChange={(e) => handleUrlChange(e.target.value)}
+            onPaste={handleUrlPaste}
             onKeyDown={(e) => {
               if (e.key === "Enter" && !loading) onSend();
             }}
-            placeholder="https://api.example.com/v1/resource"
+            placeholder="https://api.example.com/v1/resource (or paste cURL)"
             className="h-9 flex-1 px-3 rounded-lg border border-slate-700 bg-slate-950 text-xs font-mono text-slate-100 outline-none focus:border-indigo-500"
           />
           {loading ? (
@@ -243,6 +267,13 @@ export function HttpWorkbench({
             </button>
           )}
         </div>
+
+        <VarChipsBar
+          dict={dict}
+          request={request}
+          envVariables={envVariables}
+          onOpenEnvModal={onOpenEnvModal}
+        />
       </div>
 
       <div className="flex-1 grid grid-rows-2 lg:grid-rows-1 lg:grid-cols-2 min-h-0 divide-y lg:divide-y-0 lg:divide-x divide-slate-800">
@@ -251,7 +282,10 @@ export function HttpWorkbench({
             dict={dict}
             request={request}
             envVariables={envVariables}
+            collectionAuth={activeCollection?.auth ?? null}
+            collectionHeaders={activeCollection?.headers ?? null}
             onSaveEnvVar={onSaveEnvVar}
+            onInspectJwt={onInspectJwt}
             onNotify={onNotify}
             onChange={onChange}
           />
@@ -270,6 +304,9 @@ export function HttpWorkbench({
             onPinBaseline={onPinBaseline}
             onClearBaseline={onClearBaseline}
             onAddExtractor={handleAddExtractor}
+            onAddAssertion={handleAddAssertion}
+            onOpenTypeGen={onOpenTypeGen}
+            onSaveAsMock={onSaveAsMock ? (resp) => onSaveAsMock(request, resp) : undefined}
             onApplyExtractedVars={onApplyExtractedVars}
             autoApplyExtractors={autoApplyExtractors}
             onToggleAutoApply={onToggleAutoApply}
@@ -283,6 +320,8 @@ export function HttpWorkbench({
           dict={dict}
           request={request}
           envVariables={envVariables}
+          collectionAuth={activeCollection?.auth ?? null}
+          collectionHeaders={activeCollection?.headers ?? null}
           onClose={() => setShowCode(false)}
         />
       )}

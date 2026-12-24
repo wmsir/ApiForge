@@ -4,7 +4,9 @@ import { describe, expect, it } from "vitest";
 import {
   fmt,
   formatNumberLocale,
+  getDict,
   isRtlLocale,
+  loadLocale,
   normalizeLocale,
   SUPPORTED_LOCALES,
 } from "../i18n";
@@ -87,5 +89,11 @@ describe("17-locale i18n JSON parity, normalization & RTL", () => {
     expect(formatNumberLocale(12345, "en")).toBe("12,345");
     expect(formatBytes(2048, "en")).toBe("2.0 KB");
     expect(formatMs(1250, "en")).toBe("1.25 s");
+  });
+
+  it("lazily loads non-bundled locales and returns localized dictionary via getDict", async () => {
+    const jaDict = await loadLocale("ja");
+    expect(jaDict.commandPaletteTitle).toBe("コマンドパレット");
+    expect(getDict("ja").commandPaletteTitle).toBe("コマンドパレット");
   });
 });

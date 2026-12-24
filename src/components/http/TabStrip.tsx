@@ -1,4 +1,4 @@
-import { Plus, X } from "lucide-react";
+import { Copy, Plus, X, XCircle } from "lucide-react";
 import { isTabDirty, type RequestTab } from "../../hooks/useRequestTabs";
 import type { I18nDict } from "../../i18n";
 import { methodBadgeClass } from "../../utils/format";
@@ -10,6 +10,8 @@ interface TabStripProps {
   onSelectTab: (tabId: string) => void;
   onCloseTab: (tabId: string) => void;
   onNewTab: () => void;
+  onDuplicateTab?: (tabId: string) => void;
+  onCloseOtherTabs?: (tabId: string) => void;
 }
 
 export function TabStrip({
@@ -19,6 +21,8 @@ export function TabStrip({
   onSelectTab,
   onCloseTab,
   onNewTab,
+  onDuplicateTab,
+  onCloseOtherTabs,
 }: TabStripProps) {
   return (
     <div className="flex items-center border-b border-slate-800 bg-slate-950/80 px-1.5 pt-1 gap-1 overflow-x-auto shrink-0 select-none">
@@ -86,6 +90,28 @@ export function TabStrip({
       >
         <Plus className="w-3.5 h-3.5" />
       </button>
+      {onDuplicateTab && (
+        <button
+          type="button"
+          onClick={() => onDuplicateTab(activeTabId)}
+          title={dict.tabDuplicate}
+          aria-label={dict.tabDuplicate}
+          className="p-1.5 mb-0.5 rounded-md text-slate-500 hover:text-indigo-400 hover:bg-slate-900 cursor-pointer shrink-0"
+        >
+          <Copy className="w-3 h-3" />
+        </button>
+      )}
+      {onCloseOtherTabs && tabs.length > 1 && (
+        <button
+          type="button"
+          onClick={() => onCloseOtherTabs(activeTabId)}
+          title={dict.tabCloseOthers}
+          aria-label={dict.tabCloseOthers}
+          className="p-1.5 mb-0.5 rounded-md text-slate-500 hover:text-rose-400 hover:bg-slate-900 cursor-pointer shrink-0"
+        >
+          <XCircle className="w-3 h-3" />
+        </button>
+      )}
     </div>
   );
 }

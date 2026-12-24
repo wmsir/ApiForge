@@ -1,17 +1,20 @@
 import { useVirtualizer } from "@tanstack/react-virtual";
-import { Play, RotateCcw, Search, Square, Trash2 } from "lucide-react";
-import { useDeferredValue, useMemo, useRef, useState } from "react";
-import type { I18nDict, Locale } from "../../i18n";
+import { Download, Play, Search, Square, Trash2 } from "lucide-react";
+import { useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
+import { fmt, type I18nDict, type Locale } from "../../i18n";
 import {
   extractErrorMessage,
   proxyClearEntries,
   proxyListEntries,
   proxyStart,
   proxyStop,
+  saveTextWithDialog,
 } from "../../services/tauriBridge";
 import type { ProxyStatus, ProxyTrafficEntry } from "../../types/api";
-import { formatBytes, formatMs, methodBadgeClass, statusBadgeClass } from "../../utils/format";
+import { formatMs, methodBadgeClass, statusBadgeClass } from "../../utils/format";
+import { exportProxyEntriesToHar } from "../../utils/harExport";
 import { ProGateBanner } from "../ProGateBanner";
+import { ProxyDetailInspector } from "./ProxyDetailInspector";
 
 interface ProxyWorkbenchProps {
   dict: I18nDict;
@@ -22,6 +25,7 @@ interface ProxyWorkbenchProps {
   onStatusChange: (status: ProxyStatus) => void;
   onEntriesChange: (entries: ProxyTrafficEntry[]) => void;
   onReplay: (entry: ProxyTrafficEntry) => void;
+  onSaveToCollection?: (entry: ProxyTrafficEntry) => void;
   onUnlockPro: (notice?: string) => void;
   onNotify: (msg: string) => void;
 }
@@ -35,6 +39,7 @@ export function ProxyWorkbench({
   onStatusChange,
   onEntriesChange,
   onReplay,
+  onSaveToCollection,
   onUnlockPro,
   onNotify,
 }: ProxyWorkbenchProps) {
@@ -42,6 +47,10 @@ export function ProxyWorkbench({
   const [filter, setFilter] = useState("");
   const deferredFilter = useDeferredValue(filter);
   const [selectedId, setSelectedId] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!status.running && status.port) setPort(status.port);
+  }, [status.port, status.running]);
 
   const filtered = useMemo(() => {
     const q = deferredFilter.trim().toLowerCase();
@@ -97,12 +106,23 @@ export function ProxyWorkbench({
     }
   };
 
+  const handleExportHar = async () => {
+    if (filtered.length === 0) return;
+    try {
+      const har = exportProxyEntriesToHar(filtered);
+      const saved = await saveTextWithDialog(`apiforge-capture-${Date.now()}.har`, har);
+      if (saved) onNotify(fmt(dict.toastSavedFile, { file: saved }));
+    } catch (err) {
+      onNotify(extractErrorMessage(err));
+    }
+  };
+
   return (
     <div className="flex-1 flex flex-col min-h-0 min-w-0">
       {!isPro && <ProGateBanner dict={dict} onUnlock={onUnlockPro} />}
 
       <div className="p-3 border-b border-slate-800 bg-slate-900/70 flex items-center justify-between gap-2 flex-wrap">
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-2 flex-wrap">
           <span className="text-xs font-semibold text-slate-200">{dict.proxyTitle}</span>
           <label className="text-xs text-slate-400 flex items-center gap-1.5">
             <span>{dict.proxyPort}</span>
@@ -137,16 +157,25 @@ export function ProxyWorkbench({
           </span>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-2 flex-wrap">
           <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-md border border-slate-700 bg-slate-950">
             <Search className="w-3.5 h-3.5 text-slate-500" />
             <input
               value={filter}
               onChange={(e) => setFilter(e.target.value)}
               placeholder={dict.proxyFilter}
-              className="bg-transparent text-xs text-slate-100 outline-none w-48"
+              className="bg-transparent text-xs text-slate-100 outline-none w-44"
             />
           </div>
+          <button
+            type="button"
+            disabled={filtered.length === 0}
+            onClick={() => void handleExportHar()}
+            className="px-2.5 py-1.5 rounded-md border border-slate-700 bg-slate-950 text-xs text-slate-300 hover:border-indigo-500/60 hover:text-indigo-400 disabled:opacity-40 flex items-center gap-1 cursor-pointer"
+          >
+            <Download className="w-3.5 h-3.5" />
+            <span>{dict.proxyExportHar}</span>
+          </button>
           <button
             type="button"
             onClick={handleClear}
@@ -163,20 +192,14 @@ export function ProxyWorkbench({
         {status.running ? status.port : port}
       </div>
 
-      <div className="flex-1 grid grid-cols-1 lg:grid-cols-[1.2fr_1fr] min-h-0 divide-y lg:divide-y-0 lg:divide-x divide-slate-800">
+      <div className="flex-1 grid grid-cols-1 lg:grid-cols-[1.15fr_1fr] min-h-0 divide-y lg:divide-y-0 lg:divide-x divide-slate-800">
         <div ref={listRef} className="overflow-y-auto p-2 bg-slate-950/30">
           {filtered.length === 0 ? (
             <div className="h-full flex items-center justify-center text-xs text-slate-500">
               {dict.proxyEmpty}
             </div>
           ) : (
-            <div
-              style={{
-                height: `${virtualizer.getTotalSize()}px`,
-                width: "100%",
-                position: "relative",
-              }}
-            >
+            <div style={{ height: `${virtualizer.getTotalSize()}px`, width: "100%", position: "relative" }}>
               {virtualizer.getVirtualItems().map((row) => {
                 const entry = filtered[row.index];
                 if (!entry) return null;
@@ -186,27 +209,17 @@ export function ProxyWorkbench({
                     key={entry.id}
                     type="button"
                     onClick={() => setSelectedId(entry.id)}
-                    style={{
-                      position: "absolute",
-                      top: 0,
-                      left: 0,
-                      width: "100%",
-                      transform: `translateY(${row.start}px)`,
-                    }}
+                    style={{ position: "absolute", top: 0, left: 0, width: "100%", transform: `translateY(${row.start}px)` }}
                     className={`h-9 px-2.5 rounded-md flex items-center gap-2 text-xs text-left cursor-pointer ${
                       isSelected
                         ? "bg-indigo-950 text-indigo-200 border border-indigo-500/40"
                         : "hover:bg-slate-800/70 text-slate-300 border border-transparent"
                     }`}
                   >
-                    <span
-                      className={`text-[10px] font-mono font-bold px-1.5 py-0.5 rounded border shrink-0 ${methodBadgeClass(entry.method)}`}
-                    >
+                    <span className={`text-[10px] font-mono font-bold px-1.5 py-0.5 rounded border shrink-0 ${methodBadgeClass(entry.method)}`}>
                       {entry.method}
                     </span>
-                    <span
-                      className={`text-[10px] font-mono px-1.5 py-0.5 rounded border shrink-0 ${statusBadgeClass(entry.status)}`}
-                    >
+                    <span className={`text-[10px] font-mono px-1.5 py-0.5 rounded border shrink-0 ${statusBadgeClass(entry.status)}`}>
                       {entry.status}
                     </span>
                     <span className="font-mono truncate flex-1">{entry.url}</span>
@@ -220,58 +233,13 @@ export function ProxyWorkbench({
           )}
         </div>
 
-        <div className="overflow-y-auto p-3 bg-slate-900/40 space-y-3">
-          {selected ? (
-            <>
-              <div className="flex items-center justify-between gap-2">
-                <div className="min-w-0">
-                  <div className="text-xs font-mono font-semibold text-slate-100 truncate">
-                    {selected.method} {selected.url}
-                  </div>
-                  <div className="text-[11px] font-mono text-slate-400">
-                    HTTP {selected.status} · {formatMs(selected.durationMs, locale)} ·{" "}
-                    {formatBytes(selected.sizeBytes, locale)}
-                  </div>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => onReplay(selected)}
-                  className="px-2.5 py-1.5 rounded-md bg-indigo-500 hover:bg-indigo-600 text-white text-xs font-semibold flex items-center gap-1 shrink-0 cursor-pointer"
-                >
-                  <RotateCcw className="w-3.5 h-3.5" />
-                  <span>{dict.proxyReplay}</span>
-                </button>
-              </div>
-
-              <div className="space-y-1">
-                <div className="text-[11px] font-semibold text-slate-400">
-                  {dict.proxyRequestHeaders}
-                </div>
-                <div className="p-2 rounded border border-slate-800 bg-slate-950 font-mono text-[11px] space-y-0.5 max-h-36 overflow-auto">
-                  {selected.requestHeaders.map((h, i) => (
-                    <div key={i}>
-                      <span className="text-indigo-400">{h.key}:</span>{" "}
-                      <span className="text-slate-300">{h.value}</span>
-                    </div>
-                  ))}
-                </div>
-              </div>
-
-              <div className="space-y-1">
-                <div className="text-[11px] font-semibold text-slate-400">
-                  {dict.proxyResponsePreview}
-                </div>
-                <pre className="p-2 rounded border border-slate-800 bg-slate-950 font-mono text-[11px] text-slate-200 whitespace-pre-wrap break-all max-h-60 overflow-auto">
-                  {selected.responseBodyPreview || dict.emptyValue}
-                </pre>
-              </div>
-            </>
-          ) : (
-            <div className="h-full flex items-center justify-center text-xs text-slate-500">
-              {dict.proxySelectHint}
-            </div>
-          )}
-        </div>
+        <ProxyDetailInspector
+          dict={dict}
+          locale={locale}
+          entry={selected}
+          onReplay={onReplay}
+          onSaveToCollection={onSaveToCollection}
+        />
       </div>
     </div>
   );

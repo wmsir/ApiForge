@@ -18,6 +18,9 @@ interface WorkbenchDeckProps {
   wb: WorkbenchApi;
   onCloseTab: (tabId: string) => void;
   onOpenCookieJar: () => void;
+  onOpenEnvModal: () => void;
+  onInspectJwt: (token: string) => void;
+  onOpenTypeGen: (jsonBody: string) => void;
   onCopyCurl: () => Promise<boolean>;
   onSaveEnvVar: (key: string, value: string, secret: boolean) => Promise<void>;
   onUnlockPro: (notice?: string) => void;
@@ -31,6 +34,9 @@ export function WorkbenchDeck({
   wb,
   onCloseTab,
   onOpenCookieJar,
+  onOpenEnvModal,
+  onInspectJwt,
+  onOpenTypeGen,
   onCopyCurl,
   onSaveEnvVar,
   onUnlockPro,
@@ -56,8 +62,15 @@ export function WorkbenchDeck({
             onSelectTab={wb.selectTab}
             onCloseTab={onCloseTab}
             onNewTab={wb.newTab}
+            onDuplicateTab={wb.duplicateTab}
+            onCloseOtherTabs={wb.closeOtherTabs}
             cookieCount={wb.cookieCount}
             onOpenCookieJar={onOpenCookieJar}
+            onOpenEnvModal={onOpenEnvModal}
+            onInspectJwt={onInspectJwt}
+            onOpenTypeGen={onOpenTypeGen}
+            onSaveAsMock={(req, resp) => void wb.saveResponseAsMock(req, resp)}
+            activeCollection={wb.activeCollection}
             request={wb.activeRequest}
             envVariables={wb.activeEnvVars}
             currentEnvName={wb.activeEnvName}
@@ -130,6 +143,7 @@ export function WorkbenchDeck({
             onStatusChange={wb.setProxyStat}
             onEntriesChange={wb.setProxyEntries}
             onReplay={wb.replayProxyEntry}
+            onSaveToCollection={wb.saveProxyEntryToCollection}
             onUnlockPro={onUnlockPro}
             onNotify={wb.notify}
           />
@@ -157,6 +171,7 @@ export function WorkbenchDeck({
             dict={dict}
             locale={locale}
             isPro={isPro}
+            activeCollection={wb.activeCollection}
             activeRequest={wb.activeRequest}
             envVariables={wb.activeEnvVars}
             onUnlockPro={onUnlockPro}

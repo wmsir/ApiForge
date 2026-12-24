@@ -1,4 +1,4 @@
-import type { AssertionResult, EnvVariable, HttpRequestSpec } from "./api";
+import type { AssertionResult, AuthConfig, EnvVariable, HttpRequestSpec, KeyValueItem } from "./api";
 
 export type ExtractorSource = "json_path" | "header" | "regex";
 
@@ -33,6 +33,8 @@ export interface CollectionRunRequest {
   delayMs: number;
   stopOnFailure: boolean;
   persistExtractedVars: boolean;
+  collectionAuth?: AuthConfig | null;
+  collectionHeaders?: KeyValueItem[] | null;
 }
 
 export interface CollectionRunProgress {

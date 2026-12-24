@@ -168,7 +168,12 @@ async function previewRunCollection(req: CollectionRunRequest): Promise<Collecti
     const spec = selected[i];
     if (!spec) continue;
     const resolved = interpolateRequestSpec(spec, runVars);
-    const resp = await fb.previewSendHttp(spec, runVars);
+    const resp = await fb.previewSendHttp(
+      spec,
+      runVars,
+      req.collectionAuth ?? col?.auth ?? null,
+      req.collectionHeaders ?? col?.headers ?? null
+    );
     const extracted = (spec.extractors ?? [])
       .filter((e) => e.enabled && e.expression.trim())
       .map((e) => {

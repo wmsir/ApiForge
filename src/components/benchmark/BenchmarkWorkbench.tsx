@@ -1,17 +1,21 @@
-import { Play, Square } from "lucide-react";
+import { Download, Play, Square } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import { formatDecimalLocale, formatNumberLocale, type I18nDict, type Locale } from "../../i18n";
+import { fmt, formatDecimalLocale, formatNumberLocale, type I18nDict, type Locale } from "../../i18n";
+import { resolveEffectiveRequest } from "../../hooks/workbenchHelpers";
 import {
   cancelBenchmark,
   extractErrorMessage,
   runBenchmark,
+  saveTextWithDialog,
 } from "../../services/tauriBridge";
 import type {
   BenchmarkProgress,
   BenchmarkReport,
+  CollectionFile,
   EnvVariable,
   HttpRequestSpec,
 } from "../../types/api";
+import { formatBenchmarkJson, formatBenchmarkMarkdown } from "../../utils/benchmarkReport";
 import { formatMs } from "../../utils/format";
 import { ProGateBanner } from "../ProGateBanner";
 
@@ -19,6 +23,7 @@ interface BenchmarkWorkbenchProps {
   dict: I18nDict;
   locale: Locale;
   isPro: boolean;
+  activeCollection?: CollectionFile | null;
   activeRequest: HttpRequestSpec;
   envVariables: EnvVariable[];
   onUnlockPro: (notice?: string) => void;
@@ -29,6 +34,7 @@ export function BenchmarkWorkbench({
   dict,
   locale,
   isPro,
+  activeCollection,
   activeRequest,
   envVariables,
   onUnlockPro,
@@ -66,9 +72,10 @@ export function BenchmarkWorkbench({
     setProgress(null);
     setReport(null);
     try {
+      const effectiveReq = resolveEffectiveRequest(activeRequest, activeCollection);
       const res = await runBenchmark(
         {
-          request: activeRequest,
+          request: effectiveReq,
           concurrency: Math.max(1, Math.min(64, concurrency)),
           totalRequests: Math.max(1, Math.min(2000, totalRequests)),
           envVariables,
@@ -220,7 +227,35 @@ export function BenchmarkWorkbench({
             </div>
 
             <div className="p-4 rounded-xl border border-slate-800 bg-slate-900 space-y-3">
-              <div className="text-xs font-semibold text-slate-200">{dict.benchHistogram}</div>
+              <div className="flex items-center justify-between gap-2 flex-wrap">
+                <div className="text-xs font-semibold text-slate-200">{dict.benchHistogram}</div>
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      const md = formatBenchmarkMarkdown(activeRequest, report, envVariables);
+                      const saved = await saveTextWithDialog(`benchmark-${Date.now()}.md`, md);
+                      if (saved) onNotify(fmt(dict.toastSavedFile, { file: saved }));
+                    }}
+                    className="px-2 py-1 text-[11px] rounded border border-slate-700 bg-slate-950 text-slate-300 hover:border-indigo-500/60 inline-flex items-center gap-1 cursor-pointer"
+                  >
+                    <Download className="w-3 h-3 text-indigo-400" />
+                    <span>{dict.benchExportMd}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      const js = formatBenchmarkJson(activeRequest, report, envVariables);
+                      const saved = await saveTextWithDialog(`benchmark-${Date.now()}.json`, js);
+                      if (saved) onNotify(fmt(dict.toastSavedFile, { file: saved }));
+                    }}
+                    className="px-2 py-1 text-[11px] rounded border border-slate-700 bg-slate-950 text-slate-300 hover:border-indigo-500/60 inline-flex items-center gap-1 cursor-pointer"
+                  >
+                    <Download className="w-3 h-3 text-emerald-400" />
+                    <span>{dict.benchExportJson}</span>
+                  </button>
+                </div>
+              </div>
               <div className="space-y-2">
                 {Object.entries(report.statusHistogram).map(([code, count]) => {
                   const width = Math.max(

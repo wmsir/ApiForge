@@ -1,4 +1,4 @@
-import { Clock, FolderGit2, FolderOpen, Import, Plus, Search, X } from "lucide-react";
+import { BookmarkPlus, Clock, FolderGit2, FolderOpen, Import, Plus, Search, X } from "lucide-react";
 import { useMemo, useState, type RefObject } from "react";
 import type { I18nDict, Locale } from "../i18n";
 import type { CollectionFile, HistoryEntry, HttpRequestSpec } from "../types/api";
@@ -8,6 +8,7 @@ import { SidebarCollectionCard } from "./SidebarCollectionCard";
 interface SidebarProps {
   dict: I18nDict;
   locale: Locale;
+  collapsed?: boolean;
   mobileOpen?: boolean;
   onCloseMobile?: () => void;
   searchInputRef?: RefObject<HTMLInputElement | null>;
@@ -27,11 +28,12 @@ interface SidebarProps {
   onChooseWorkspace: () => void;
   onOpenImport: () => void;
   onSelectHistory: (entry: HistoryEntry) => void;
+  onSaveHistoryToCollection?: (entry: HistoryEntry) => void;
   onClearHistory: () => void;
 }
 
 export function Sidebar(props: SidebarProps) {
-  const { dict, locale, mobileOpen = false, onCloseMobile, workspacePath, collections, history } = props;
+  const { dict, locale, collapsed = false, mobileOpen = false, onCloseMobile, workspacePath, collections, history } = props;
   const [tab, setTab] = useState<"collections" | "history">("collections");
   const [expanded, setExpanded] = useState<Record<string, boolean>>({});
   const [addingCol, setAddingCol] = useState(false);
@@ -94,7 +96,7 @@ export function Sidebar(props: SidebarProps) {
       <aside
         className={`${
           mobileOpen ? "fixed inset-y-0 start-0 z-50 flex shadow-2xl" : "hidden"
-        } md:static md:z-auto md:flex md:shadow-none w-68 max-w-[85vw] shrink-0 border-e border-slate-800 bg-slate-900 flex-col min-h-0 select-none`}
+        } ${collapsed ? "md:hidden" : "md:static md:z-auto md:flex md:shadow-none"} w-68 max-w-[85vw] shrink-0 border-e border-slate-800 bg-slate-900 flex-col min-h-0 select-none`}
       >
         <div className="p-2.5 border-b border-slate-800 space-y-2">
           <div className="flex items-center gap-1.5">
@@ -233,22 +235,43 @@ export function Sidebar(props: SidebarProps) {
                 <p className="text-xs text-slate-500 text-center py-6">{dict.noHistory}</p>
               ) : (
                 filteredHistory.map((h) => (
-                  <button
+                  <div
                     key={h.id}
-                    type="button"
-                    onClick={() => props.onSelectHistory(h)}
-                    className="w-full p-2 rounded-lg border border-slate-800 bg-slate-950/60 hover:border-indigo-500/40 text-start space-y-1 cursor-pointer"
+                    className="group p-2 rounded-lg border border-slate-800 bg-slate-950/60 hover:border-indigo-500/40 space-y-1"
                   >
                     <div className="flex items-center justify-between gap-1">
-                      <span className={`text-[10px] font-mono font-semibold px-1.5 py-0.5 rounded border ${methodBadgeClass(h.method)}`}>
-                        {h.method}
-                      </span>
-                      <span className={`text-[10px] font-mono px-1.5 py-0.5 rounded border ${statusBadgeClass(h.status)}`}>
-                        {h.status} · {formatMs(h.durationMs, locale)}
-                      </span>
+                      <button
+                        type="button"
+                        onClick={() => props.onSelectHistory(h)}
+                        className="flex items-center gap-1.5 min-w-0 flex-1 text-start cursor-pointer"
+                      >
+                        <span className={`text-[10px] font-mono font-semibold px-1.5 py-0.5 rounded border shrink-0 ${methodBadgeClass(h.method)}`}>
+                          {h.method}
+                        </span>
+                        <span className={`text-[10px] font-mono px-1.5 py-0.5 rounded border shrink-0 ${statusBadgeClass(h.status)}`}>
+                          {h.status} · {formatMs(h.durationMs, locale)}
+                        </span>
+                      </button>
+                      {props.onSaveHistoryToCollection && (
+                        <button
+                          type="button"
+                          onClick={() => props.onSaveHistoryToCollection?.(h)}
+                          title={dict.saveToCollection}
+                          aria-label={dict.saveToCollection}
+                          className="p-0.5 text-slate-500 hover:text-indigo-400 opacity-0 group-hover:opacity-100 focus:opacity-100 cursor-pointer shrink-0"
+                        >
+                          <BookmarkPlus className="w-3.5 h-3.5" />
+                        </button>
+                      )}
                     </div>
-                    <div className="text-[11px] font-mono text-slate-300 truncate">{h.url}</div>
-                  </button>
+                    <button
+                      type="button"
+                      onClick={() => props.onSelectHistory(h)}
+                      className="w-full text-start text-[11px] font-mono text-slate-300 truncate cursor-pointer block"
+                    >
+                      {h.url}
+                    </button>
+                  </div>
                 ))
               )}
             </div>

@@ -15,16 +15,12 @@ interface EditorProps {
 interface AuthEditorProps extends EditorProps {
   envVariables?: EnvVariable[];
   onSaveEnvVar?: (key: string, value: string, secret: boolean) => Promise<void>;
+  onInspectJwt?: (token: string) => void;
   onNotify?: (msg: string) => void;
 }
 
 export function AuthEditor({
-  dict,
-  request,
-  onChange,
-  envVariables = [],
-  onSaveEnvVar,
-  onNotify,
+  dict, request, onChange, envVariables = [], onSaveEnvVar, onInspectJwt, onNotify,
 }: AuthEditorProps) {
   const [showOAuth2, setShowOAuth2] = useState(false);
 
@@ -85,12 +81,23 @@ export function AuthEditor({
       )}
 
       {auth.type === "bearer" && (
-        <input
-          value={auth.token}
-          onChange={(e) => onChange({ ...request, auth: { type: "bearer", token: e.target.value } })}
-          placeholder="{{apiToken}}"
-          className="w-full px-3 py-1.5 text-xs font-mono rounded-md border border-slate-700 bg-slate-950 text-slate-100 outline-none focus:border-indigo-500"
-        />
+        <div className="flex items-center gap-2">
+          <input
+            value={auth.token}
+            onChange={(e) => onChange({ ...request, auth: { type: "bearer", token: e.target.value } })}
+            placeholder="{{apiToken}}"
+            className="flex-1 px-3 py-1.5 text-xs font-mono rounded-md border border-slate-700 bg-slate-950 text-slate-100 outline-none focus:border-indigo-500"
+          />
+          {onInspectJwt && auth.token.trim().length > 0 && (
+            <button
+              type="button"
+              onClick={() => onInspectJwt(auth.token)}
+              className="px-2.5 py-1.5 text-xs rounded-md border border-indigo-500/40 bg-indigo-950/60 text-indigo-300 hover:bg-indigo-500 hover:text-white shrink-0 cursor-pointer"
+            >
+              {dict.inspectJwt}
+            </button>
+          )}
+        </div>
       )}
 
       {auth.type === "basic" && (

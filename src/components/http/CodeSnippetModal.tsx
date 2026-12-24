@@ -2,7 +2,7 @@ import { Check, Code2, Copy, ShieldCheck, X } from "lucide-react";
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import type { I18nDict } from "../../i18n";
 import { copyTextToClipboard } from "../../services/tauriBridge";
-import type { EnvVariable, HttpRequestSpec } from "../../types/api";
+import type { AuthConfig, EnvVariable, HttpRequestSpec, KeyValueItem } from "../../types/api";
 import {
   CODE_TARGETS,
   generateCodeSnippet,
@@ -13,6 +13,8 @@ interface CodeSnippetModalProps {
   dict: I18nDict;
   request: HttpRequestSpec;
   envVariables: EnvVariable[];
+  collectionAuth?: AuthConfig | null;
+  collectionHeaders?: KeyValueItem[] | null;
   onClose: () => void;
 }
 
@@ -20,6 +22,8 @@ export function CodeSnippetModal({
   dict,
   request,
   envVariables,
+  collectionAuth,
+  collectionHeaders,
   onClose,
 }: CodeSnippetModalProps) {
   const titleId = useId();
@@ -40,8 +44,13 @@ export function CodeSnippetModal({
   }, [onClose]);
 
   const snippet = useMemo(
-    () => generateCodeSnippet(request, envVariables, target, { maskSecrets }),
-    [request, envVariables, target, maskSecrets]
+    () =>
+      generateCodeSnippet(request, envVariables, target, {
+        maskSecrets,
+        collectionAuth,
+        collectionHeaders,
+      }),
+    [request, envVariables, target, maskSecrets, collectionAuth, collectionHeaders]
   );
 
   const handleCopy = async () => {

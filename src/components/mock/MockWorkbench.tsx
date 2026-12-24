@@ -41,6 +41,10 @@ export function MockWorkbench({
   const [generating, setGenerating] = useState(false);
 
   useEffect(() => {
+    if (!status.running && status.port) setPort(status.port);
+  }, [status.port, status.running]);
+
+  useEffect(() => {
     if (!dirty) {
       setRules(status.rules);
       setSelectedId((cur) =>

@@ -1,5 +1,5 @@
-import { useMemo, useRef, useState } from "react";
-import { AppModals } from "./components/modals/AppModals";
+import { useRef, useState } from "react";
+import { AppModals, type DevToolsModalState } from "./components/modals/AppModals";
 import type { ConfirmDialogState } from "./components/modals/ConfirmModal";
 import { Sidebar } from "./components/Sidebar";
 import { TopBar } from "./components/TopBar";
@@ -9,14 +9,15 @@ import { useAutoUpdater } from "./hooks/useAutoUpdater";
 import { useTelemetry } from "./hooks/useTelemetry";
 import { useThemeLocale } from "./hooks/useThemeLocale";
 import { useWorkbenchState } from "./hooks/useWorkbenchState";
-import { upsertEnvVarInEnvironments } from "./hooks/workbenchHelpers";
+import { resolveEffectiveRequest, upsertEnvVarInEnvironments } from "./hooks/workbenchHelpers";
 import { getDict } from "./i18n";
 import * as api from "./services/tauriBridge";
 import type { CollectionFile } from "./types/api";
+import { buildSanitizedDiagnosticsReport } from "./utils/diagnostics";
 
 export function App() {
   const { theme, setTheme, locale, setLocale } = useThemeLocale();
-  const dict = useMemo(() => getDict(locale), [locale]);
+  const dict = getDict(locale);
   const isPreview = !api.isNativeRuntime();
   const wb = useWorkbenchState(dict, locale);
 
@@ -24,6 +25,7 @@ export function App() {
   useAutoUpdater(wb.settingsLoaded, wb.settings.autoCheckUpdates ?? true, dict, wb.notify);
 
   const sidebarSearchRef = useRef<HTMLInputElement | null>(null);
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
   const [showEnv, setShowEnv] = useState(false);
   const [showImport, setShowImport] = useState(false);
@@ -34,26 +36,26 @@ export function App() {
   const [licensePrompt, setLicensePrompt] = useState<string | null>(null);
   const [showSettings, setShowSettings] = useState(false);
   const [showCookieJar, setShowCookieJar] = useState(false);
+  const [showPalette, setShowPalette] = useState(false);
+  const [showShortcuts, setShowShortcuts] = useState(false);
+  const [devTools, setDevTools] = useState<DevToolsModalState | null>(null);
   const [pendingConfirm, setPendingConfirm] = useState<ConfirmDialogState | null>(null);
 
   const hasModalOpen = Boolean(
-    pendingConfirm || settingsCol || showCookieJar || showSettings || showLicense || exportColId || showImport || showEnv
+    pendingConfirm || showPalette || showShortcuts || devTools || settingsCol ||
+      showCookieJar || showSettings || showLicense || exportColId || showImport || showEnv
   );
 
-  const closeImport = () => {
-    setShowImport(false);
-    setInitialImportContent("");
-  };
-  const openLicenseModal = (notice?: string) => {
-    setLicensePrompt(notice ?? null);
-    setShowLicense(true);
-  };
-  const closeLicenseModal = () => {
-    setShowLicense(false);
-    setLicensePrompt(null);
-  };
+  const closeImport = () => { setShowImport(false); setInitialImportContent(""); };
+  const openLicenseModal = (notice?: string) => { setLicensePrompt(notice ?? null); setShowLicense(true); };
+  const closeLicenseModal = () => { setShowLicense(false); setLicensePrompt(null); };
+  const closeMobileSidebar = () => setMobileSidebarOpen(false);
+
   const closeTopModal = () => {
     if (pendingConfirm) setPendingConfirm(null);
+    else if (showPalette) setShowPalette(false);
+    else if (showShortcuts) setShowShortcuts(false);
+    else if (devTools) setDevTools(null);
     else if (settingsCol) setSettingsCol(null);
     else if (showCookieJar) setShowCookieJar(false);
     else if (showSettings) setShowSettings(false);
@@ -62,7 +64,7 @@ export function App() {
     else if (showImport) closeImport();
     else if (showEnv) setShowEnv(false);
   };
-  const closeMobileSidebar = () => setMobileSidebarOpen(false);
+
   const focusSearch = () => {
     const focusInput = () => {
       sidebarSearchRef.current?.focus();
@@ -70,6 +72,9 @@ export function App() {
     };
     if (window.innerWidth < 768 && !mobileSidebarOpen) {
       setMobileSidebarOpen(true);
+      requestAnimationFrame(focusInput);
+    } else if (sidebarCollapsed) {
+      setSidebarCollapsed(false);
       requestAnimationFrame(focusInput);
     } else focusInput();
   };
@@ -101,18 +106,10 @@ export function App() {
     }
   };
 
-  const handleClearHistoryConfirmed = async () => {
-    try {
-      await api.clearHistory();
-      wb.setHistory([]);
-    } catch (err) {
-      wb.notify(api.extractErrorMessage(err));
-    }
-  };
-
   const handleCopyCurl = async (): Promise<boolean> => {
     try {
-      const cmd = await api.exportCurlCommand(wb.activeRequest, wb.activeEnvVars, true);
+      const effectiveReq = resolveEffectiveRequest(wb.activeRequest, wb.activeCollection);
+      const cmd = await api.exportCurlCommand(effectiveReq, wb.activeEnvVars, true);
       await api.copyTextToClipboard(cmd);
       return true;
     } catch (err) {
@@ -123,18 +120,39 @@ export function App() {
 
   const handleSaveEnvVar = async (key: string, value: string, secret: boolean) => {
     try {
-      const next = upsertEnvVarInEnvironments(
-        wb.environments,
-        wb.environments.activeId,
-        key,
-        value,
-        secret
-      );
-      const saved = await api.saveEnvironments(next);
-      wb.setEnvironments(saved);
+      const next = upsertEnvVarInEnvironments(wb.environments, wb.environments.activeId, key, value, secret);
+      wb.setEnvironments(await api.saveEnvironments(next));
     } catch (err) {
       wb.notify(api.extractErrorMessage(err));
     }
+  };
+
+  const handleBuildDiagnostics = async (): Promise<string> => {
+    const runtimeInfo = await api.getRuntimeInfo().catch(() => null);
+    return buildSanitizedDiagnosticsReport({
+      appInfo: wb.appInfo,
+      runtimeInfo,
+      settings: wb.settings,
+      license: wb.license,
+      collections: wb.collections,
+      environments: wb.environments,
+      cookieCount: wb.cookieCount,
+      historyCount: wb.history.length,
+    });
+  };
+
+  const handlePaletteAction = (
+    action: "new_tab" | "new_request" | "import" | "env_modal" | "cookie_jar" | "toolkit" | "shortcuts" | "settings" | "toggle_sidebar"
+  ) => {
+    if (action === "new_tab") wb.newTab();
+    else if (action === "new_request") void wb.createRequest(wb.activeCollectionId);
+    else if (action === "import") { setInitialImportContent(""); setShowImport(true); }
+    else if (action === "env_modal") setShowEnv(true);
+    else if (action === "cookie_jar") setShowCookieJar(true);
+    else if (action === "toolkit") setDevTools({ tab: "jwt" });
+    else if (action === "shortcuts") setShowShortcuts(true);
+    else if (action === "settings") setShowSettings(true);
+    else if (action === "toggle_sidebar") setSidebarCollapsed((v) => !v);
   };
 
   useAppBindings({
@@ -142,7 +160,9 @@ export function App() {
     httpLoading: wb.httpLoading, openTabsCount: wb.openTabs.length,
     sendHttp: wb.sendHttp, saveActiveRequest: wb.saveActiveRequest, createRequest: wb.createRequest,
     newTab: wb.newTab, closeActiveTab: () => requestCloseTab(wb.activeTabId),
-    focusSidebarSearch: focusSearch, closeTopModal, closeMobileSidebar,
+    focusSidebarSearch: focusSearch, openCommandPalette: () => setShowPalette(true),
+    openShortcuts: () => setShowShortcuts(true), openDevTools: () => setDevTools({ tab: "jwt" }),
+    toggleSidebar: () => setSidebarCollapsed((v) => !v), closeTopModal, closeMobileSidebar,
     onLaunchImport: (item) => {
       closeMobileSidebar();
       setInitialImportContent(item.content);
@@ -166,6 +186,11 @@ export function App() {
         license={wb.license}
         onOpenLicense={() => openLicenseModal()}
         onOpenSettings={() => setShowSettings(true)}
+        onOpenCommandPalette={() => setShowPalette(true)}
+        onOpenDevTools={() => setDevTools({ tab: "jwt" })}
+        onOpenShortcuts={() => setShowShortcuts(true)}
+        sidebarCollapsed={sidebarCollapsed}
+        onToggleSidebar={() => setSidebarCollapsed((v) => !v)}
         isPreview={isPreview}
         mobileSidebarOpen={mobileSidebarOpen}
         onToggleMobileSidebar={() => setMobileSidebarOpen((v) => !v)}
@@ -175,6 +200,7 @@ export function App() {
         <Sidebar
           dict={dict}
           locale={locale}
+          collapsed={sidebarCollapsed}
           mobileOpen={mobileSidebarOpen}
           onCloseMobile={closeMobileSidebar}
           searchInputRef={sidebarSearchRef}
@@ -182,20 +208,12 @@ export function App() {
           collections={wb.collections}
           history={wb.history}
           activeRequestId={wb.activeRequest.id}
-          onSelectRequest={(colId, req) => {
-            wb.openRequestTab(colId, req, true);
-            wb.setMode("http");
-            closeMobileSidebar();
-          }}
+          onSelectRequest={(colId, req) => { wb.openRequestTab(colId, req, true); wb.setMode("http"); closeMobileSidebar(); }}
           onCreateCollection={(n) => void wb.createCollection(n)}
-          onCreateRequest={(cid) => {
-            void wb.createRequest(cid);
-            closeMobileSidebar();
-          }}
+          onCreateRequest={(cid) => { void wb.createRequest(cid); closeMobileSidebar(); }}
           onDuplicateRequest={(cid, req) => void wb.duplicateRequest(cid, req)}
           onDeleteRequest={(cid, reqId) => {
-            const col = wb.collections.find((c) => c.id === cid);
-            const target = col?.requests.find((r) => r.id === reqId);
+            const target = wb.collections.find((c) => c.id === cid)?.requests.find((r) => r.id === reqId);
             setPendingConfirm({
               title: dict.deleteRequest,
               message: dict.confirmDeleteRequest,
@@ -205,14 +223,8 @@ export function App() {
             });
           }}
           onRenameCollection={(cid, name) => void wb.renameCollection(cid, name)}
-          onOpenCollectionSettings={(col) => {
-            closeMobileSidebar();
-            setSettingsCol(col);
-          }}
-          onExportCollection={(cid) => {
-            closeMobileSidebar();
-            setExportColId(cid);
-          }}
+          onOpenCollectionSettings={(col) => { closeMobileSidebar(); setSettingsCol(col); }}
+          onExportCollection={(cid) => { closeMobileSidebar(); setExportColId(cid); }}
           onRequestTrashCollection={(col) => {
             closeMobileSidebar();
             setPendingConfirm({
@@ -224,22 +236,15 @@ export function App() {
             });
           }}
           onChooseWorkspace={() => void wb.chooseWorkspace()}
-          onOpenImport={() => {
-            closeMobileSidebar();
-            setInitialImportContent("");
-            setShowImport(true);
-          }}
-          onSelectHistory={(h) => {
-            wb.openRequestTab(wb.activeCollectionId, h.request, false);
-            wb.setMode("http");
-            closeMobileSidebar();
-          }}
+          onOpenImport={() => { closeMobileSidebar(); setInitialImportContent(""); setShowImport(true); }}
+          onSelectHistory={(h) => { wb.openRequestTab(wb.activeCollectionId, h.request, false); wb.setMode("http"); closeMobileSidebar(); }}
+          onSaveHistoryToCollection={(h) => void wb.saveRequestToCollection(h.request)}
           onClearHistory={() => {
             setPendingConfirm({
               title: dict.clearHistory,
               message: dict.confirmClearHistory,
               confirmLabel: dict.clearHistory,
-              onConfirm: () => void handleClearHistoryConfirmed(),
+              onConfirm: () => void api.clearHistory().then(() => wb.setHistory([])).catch((err) => wb.notify(api.extractErrorMessage(err))),
             });
           }}
         />
@@ -250,6 +255,9 @@ export function App() {
           wb={wb}
           onCloseTab={requestCloseTab}
           onOpenCookieJar={() => setShowCookieJar(true)}
+          onOpenEnvModal={() => setShowEnv(true)}
+          onInspectJwt={(token) => setDevTools({ tab: "jwt", jwt: token })}
+          onOpenTypeGen={(jsonBody) => setDevTools({ tab: "types", json: jsonBody })}
           onCopyCurl={handleCopyCurl}
           onSaveEnvVar={handleSaveEnvVar}
           onUnlockPro={openLicenseModal}
@@ -257,11 +265,7 @@ export function App() {
       </div>
 
       {wb.toast && (
-        <div
-          role="status"
-          aria-live="polite"
-          className="fixed bottom-4 end-4 z-50 px-3.5 py-2 rounded-lg border border-indigo-500/40 bg-slate-900 text-xs text-slate-100 shadow-xl"
-        >
+        <div role="status" aria-live="polite" className="fixed bottom-4 end-4 z-50 px-3.5 py-2 rounded-lg border border-indigo-500/40 bg-slate-900 text-xs text-slate-100 shadow-xl">
           {wb.toast}
         </div>
       )}
@@ -285,22 +289,22 @@ export function App() {
         onCloseSettings={() => setShowSettings(false)}
         showCookieJar={showCookieJar}
         onCloseCookieJar={() => setShowCookieJar(false)}
+        showPalette={showPalette}
+        onClosePalette={() => setShowPalette(false)}
+        showShortcuts={showShortcuts}
+        onCloseShortcuts={() => setShowShortcuts(false)}
+        devTools={devTools}
+        onCloseDevTools={() => setDevTools(null)}
         pendingConfirm={pendingConfirm}
         onCloseConfirm={() => setPendingConfirm(null)}
         environments={wb.environments}
         collections={wb.collections}
+        history={wb.history}
         license={wb.license}
         settings={wb.settings}
         appInfo={wb.appInfo}
-        onSaveEnvironments={async (next) => {
-          const saved = await api.saveEnvironments(next);
-          wb.setEnvironments(saved);
-        }}
-        onImportCurl={async (cmd) => {
-          const req = await api.parseCurlCommand(cmd);
-          wb.openRequestTab(wb.activeCollectionId, req, false);
-          wb.setMode("http");
-        }}
+        onSaveEnvironments={async (next) => { wb.setEnvironments(await api.saveEnvironments(next)); }}
+        onImportCurl={async (cmd) => { wb.openRequestTab(wb.activeCollectionId, await api.parseCurlCommand(cmd), false); wb.setMode("http"); }}
         onImportSpec={async (raw) => {
           const col = await api.importSpecCollection(raw);
           wb.setCollections((prev) => [...prev, col]);
@@ -310,7 +314,14 @@ export function App() {
         onSaveCollectionSettings={wb.saveCollectionSettings}
         onLicenseChange={wb.setLicense}
         onSaveSettings={wb.saveSettingsAndSync}
+        onBuildDiagnostics={handleBuildDiagnostics}
         onCookiesChanged={wb.setCookieCount}
+        onSelectRequest={(colId, req) => { wb.openRequestTab(colId, req, true); wb.setMode("http"); }}
+        onSelectHistory={(h) => { wb.openRequestTab(wb.activeCollectionId, h.request, false); wb.setMode("http"); }}
+        onSelectEnv={(id) => void handleActiveEnvChange(id)}
+        onSelectMode={wb.setMode}
+        onSelectTheme={setTheme}
+        onPaletteAction={handlePaletteAction}
         onNotify={wb.notify}
       />
     </div>

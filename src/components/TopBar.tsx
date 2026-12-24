@@ -1,19 +1,23 @@
 import {
   Activity,
+  Command,
   Cpu,
   Crown,
   Eye,
   Gauge,
   Globe,
+  Keyboard,
   Languages,
   ListChecks,
   Menu,
   Moon,
+  PanelLeft,
   Radio,
   Server,
   Settings,
   ShieldCheck,
   Sun,
+  Wrench,
 } from "lucide-react";
 import { SUPPORTED_LOCALES, type I18nDict } from "../i18n";
 import type {
@@ -38,6 +42,11 @@ interface TopBarProps {
   license: LicenseStatus;
   onOpenLicense: () => void;
   onOpenSettings: () => void;
+  onOpenCommandPalette?: () => void;
+  onOpenDevTools?: () => void;
+  onOpenShortcuts?: () => void;
+  sidebarCollapsed?: boolean;
+  onToggleSidebar?: () => void;
   isPreview: boolean;
   mobileSidebarOpen?: boolean;
   onToggleMobileSidebar?: () => void;
@@ -57,6 +66,11 @@ export function TopBar({
   license,
   onOpenLicense,
   onOpenSettings,
+  onOpenCommandPalette,
+  onOpenDevTools,
+  onOpenShortcuts,
+  sidebarCollapsed = false,
+  onToggleSidebar,
   isPreview,
   mobileSidebarOpen = false,
   onToggleMobileSidebar,
@@ -94,6 +108,22 @@ export function TopBar({
             className="md:hidden h-7 w-7 rounded-md border border-slate-700 bg-slate-950 text-slate-300 hover:text-indigo-400 flex items-center justify-center shrink-0 cursor-pointer"
           >
             <Menu className="w-4 h-4" />
+          </button>
+        )}
+        {onToggleSidebar && (
+          <button
+            type="button"
+            onClick={onToggleSidebar}
+            title={dict.toggleSidebar}
+            aria-label={dict.toggleSidebar}
+            aria-pressed={!sidebarCollapsed}
+            className={`hidden md:flex h-7 w-7 rounded-md border bg-slate-950 items-center justify-center shrink-0 cursor-pointer ${
+              sidebarCollapsed
+                ? "border-indigo-500/60 text-indigo-400"
+                : "border-slate-700 text-slate-400 hover:text-indigo-400"
+            }`}
+          >
+            <PanelLeft className="w-3.5 h-3.5" />
           </button>
         )}
         <img
@@ -145,6 +175,29 @@ export function TopBar({
       </nav>
 
       <div className="flex items-center gap-1 xl:gap-1.5 shrink-0">
+        {onOpenCommandPalette && (
+          <button
+            type="button"
+            onClick={onOpenCommandPalette}
+            title={dict.commandPaletteTitle}
+            aria-label={dict.commandPaletteTitle}
+            className="h-7 w-7 rounded-md border border-slate-700 bg-slate-950 text-slate-400 hover:text-indigo-400 flex items-center justify-center cursor-pointer"
+          >
+            <Command className="w-3.5 h-3.5" />
+          </button>
+        )}
+        {onOpenDevTools && (
+          <button
+            type="button"
+            onClick={onOpenDevTools}
+            title={dict.devToolsTitle}
+            aria-label={dict.devToolsTitle}
+            className="h-7 px-1.5 rounded-md border border-slate-700 bg-slate-950 text-slate-300 hover:text-indigo-400 flex items-center gap-1 text-xs cursor-pointer"
+          >
+            <Wrench className="w-3.5 h-3.5 text-amber-400" />
+            <span className="hidden 2xl:inline">{dict.devToolsButton}</span>
+          </button>
+        )}
         <div className="flex items-center rounded-md border border-slate-700 bg-slate-950 overflow-hidden">
           <select
             aria-label={dict.environments}
@@ -216,6 +269,18 @@ export function TopBar({
           {isPro ? <ShieldCheck className="w-3.5 h-3.5" /> : <Crown className="w-3.5 h-3.5" />}
           <span className="hidden xl:inline">{isPro ? dict.proBadge : dict.freeBadge}</span>
         </button>
+
+        {onOpenShortcuts && (
+          <button
+            type="button"
+            onClick={onOpenShortcuts}
+            title={dict.shortcutsTitle}
+            aria-label={dict.shortcutsTitle}
+            className="hidden sm:flex h-7 w-7 rounded-md border border-slate-700 bg-slate-950 text-slate-400 hover:text-indigo-400 items-center justify-center cursor-pointer"
+          >
+            <Keyboard className="w-3.5 h-3.5" />
+          </button>
+        )}
 
         <button
           type="button"

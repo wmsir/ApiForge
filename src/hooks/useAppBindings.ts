@@ -21,6 +21,10 @@ export interface AppBindingsParams {
   newTab: () => void;
   closeActiveTab: () => void;
   focusSidebarSearch: () => void;
+  openCommandPalette: () => void;
+  openShortcuts: () => void;
+  openDevTools: () => void;
+  toggleSidebar: () => void;
   closeTopModal: () => void;
   closeMobileSidebar: () => void;
   onLaunchImport: (item: OhosLaunchImportItem) => void;
@@ -82,6 +86,18 @@ export function useAppBindings(params: AppBindingsParams): void {
       if (e.key === "Enter" && cur.mode === "http" && !cur.httpLoading) {
         e.preventDefault();
         void cur.sendHttp();
+      } else if (e.shiftKey && lower === "p") {
+        e.preventDefault();
+        cur.openCommandPalette();
+      } else if (e.shiftKey && lower === "d") {
+        e.preventDefault();
+        cur.openDevTools();
+      } else if (e.key === "/") {
+        e.preventDefault();
+        cur.openShortcuts();
+      } else if (lower === "b" && !e.shiftKey) {
+        e.preventDefault();
+        cur.toggleSidebar();
       } else if (lower === "s" && cur.mode === "http") {
         e.preventDefault();
         void cur.saveActiveRequest();

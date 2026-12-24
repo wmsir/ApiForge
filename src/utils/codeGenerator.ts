@@ -3,12 +3,16 @@ import {
   genCurlSnippet, genGoHttp, genJavaHttpClient, genPowerShell, genPythonRequests, genRustReqwest,
   type PreparedRequest,
 } from "./codeGeneratorTargets";
+import {
+  genCSharpHttpClient, genDartHttp, genHttpie, genPhpCurl, genSwiftUrlSession,
+} from "./codeGeneratorTargetsExtra";
 import { interpolateRequestSpec, redactSecrets } from "./interpolation";
 import { applyPathParams } from "./pathParams";
 
 export type CodeTarget =
-  | "curl" | "powershell" | "javascript-fetch" | "typescript-axios"
-  | "python-requests" | "go-http" | "rust-reqwest" | "java-httpclient";
+  | "curl" | "httpie" | "powershell" | "javascript-fetch" | "typescript-axios"
+  | "python-requests" | "go-http" | "rust-reqwest" | "java-httpclient"
+  | "php-curl" | "csharp-httpclient" | "dart-http" | "swift-urlsession";
 
 export interface CodeTargetMeta {
   id: CodeTarget;
@@ -18,6 +22,7 @@ export interface CodeTargetMeta {
 
 export const CODE_TARGETS: CodeTargetMeta[] = [
   { id: "curl", label: "cURL (Bash)", extension: "sh" },
+  { id: "httpie", label: "HTTPie", extension: "sh" },
   { id: "powershell", label: "PowerShell", extension: "ps1" },
   { id: "javascript-fetch", label: "JavaScript (fetch)", extension: "js" },
   { id: "typescript-axios", label: "TypeScript (axios)", extension: "ts" },
@@ -25,6 +30,10 @@ export const CODE_TARGETS: CodeTargetMeta[] = [
   { id: "go-http", label: "Go (net/http)", extension: "go" },
   { id: "rust-reqwest", label: "Rust (reqwest)", extension: "rs" },
   { id: "java-httpclient", label: "Java (HttpClient)", extension: "java" },
+  { id: "php-curl", label: "PHP (cURL)", extension: "php" },
+  { id: "csharp-httpclient", label: "C# (HttpClient)", extension: "cs" },
+  { id: "dart-http", label: "Dart (http)", extension: "dart" },
+  { id: "swift-urlsession", label: "Swift (URLSession)", extension: "swift" },
 ];
 
 export interface CodeGenOptions {
@@ -54,10 +63,14 @@ function maskAuthValue(val: string, maskSecrets: boolean): string {
 
 function prepareRequest(req: HttpRequestSpec, vars: EnvVariable[], maskSecrets: boolean, opts: CodeGenOptions): PreparedRequest {
   const inherited = opts.collectionAuth && opts.collectionAuth.type !== "inherit" ? opts.collectionAuth : { type: "none" as const };
+  const reqKeys = new Set(req.headers.filter((h) => h.enabled && h.key.trim()).map((h) => h.key.trim().toLowerCase()));
+  const mergedHeaders = opts.collectionHeaders?.length
+    ? [...opts.collectionHeaders.filter((h) => h.enabled && h.key.trim() && !reqKeys.has(h.key.trim().toLowerCase())), ...req.headers]
+    : req.headers;
   const effectiveReq: HttpRequestSpec = {
     ...req,
     auth: req.auth.type === "inherit" ? inherited : req.auth,
-    headers: opts.collectionHeaders?.length ? [...opts.collectionHeaders, ...req.headers] : req.headers,
+    headers: mergedHeaders,
   };
   const resolved = interpolateRequestSpec(effectiveReq, vars, {
     preserveSecretPlaceholders: maskSecrets,
@@ -292,30 +305,19 @@ export function generateCodeSnippet(
   const prepared = prepareRequest(request, envVariables, maskSecrets, options);
   let snippet: string;
   switch (target) {
-    case "curl":
-      snippet = genCurlSnippet(prepared);
-      break;
-    case "powershell":
-      snippet = genPowerShell(prepared);
-      break;
-    case "javascript-fetch":
-      snippet = genJsFetch(prepared);
-      break;
-    case "typescript-axios":
-      snippet = genTsAxios(prepared);
-      break;
-    case "python-requests":
-      snippet = genPythonRequests(prepared);
-      break;
-    case "go-http":
-      snippet = genGoHttp(prepared);
-      break;
-    case "rust-reqwest":
-      snippet = genRustReqwest(prepared);
-      break;
-    case "java-httpclient":
-      snippet = genJavaHttpClient(prepared);
-      break;
+    case "curl": snippet = genCurlSnippet(prepared); break;
+    case "httpie": snippet = genHttpie(prepared); break;
+    case "powershell": snippet = genPowerShell(prepared); break;
+    case "javascript-fetch": snippet = genJsFetch(prepared); break;
+    case "typescript-axios": snippet = genTsAxios(prepared); break;
+    case "python-requests": snippet = genPythonRequests(prepared); break;
+    case "go-http": snippet = genGoHttp(prepared); break;
+    case "rust-reqwest": snippet = genRustReqwest(prepared); break;
+    case "java-httpclient": snippet = genJavaHttpClient(prepared); break;
+    case "php-curl": snippet = genPhpCurl(prepared); break;
+    case "csharp-httpclient": snippet = genCSharpHttpClient(prepared); break;
+    case "dart-http": snippet = genDartHttp(prepared); break;
+    case "swift-urlsession": snippet = genSwiftUrlSession(prepared); break;
   }
   return maskSecrets ? redactSecrets(snippet, envVariables, "<REDACTED>") : snippet;
 }

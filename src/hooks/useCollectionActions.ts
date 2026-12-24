@@ -7,9 +7,11 @@ import type {
   CollectionFile,
   EnvironmentsFile,
   HttpRequestSpec,
+  HttpResponseData,
   MockServerStatus,
   WorkbenchMode,
 } from "../types/api";
+import { buildMockRuleFromResponse } from "./workbenchHelpers";
 
 interface CollectionActionsParams {
   dictRef: MutableRefObject<I18nDict>;
@@ -224,9 +226,40 @@ export function useCollectionActions(p: CollectionActionsParams) {
     }
   };
 
+  const saveRequestToCollection = async (req: HttpRequestSpec) => {
+    const targetCol = collections.find((c) => c.id === activeCollectionId) ?? collections[0];
+    if (!targetCol) return;
+    const copy: HttpRequestSpec = {
+      ...structuredClone(req),
+      id: `req-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+    };
+    try {
+      const saved = await api.saveCollection({ ...targetCol, requests: [...targetCol.requests, copy] });
+      setCollections((prev) => prev.map((c) => (c.id === saved.id ? saved : c)));
+      openRequestTab(saved.id, copy, true);
+      notify(fmt(dictRef.current.toastSavedToCollection, { name: saved.name }));
+    } catch (err) {
+      notify(api.extractErrorMessage(err));
+    }
+  };
+
+  const saveResponseAsMock = async (req: HttpRequestSpec, resp: HttpResponseData) => {
+    try {
+      const current = await api.mockStatus();
+      const rule = buildMockRuleFromResponse(req, resp);
+      const next = await api.mockUpdateRules([...current.rules, rule]);
+      setMockStat(next);
+      notify(fmt(dictRef.current.toastSavedAsMock, { path: `${rule.method} ${rule.path}` }));
+    } catch (err) {
+      notify(api.extractErrorMessage(err));
+    }
+  };
+
   return {
     refreshCollections,
     saveActiveRequest,
+    saveRequestToCollection,
+    saveResponseAsMock,
     createCollection,
     createRequest,
     duplicateRequest,

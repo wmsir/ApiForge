@@ -25,10 +25,11 @@ const POST_JSON_REQ: HttpRequestSpec = {
 };
 
 describe("Multi-language code snippet generator", () => {
-  it("exposes all 8 target languages", () => {
+  it("exposes all 13 target languages", () => {
     const ids: CodeTarget[] = CODE_TARGETS.map((t) => t.id);
     expect(ids).toEqual([
       "curl",
+      "httpie",
       "powershell",
       "javascript-fetch",
       "typescript-axios",
@@ -36,12 +37,17 @@ describe("Multi-language code snippet generator", () => {
       "go-http",
       "rust-reqwest",
       "java-httpclient",
+      "php-curl",
+      "csharp-httpclient",
+      "dart-http",
+      "swift-urlsession",
     ]);
   });
 
-  it("generates idiomatic snippets for all 8 targets and masks secret vars by default", () => {
+  it("generates idiomatic snippets for all 13 targets and masks secret vars by default", () => {
     const expectedMarkers: Record<CodeTarget, string> = {
       curl: "curl -X POST",
+      httpie: "http \\\n  POST",
       powershell: "Invoke-RestMethod",
       "javascript-fetch": "await fetch(",
       "typescript-axios": "axios.request(",
@@ -49,6 +55,10 @@ describe("Multi-language code snippet generator", () => {
       "go-http": "http.NewRequest(",
       "rust-reqwest": "reqwest::Client::new()",
       "java-httpclient": "HttpClient.newHttpClient()",
+      "php-curl": "curl_setopt_array($ch",
+      "csharp-httpclient": "new HttpClient()",
+      "dart-http": "import 'package:http/http.dart'",
+      "swift-urlsession": "URLSession.shared.data(for: request)",
     };
 
     for (const [target, marker] of Object.entries(expectedMarkers) as [CodeTarget, string][]) {
@@ -234,5 +244,23 @@ describe("Multi-language code snippet generator", () => {
     const javaOut = generateCodeSnippet(mpReq, ENV_VARS, "java-httpclient", { maskSecrets: true });
     expect(javaOut).toContain("multipart/form-data; boundary=");
     expect(javaOut).toContain("<file:/tmp/logo.png>");
+
+    const inheritedOut = generateCodeSnippet(
+      { ...POST_JSON_REQ, auth: { type: "inherit" }, headers: [{ key: "x-trace", value: "override", enabled: true }] },
+      ENV_VARS,
+      "curl",
+      {
+        maskSecrets: true,
+        collectionAuth: { type: "bearer", token: "{{apiToken}}" },
+        collectionHeaders: [
+          { key: "X-Trace", value: "base", enabled: true },
+          { key: "X-Org", value: "fwpt", enabled: true },
+        ],
+      }
+    );
+    expect(inheritedOut).toContain("X-Org: fwpt");
+    expect(inheritedOut).toContain("x-trace: override");
+    expect(inheritedOut).not.toContain("X-Trace: base");
+    expect(inheritedOut).toContain("Authorization: Bearer {{apiToken}}");
   });
 });
