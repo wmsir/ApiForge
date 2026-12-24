@@ -4,6 +4,16 @@ All notable changes to **ApiForge (棱镜接口)** will be documented in this fi
 
 ## [Unreleased]
 
+## [0.2.4] - 2026-12-24
+
+### Added — Competitor Parity: AWS SigV4, Data-Driven Runner, Insomnia/`.http` & Wire Console
+- **Zero-Dependency Native AWS Signature v4 Auth (`AuthConfig::AwsSigV4`)**: Pure-Rust FIPS 180-4 SHA-256 + RFC 2104 HMAC-SHA256 signer supporting request-level and collection-level inheritance (`Access Key`, `Secret Key`, `Region`, `Service`, optional `Session Token` with automatic `x-amz-security-token` redaction across Wire Console, Proxy, History, cURL, and 13-language CodeGen).
+- **Universal Spec Import/Export (Insomnia v4, `.http`/`.rest` & Fetch from URL)**: Auto-detect and import **Insomnia v4** export JSON (preserving nested `request_group` folders, auth, and bodies) and **VS Code REST Client / JetBrains `.http` & `.rest`** files (with `@var = val`, `@name`, `###`, headers, and bodies); added **Fetch from URL** directly inside ImportModal; added **`.http`** collection export alongside Markdown, Postman v2.1, and OpenAPI 3.0.3 (with saved response examples included in exports).
+- **Data-Driven Collection Runner (CSV / JSON Datasets & Multi-Iteration)**: Load or paste RFC 4180 CSV or JSON array datasets into Collection Runner, set 1–50 iterations with per-row `{{column}}` + `{{__iteration}}` variable injection, live cancellation, and aggregated Markdown + JUnit XML multi-iteration reports.
+- **Saved Response Examples, Wire Console, 1-Click Auto-Assertions & Split Layout**: Added **Console** tab showing actual redacted sent headers, method, final URL, and Redirect badge; **Examples** tab + **Save Example** button (archive up to 20 response snapshots per request, pin as Diff baseline, or turn into a Mock rule); **+ Auto Assert** button to infer status and top-level JSON field assertions in one click; **Collapsible Nested Folder Tree** in the sidebar; and **Side-by-Side ↔ Stacked Split Layout** toggle persisted locally.
+- **Stream Workbench AI Presets & WebSocket Auto-Ping Heartbeat**: Added 1-click AI SSE templates (**OpenAI / DeepSeek**, **Anthropic Messages**, **Ollama Local**) and configurable WebSocket **Auto-Ping** keepalive (`Off / 15s / 30s / 60s`).
+- **17-Locale Parity**: Synchronized all 32 new UI keys (514 total keys) natively across all 17 supported locales.
+
 ## [0.2.3] - 2026-12-24
 
 ### Added — Boutique Productivity, Dev Toolkit, AI SSE Aggregator & Full Parity

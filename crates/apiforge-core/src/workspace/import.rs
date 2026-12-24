@@ -5,20 +5,34 @@ use crate::models::{
     AuthConfig, BodyConfig, CollectionFile, HttpRequestSpec, KeyValueItem, MultipartField,
 };
 use crate::workspace::import_har::import_har;
+use crate::workspace::import_http_file::{import_http_file, looks_like_http_file};
+use crate::workspace::import_insomnia::import_insomnia_v4;
 use crate::workspace::import_openapi::import_openapi_3;
 use crate::workspace::import_swagger::import_swagger_2;
 use crate::workspace::yaml_store::sanitize_file_stem;
 
-/// Auto-detects Postman v2.1, OpenAPI 3.0, Swagger 2.0, or HAR and converts to `CollectionFile`.
+/// Auto-detects Postman v2.1, Insomnia v4, OpenAPI 3.0, Swagger 2.0, HAR, or `.http` files.
 pub fn import_api_spec(raw: &str) -> Result<CollectionFile, ApiForgeError> {
     let trimmed = raw.trim();
     if trimmed.is_empty() {
         return Err(ApiForgeError::InvalidInput("spec input is empty".into()));
     }
-    let val: Value = serde_json::from_str(trimmed)
-        .or_else(|_| serde_yaml::from_str(trimmed))
-        .map_err(|e| ApiForgeError::InvalidInput(format!("not valid JSON or YAML: {e}")))?;
+    if looks_like_http_file(trimmed) && !trimmed.starts_with('{') && !trimmed.starts_with('[') {
+        return import_http_file(trimmed);
+    }
+    let val: Value = match serde_json::from_str(trimmed).or_else(|_| serde_yaml::from_str(trimmed)) {
+        Ok(v) if v.is_object() => v,
+        Ok(_) if looks_like_http_file(trimmed) => return import_http_file(trimmed),
+        Err(_) if looks_like_http_file(trimmed) => return import_http_file(trimmed),
+        Ok(_) => return Err(ApiForgeError::InvalidInput("spec root must be an object".into())),
+        Err(e) => return Err(ApiForgeError::InvalidInput(format!("not valid JSON, YAML, or .http: {e}"))),
+    };
 
+    if val.get("_type").and_then(|t| t.as_str()) == Some("export")
+        && val.get("resources").and_then(|r| r.as_array()).is_some()
+    {
+        return import_insomnia_v4(&val);
+    }
     if val
         .get("log")
         .and_then(|l| l.get("entries"))
@@ -43,7 +57,7 @@ pub fn import_api_spec(raw: &str) -> Result<CollectionFile, ApiForgeError> {
         return import_openapi_3(&val);
     }
     Err(ApiForgeError::InvalidInput(
-        "unrecognized spec format (expected Postman v2.1, OpenAPI 3.0, Swagger 2.0, or HAR)".into(),
+        "unrecognized spec format (expected Postman v2.1, Insomnia v4, OpenAPI 3.0, Swagger 2.0, HAR, or .http)".into(),
     ))
 }
 
@@ -121,6 +135,7 @@ fn collect_postman_items(items: &[Value], prefix: &str, out: &mut Vec<HttpReques
             body,
             assertions: Vec::new(),
             extractors: Vec::new(),
+            examples: Vec::new(),
             timeout_ms: 15_000,
             follow_redirects: true,
             verify_tls: true,
@@ -272,6 +287,16 @@ fn extract_postman_auth(auth_val: Option<&Value>) -> AuthConfig {
                 } else {
                     "header".into()
                 },
+            }
+        }
+        "awsv4" => {
+            let sec = a.get("awsv4");
+            AuthConfig::AwsSigV4 {
+                access_key: pm_auth_field(sec, "accessKey"),
+                secret_key: pm_auth_field(sec, "secretKey"),
+                region: pm_auth_field(sec, "region"),
+                service: pm_auth_field(sec, "service"),
+                session_token: pm_auth_field(sec, "sessionToken"),
             }
         }
         _ => AuthConfig::None,

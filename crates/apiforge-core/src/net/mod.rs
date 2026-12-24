@@ -1,4 +1,5 @@
 pub mod assertions;
+pub mod aws_sigv4;
 pub mod benchmark;
 pub mod cookie_jar;
 pub mod extractors;

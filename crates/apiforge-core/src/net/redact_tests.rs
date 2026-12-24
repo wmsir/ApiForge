@@ -108,6 +108,7 @@ fn redacts_path_params_and_multipart_secrets_while_preserving_file_metadata() {
         },
         assertions: vec![],
         extractors: vec![],
+        examples: vec![],
         timeout_ms: 5_000,
         follow_redirects: true,
         verify_tls: false,

@@ -87,6 +87,7 @@ fn detects_static_vs_dynamic_requests_accurately() {
         body: BodyConfig::Json { content: r#"{"env":"{{env}}"}"#.into() },
         assertions: vec![],
         extractors: vec![],
+        examples: vec![],
         timeout_ms: 5_000,
         follow_redirects: true,
         verify_tls: true,

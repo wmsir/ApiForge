@@ -104,10 +104,30 @@ fn build_postman_item(req: &HttpRequestSpec, mask_secrets: bool) -> Value {
         request_obj["body"] = body_val;
     }
 
-    json!({
+    let mut item = json!({
         "name": req.name,
         "request": request_obj
-    })
+    });
+    if !req.examples.is_empty() {
+        item["response"] = Value::Array(
+            req.examples
+                .iter()
+                .map(|ex| {
+                    json!({
+                        "name": ex.name,
+                        "status": ex.status_text,
+                        "code": ex.status,
+                        "header": ex.headers.iter().map(|h| json!({
+                            "key": h.key,
+                            "value": mask_header_if_needed(h, mask_secrets)
+                        })).collect::<Vec<_>>(),
+                        "body": ex.body
+                    })
+                })
+                .collect(),
+        );
+    }
+    item
 }
 
 fn build_postman_auth(auth: &AuthConfig, mask_secrets: bool) -> Option<Value> {
@@ -134,6 +154,16 @@ fn build_postman_auth(auth: &AuthConfig, mask_secrets: bool) -> Option<Value> {
                 { "key": "key", "value": key, "type": "string" },
                 { "key": "value", "value": mask_value_if_needed(value, mask_secrets), "type": "string" },
                 { "key": "in", "value": in_location, "type": "string" }
+            ]
+        })),
+        AuthConfig::AwsSigV4 { access_key, secret_key, region, service, session_token } => Some(json!({
+            "type": "awsv4",
+            "awsv4": [
+                { "key": "accessKey", "value": access_key, "type": "string" },
+                { "key": "secretKey", "value": mask_value_if_needed(secret_key, mask_secrets), "type": "string" },
+                { "key": "region", "value": region, "type": "string" },
+                { "key": "service", "value": service, "type": "string" },
+                { "key": "sessionToken", "value": mask_value_if_needed(session_token, mask_secrets), "type": "string" }
             ]
         })),
     }

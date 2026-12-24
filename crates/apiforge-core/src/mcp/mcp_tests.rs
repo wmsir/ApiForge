@@ -57,6 +57,7 @@ fn setup_test_workspace() -> (tempfile::TempDir, McpContext, Arc<AtomicUsize>) {
             body: BodyConfig::Json { content: format!(r#"{{"secret":"{TEST_SECRET_ENV}"}}"#) },
             assertions: vec![],
             extractors: vec![],
+            examples: vec![],
             timeout_ms: 5_000,
             follow_redirects: true,
             verify_tls: true,

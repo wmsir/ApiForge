@@ -9,7 +9,7 @@ const SAMPLE_JSON = JSON.stringify({
   type: "workbench",
   tags: ["http", "mcp"],
   meta: {
-    version: "0.2.3",
+    version: "0.2.4",
     optionalNote: null,
   },
 });

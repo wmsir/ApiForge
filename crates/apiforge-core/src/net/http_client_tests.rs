@@ -16,6 +16,7 @@ fn sample_spec(url: String, timeout_ms: u64) -> HttpRequestSpec {
         body: BodyConfig::None,
         assertions: vec![],
         extractors: vec![],
+        examples: vec![],
         timeout_ms,
         follow_redirects: true,
         verify_tls: true,

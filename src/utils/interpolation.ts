@@ -184,9 +184,18 @@ export function interpolateRequestSpec(
               value: interpolateTemplate(req.auth.value, vars, options),
               in_location: req.auth.in_location,
             }
-          : req.auth.type === "inherit"
-            ? { type: "inherit" as const }
-            : { type: "none" as const };
+          : req.auth.type === "aws_sigv4"
+            ? {
+                type: "aws_sigv4" as const,
+                access_key: interpolateTemplate(req.auth.access_key, vars, options),
+                secret_key: interpolateTemplate(req.auth.secret_key, vars, options),
+                region: interpolateTemplate(req.auth.region, vars, options),
+                service: interpolateTemplate(req.auth.service, vars, options),
+                session_token: interpolateTemplate(req.auth.session_token, vars, options),
+              }
+            : req.auth.type === "inherit"
+              ? { type: "inherit" as const }
+              : { type: "none" as const };
 
   const body =
     req.body.mode === "json"

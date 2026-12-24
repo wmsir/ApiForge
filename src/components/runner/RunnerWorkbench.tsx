@@ -10,6 +10,10 @@ import type {
 } from "../../types/api";
 import { createBatchQueue } from "../../utils/batchQueue";
 import { methodBadgeClass } from "../../utils/format";
+import {
+  aggregateIterationReports, mergeRowIntoEnvVars, type RunnerDataset,
+} from "../../utils/runnerDataset";
+import { RunnerDatasetBar } from "./RunnerDatasetBar";
 import { RunnerResultsPanel } from "./RunnerResultsPanel";
 
 interface RunnerWorkbenchProps {
@@ -44,10 +48,13 @@ export function RunnerWorkbench({
   const [delayMs, setDelayMs] = useState(0);
   const [stopOnFailure, setStopOnFailure] = useState(false);
   const [persistVars, setPersistVars] = useState(true);
+  const [iterations, setIterations] = useState(1);
+  const [dataset, setDataset] = useState<RunnerDataset | null>(null);
   const [running, setRunning] = useState(false);
   const [progress, setProgress] = useState<CollectionRunProgress | null>(null);
   const [report, setReport] = useState<CollectionRunReport | null>(null);
   const [reportFormat, setReportFormat] = useState<"markdown" | "junit">("markdown");
+  const cancelRequestedRef = useRef(false);
 
   const checkedSet = useMemo(() => new Set(checkedIds), [checkedIds]);
   const prevColIdRef = useRef<string | null>(null);
@@ -130,26 +137,34 @@ export function RunnerWorkbench({
 
   const handleRun = async () => {
     if (!collection || checkedIds.length === 0) return;
+    cancelRequestedRef.current = false;
     setRunning(true);
     setProgress(null);
     setReport(null);
+    const totalIters = Math.max(1, Math.min(50, iterations));
+    const reports: CollectionRunReport[] = [];
     try {
-      const res = await api.runCollection({
-        collectionId: collection.id,
-        collectionName: collection.name,
-        requests: orderedRequests,
-        selectedRequestIds: checkedIds,
-        envVariables,
-        delayMs,
-        stopOnFailure,
-        persistExtractedVars: persistVars,
-        collectionAuth: collection.auth ?? null,
-        collectionHeaders: collection.headers ?? null,
-      });
-      setReport(res);
-      if (persistVars) {
-        await onRefreshEnvs();
+      for (let iter = 0; iter < totalIters; iter++) {
+        if (cancelRequestedRef.current) break;
+        const row = dataset ? dataset.rows[iter % dataset.rows.length] : undefined;
+        const iterVars = dataset || totalIters > 1 ? mergeRowIntoEnvVars(envVariables, row, iter) : envVariables;
+        const res = await api.runCollection({
+          collectionId: collection.id,
+          collectionName: collection.name,
+          requests: orderedRequests,
+          selectedRequestIds: checkedIds,
+          envVariables: iterVars,
+          delayMs,
+          stopOnFailure,
+          persistExtractedVars: persistVars && iter === totalIters - 1,
+          collectionAuth: collection.auth ?? null,
+          collectionHeaders: collection.headers ?? null,
+        });
+        reports.push(res);
+        setReport(aggregateIterationReports(reports));
+        if (res.cancelled || (stopOnFailure && res.failedSteps > 0)) break;
       }
+      if (persistVars) await onRefreshEnvs();
     } catch (err: unknown) {
       onNotify(api.extractErrorMessage(err));
     } finally {
@@ -158,6 +173,7 @@ export function RunnerWorkbench({
   };
 
   const handleCancel = async () => {
+    cancelRequestedRef.current = true;
     await api.cancelCollectionRun(progress?.runId);
   };
 
@@ -216,47 +232,33 @@ export function RunnerWorkbench({
           </label>
 
           <label className="flex items-center gap-1.5 text-xs text-slate-300 cursor-pointer">
-            <input
-              type="checkbox"
-              checked={stopOnFailure}
-              onChange={(e) => setStopOnFailure(e.target.checked)}
-              className="accent-indigo-500"
-            />
+            <input type="checkbox" checked={stopOnFailure} onChange={(e) => setStopOnFailure(e.target.checked)} className="accent-indigo-500" />
             <span>{dict.runnerStopOnFailure}</span>
           </label>
-
           <label className="flex items-center gap-1.5 text-xs text-slate-300 cursor-pointer">
-            <input
-              type="checkbox"
-              checked={persistVars}
-              onChange={(e) => setPersistVars(e.target.checked)}
-              className="accent-indigo-500"
-            />
+            <input type="checkbox" checked={persistVars} onChange={(e) => setPersistVars(e.target.checked)} className="accent-indigo-500" />
             <span>{dict.runnerPersistVars}</span>
           </label>
-
           {running ? (
-            <button
-              type="button"
-              onClick={() => void handleCancel()}
-              className="h-8 px-3.5 rounded-md bg-rose-500 hover:bg-rose-600 text-white text-xs font-semibold flex items-center gap-1.5 cursor-pointer"
-            >
-              <Square className="w-3.5 h-3.5" />
-              <span>{dict.runnerCancel}</span>
+            <button type="button" onClick={() => void handleCancel()} className="h-8 px-3.5 rounded-md bg-rose-500 hover:bg-rose-600 text-white text-xs font-semibold flex items-center gap-1.5 cursor-pointer">
+              <Square className="w-3.5 h-3.5" /><span>{dict.runnerCancel}</span>
             </button>
           ) : (
-            <button
-              type="button"
-              disabled={!collection || checkedIds.length === 0}
-              onClick={() => void handleRun()}
-              className="h-8 px-3.5 rounded-md bg-indigo-500 hover:bg-indigo-600 disabled:opacity-40 text-white text-xs font-semibold flex items-center gap-1.5 cursor-pointer"
-            >
-              <Play className="w-3.5 h-3.5" />
-              <span>{dict.runnerRun}</span>
+            <button type="button" disabled={!collection || checkedIds.length === 0} onClick={() => void handleRun()} className="h-8 px-3.5 rounded-md bg-indigo-500 hover:bg-indigo-600 disabled:opacity-40 text-white text-xs font-semibold flex items-center gap-1.5 cursor-pointer">
+              <Play className="w-3.5 h-3.5" /><span>{dict.runnerRun}</span>
             </button>
           )}
         </div>
       </div>
+
+      <RunnerDatasetBar
+        dict={dict}
+        iterations={iterations}
+        onIterationsChange={setIterations}
+        dataset={dataset}
+        onDatasetChange={setDataset}
+        disabled={running}
+      />
 
       <div className="flex-1 grid grid-cols-1 lg:grid-cols-12 min-h-0 divide-y lg:divide-y-0 lg:divide-x divide-slate-800">
         <div className="lg:col-span-4 flex flex-col min-h-0 bg-slate-900/40">

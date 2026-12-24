@@ -188,6 +188,21 @@ pub fn export_curl(req: &HttpRequestSpec, vars: &[EnvVariable], mask_secrets: bo
             parts.push("-H".into());
             parts.push(sq(&format!("{key}: {}", mask_val(value, mask_secrets))));
         }
+        AuthConfig::AwsSigV4 { access_key, secret_key, region, service, session_token } => {
+            let reg = if region.trim().is_empty() { "us-east-1" } else { region.trim() };
+            let svc = if service.trim().is_empty() { "execute-api" } else { service.trim() };
+            parts.push("--aws-sigv4".into());
+            parts.push(sq(&format!("aws:amz:{reg}:{svc}")));
+            parts.push("--user".into());
+            parts.push(sq(&format!("{access_key}:{}", mask_val(secret_key, mask_secrets))));
+            if !session_token.trim().is_empty() {
+                parts.push("-H".into());
+                parts.push(sq(&format!(
+                    "x-amz-security-token: {}",
+                    mask_val(session_token, mask_secrets)
+                )));
+            }
+        }
         _ => {}
     }
     match &resolved.body {

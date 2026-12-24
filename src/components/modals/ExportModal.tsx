@@ -89,6 +89,7 @@ export function ExportModal({
     { id: "markdown", label: dict.exportFormatMarkdown },
     { id: "postman_v21", label: dict.exportFormatPostman },
     { id: "open_api30", label: dict.exportFormatOpenApi },
+    { id: "http_file", label: dict.exportFormatHttpFile },
   ];
 
   return (

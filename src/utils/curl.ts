@@ -285,6 +285,14 @@ export function buildCurlClient(
     resolved.auth.key
   ) {
     parts.push("-H", shellQuote(`${resolved.auth.key}: ${resolved.auth.value}`));
+  } else if (resolved.auth.type === "aws_sigv4") {
+    const reg = resolved.auth.region.trim() || "us-east-1";
+    const svc = resolved.auth.service.trim() || "execute-api";
+    parts.push("--aws-sigv4", shellQuote(`aws:amz:${reg}:${svc}`));
+    parts.push("--user", shellQuote(`${resolved.auth.access_key}:${maskSecrets ? "[REDACTED]" : resolved.auth.secret_key}`));
+    if (resolved.auth.session_token.trim()) {
+      parts.push("-H", shellQuote(`x-amz-security-token: ${maskSecrets ? "[REDACTED]" : resolved.auth.session_token}`));
+    }
   }
 
   if (resolved.body.mode === "json") {

@@ -159,6 +159,12 @@ export function findTemplateVarRefs(
   } else if (req.auth.type === "api_key") {
     collectVarNames(req.auth.key, names);
     collectVarNames(req.auth.value, names);
+  } else if (req.auth.type === "aws_sigv4") {
+    collectVarNames(req.auth.access_key, names);
+    collectVarNames(req.auth.secret_key, names);
+    collectVarNames(req.auth.region, names);
+    collectVarNames(req.auth.service, names);
+    collectVarNames(req.auth.session_token, names);
   }
   if (req.body.mode === "json" || req.body.mode === "raw") collectVarNames(req.body.content, names);
   else if (req.body.mode === "graphql") {

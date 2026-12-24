@@ -2,17 +2,17 @@ import {
   Check,
   ChevronDown,
   ChevronRight,
-  Copy,
   FileOutput,
   Pencil,
   Plus,
   SlidersHorizontal,
   Trash2,
 } from "lucide-react";
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import type { I18nDict } from "../i18n";
 import type { CollectionFile, HttpRequestSpec } from "../types/api";
-import { methodBadgeClass } from "../utils/format";
+import { buildRequestFolderTree } from "../utils/folderTree";
+import { SidebarFolderNodes } from "./SidebarFolderNodes";
 
 interface SidebarCollectionCardProps {
   dict: I18nDict;
@@ -49,6 +49,10 @@ export function SidebarCollectionCard({
 }: SidebarCollectionCardProps) {
   const [renaming, setRenaming] = useState(false);
   const [draftName, setDraftName] = useState(collection.name);
+  const [collapsedFolders, setCollapsedFolders] = useState<Record<string, boolean>>({});
+  const tree = useMemo(() => buildRequestFolderTree(requests), [requests]);
+  const toggleFolder = (folderId: string) =>
+    setCollapsedFolders((prev) => ({ ...prev, [folderId]: !prev[folderId] }));
   const hasSharedConfig =
     Boolean(collection.auth && collection.auth.type !== "none" && collection.auth.type !== "inherit") ||
     Boolean(collection.headers?.some((h) => h.enabled && h.key.trim().length > 0));
@@ -164,59 +168,18 @@ export function SidebarCollectionCard({
       </div>
 
       {open && (
-        <div className="px-1.5 pb-1.5 space-y-0.5">
-          {requests.map((req) => {
-            const active = req.id === activeRequestId;
-            return (
-              <div
-                key={req.id}
-                className={`group/row flex items-center gap-1 rounded-md border transition-colors ${
-                  active
-                    ? "bg-indigo-950 text-indigo-300 border-indigo-500/40"
-                    : "text-slate-300 hover:bg-slate-800/70 border-transparent"
-                }`}
-              >
-                <button
-                  type="button"
-                  onClick={() => onSelectRequest(collection.id, req)}
-                  className="flex-1 min-w-0 px-2 py-1.5 flex items-center gap-2 text-start text-xs cursor-pointer"
-                >
-                  <span
-                    className={`text-[10px] font-mono font-semibold px-1.5 py-0.5 rounded border shrink-0 ${methodBadgeClass(req.method)}`}
-                  >
-                    {req.method}
-                  </span>
-                  <span className="truncate">{req.name}</span>
-                </button>
-                <div className="flex items-center gap-0.5 pe-1 opacity-0 group-hover/row:opacity-100 focus-within:opacity-100 transition-opacity shrink-0">
-                  <button
-                    type="button"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      onDuplicateRequest(collection.id, req);
-                    }}
-                    title={dict.duplicateRequest}
-                    aria-label={dict.duplicateRequest}
-                    className="p-1 text-slate-400 hover:text-indigo-400 cursor-pointer"
-                  >
-                    <Copy className="w-3 h-3" />
-                  </button>
-                  <button
-                    type="button"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      onDeleteRequest(collection.id, req.id);
-                    }}
-                    title={dict.deleteRequest}
-                    aria-label={dict.deleteRequest}
-                    className="p-1 text-slate-400 hover:text-rose-400 cursor-pointer"
-                  >
-                    <Trash2 className="w-3 h-3" />
-                  </button>
-                </div>
-              </div>
-            );
-          })}
+        <div className="px-1.5 pb-1.5">
+          <SidebarFolderNodes
+            dict={dict}
+            collectionId={collection.id}
+            node={tree}
+            activeRequestId={activeRequestId}
+            collapsedFolders={collapsedFolders}
+            onToggleFolder={toggleFolder}
+            onSelectRequest={onSelectRequest}
+            onDuplicateRequest={onDuplicateRequest}
+            onDeleteRequest={onDeleteRequest}
+          />
         </div>
       )}
     </div>

@@ -110,6 +110,9 @@ export async function previewSendHttp(
     body,
     contentType: "application/json",
     finalUrl: resolved.url,
+    sentMethod: resolved.method.toUpperCase(),
+    sentHeaders: resolved.headers.filter((h) => h.enabled && h.key.trim()),
+    redirected: false,
     cookies: [],
     assertions: request.assertions
       .filter((a) => a.enabled)

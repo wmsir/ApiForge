@@ -21,6 +21,7 @@ fn base_request(url: String) -> HttpRequestSpec {
         body: BodyConfig::None,
         assertions: vec![],
         extractors: vec![],
+        examples: vec![],
         timeout_ms: 15_000,
         follow_redirects: true,
         verify_tls: true,

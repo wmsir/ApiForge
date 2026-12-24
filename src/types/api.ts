@@ -33,7 +33,15 @@ export type AuthConfig =
   | { type: "inherit" }
   | { type: "bearer"; token: string }
   | { type: "basic"; username: string; password: string }
-  | { type: "api_key"; key: string; value: string; in_location: "header" | "query" };
+  | { type: "api_key"; key: string; value: string; in_location: "header" | "query" }
+  | {
+      type: "aws_sigv4";
+      access_key: string;
+      secret_key: string;
+      region: string;
+      service: string;
+      session_token: string;
+    };
 
 export interface OAuth2TokenRequest {
   tokenUrl: string;
@@ -115,6 +123,17 @@ export interface StoredCookie {
   sameSite: string;
 }
 
+export interface SavedResponseExample {
+  id: string;
+  name: string;
+  status: number;
+  statusText: string;
+  contentType: string;
+  headers: KeyValueItem[];
+  body: string;
+  createdAtMs: number;
+}
+
 export interface HttpRequestSpec {
   id: string;
   name: string;
@@ -127,6 +146,7 @@ export interface HttpRequestSpec {
   body: BodyConfig;
   assertions: AssertionRule[];
   extractors?: ResponseExtractor[];
+  examples?: SavedResponseExample[];
   timeoutMs: number;
   followRedirects: boolean;
   verifyTls?: boolean;
@@ -147,6 +167,9 @@ export interface HttpResponseData {
   extractedVars?: ExtractedVarResult[];
   truncated?: boolean;
   cookies?: ResponseCookie[];
+  sentHeaders?: KeyValueItem[];
+  sentMethod?: string;
+  redirected?: boolean;
 }
 
 export interface CollectionFile {

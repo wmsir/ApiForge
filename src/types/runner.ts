@@ -82,7 +82,7 @@ export interface CollectionRunReport {
   junitXml: string;
 }
 
-export type ExportFormat = "markdown" | "postman_v21" | "open_api30";
+export type ExportFormat = "markdown" | "postman_v21" | "open_api30" | "http_file";
 
 export interface ExportSpecResult {
   format: ExportFormat;

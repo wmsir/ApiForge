@@ -31,6 +31,7 @@ fn make_spec(id: &str, name: &str, url: String, body: BodyConfig) -> HttpRequest
         body,
         assertions: vec![],
         extractors: vec![],
+        examples: vec![],
         timeout_ms: 5_000,
         follow_redirects: true,
         verify_tls: true,

@@ -6,6 +6,7 @@ use crate::models::{
 use crate::net::redact::{
     is_sensitive_header, is_sensitive_query_param, redact_url_query, REDACTED_VALUE,
 };
+use crate::workspace::export_http_file::export_http_file;
 use crate::workspace::export_openapi::export_openapi_30;
 use crate::workspace::export_postman::export_postman_v21;
 use crate::workspace::yaml_store::sanitize_file_stem;
@@ -82,6 +83,11 @@ pub fn export_collection(
             export_openapi_30(collection, mask_secrets)?,
             format!("{stem}.openapi.yaml"),
             "application/yaml".to_string(),
+        ),
+        ExportFormat::HttpFile => (
+            export_http_file(collection, mask_secrets),
+            format!("{stem}.http"),
+            "text/plain".to_string(),
         ),
     };
 
@@ -168,6 +174,16 @@ fn export_markdown(col: &CollectionFile, mask_secrets: bool) -> String {
             }
             md.push('\n');
         }
+        if !req.examples.is_empty() {
+            md.push_str("### Saved Response Examples\n\n");
+            for ex in &req.examples {
+                md.push_str(&format!("#### {} (`HTTP {}`)\n\n", ex.name, ex.status));
+                if !ex.body.trim().is_empty() {
+                    let lang = if ex.content_type.contains("json") { "json" } else { "" };
+                    md.push_str(&format!("```{lang}\n{}\n```\n\n", ex.body.trim()));
+                }
+            }
+        }
     }
     md
 }
@@ -202,6 +218,12 @@ fn append_md_auth(md: &mut String, auth: &AuthConfig, mask_secrets: bool) {
                 key,
                 in_location,
                 mask_value_if_needed(value, mask_secrets)
+            ));
+        }
+        AuthConfig::AwsSigV4 { region, service, .. } => {
+            md.push_str(&format!(
+                "**Auth**: AWS Signature v4 (`{}` / `{}`)\n\n",
+                region, service
             ));
         }
     }

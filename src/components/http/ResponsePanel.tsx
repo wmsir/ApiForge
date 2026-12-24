@@ -2,14 +2,16 @@ import { Filter, Plus, Search, Square } from "lucide-react";
 import { useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
 import { fmt, type I18nDict, type Locale } from "../../i18n";
 import { copyTextToClipboard, extractErrorMessage, saveTextWithDialog } from "../../services/tauriBridge";
-import type { ExtractedVarResult, HttpResponseData } from "../../types/api";
+import type { ExtractedVarResult, HttpResponseData, SavedResponseExample } from "../../types/api";
 import {
   filterLines, formatMs, MAX_AUTO_FORMAT_CHARS, parseAndFormatJson,
 } from "../../utils/format";
 import { evaluateJsonPath, suggestVarNameFromPath } from "../../utils/jsonPath";
 import { JsonTreeView } from "./JsonTreeView";
 import { ResponseBodyView } from "./ResponseBodyView";
+import { ResponseConsoleView } from "./ResponseConsoleView";
 import { ResponseDiffView, type PinnedBaseline } from "./ResponseDiffView";
+import { ResponseExamplesView } from "./ResponseExamplesView";
 import {
   ResponseAssertionsView, ResponseCookiesView, ResponseExtractedBar, ResponseHeadersView,
 } from "./ResponseMetaTabs";
@@ -20,6 +22,7 @@ interface ResponsePanelProps {
   dict: I18nDict;
   locale: Locale;
   response: HttpResponseData | null;
+  examples?: SavedResponseExample[];
   error: string | null;
   loading: boolean;
   loadingStartedAt?: number | null;
@@ -30,6 +33,10 @@ interface ResponsePanelProps {
   onClearBaseline: () => void;
   onAddExtractor: (expression: string, targetVar: string) => void;
   onAddAssertion?: (path: string, expected: string) => void;
+  onAutoGenerateAssertions?: (response: HttpResponseData) => void;
+  onSaveExample?: (response: HttpResponseData) => void;
+  onDeleteExample?: (exampleId: string) => void;
+  onCreateMockFromExample?: (example: SavedResponseExample) => void;
   onOpenTypeGen?: (jsonBody: string) => void;
   onSaveAsMock?: (response: HttpResponseData) => void;
   onApplyExtractedVars: (vars: ExtractedVarResult[]) => void;
@@ -39,9 +46,10 @@ interface ResponsePanelProps {
 }
 
 export function ResponsePanel({
-  dict, locale, response, error, loading, loadingStartedAt = null, onCancel,
+  dict, locale, response, examples = [], error, loading, loadingStartedAt = null, onCancel,
   baseline, currentEnvName, onPinBaseline, onClearBaseline,
-  onAddExtractor, onAddAssertion, onOpenTypeGen, onSaveAsMock,
+  onAddExtractor, onAddAssertion, onAutoGenerateAssertions, onSaveExample, onDeleteExample,
+  onCreateMockFromExample, onOpenTypeGen, onSaveAsMock,
   onApplyExtractedVars, autoApplyExtractors, onToggleAutoApply, onNotify,
 }: ResponsePanelProps) {
   const [tab, setTab] = useState<RespTab>("pretty");
@@ -124,6 +132,24 @@ export function ResponsePanel({
   }
 
   if (!response) {
+    if (examples.length > 0) {
+      return (
+        <div className="flex-1 flex flex-col min-h-0">
+          <div className="px-3 py-2 border-b border-slate-800 flex items-center justify-between text-xs text-slate-400">
+            <span>{dict.respExamples} ({examples.length})</span>
+            <span>{dict.noResponseYet}</span>
+          </div>
+          <ResponseExamplesView
+            dict={dict}
+            examples={examples}
+            onPinBaseline={onPinBaseline}
+            onCreateMockFromExample={onCreateMockFromExample}
+            onDeleteExample={onDeleteExample}
+            onNotify={onNotify}
+          />
+        </div>
+      );
+    }
     return (
       <div className="flex-1 flex items-center justify-center text-xs text-slate-500 px-6 text-center">
         {dict.noResponseYet}
@@ -170,11 +196,14 @@ export function ResponsePanel({
         onSelectTab={setTab}
         response={response}
         isJson={jsonInfo.isJson}
+        examplesCount={examples.length}
         baseline={baseline}
         copiedBody={copiedBody}
         onCopyBody={() => void handleCopyBody()}
         onSaveBody={() => void handleSaveBody()}
         onPinBaseline={() => onPinBaseline(jsonInfo.formatted)}
+        onSaveExample={onSaveExample ? () => onSaveExample(response) : undefined}
+        onAutoGenerateAssertions={onAutoGenerateAssertions ? () => onAutoGenerateAssertions(response) : undefined}
         onOpenTypeGen={onOpenTypeGen ? () => onOpenTypeGen(jsonInfo.formatted) : undefined}
         onSaveAsMock={onSaveAsMock ? () => onSaveAsMock(response) : undefined}
       />
@@ -263,6 +292,17 @@ export function ResponsePanel({
       {activeTab === "headers" && <ResponseHeadersView dict={dict} headers={response.headers} />}
       {activeTab === "cookies" && <ResponseCookiesView dict={dict} cookies={cookies} />}
       {activeTab === "assertions" && <ResponseAssertionsView dict={dict} assertions={response.assertions} />}
+      {activeTab === "console" && <ResponseConsoleView dict={dict} locale={locale} response={response} />}
+      {activeTab === "examples" && (
+        <ResponseExamplesView
+          dict={dict}
+          examples={examples}
+          onPinBaseline={onPinBaseline}
+          onCreateMockFromExample={onCreateMockFromExample}
+          onDeleteExample={onDeleteExample}
+          onNotify={onNotify}
+        />
+      )}
 
       {activeTab === "diff" && (
         <ResponseDiffView

@@ -5,6 +5,7 @@ export interface PreparedRequest {
   url: string;
   headers: KeyValueItem[];
   basicCurlUser: string | null;
+  awsSigV4Curl?: { region: string; service: string; accessKey: string; secretKey: string } | null;
   bodyMode: "none" | "json" | "raw" | "form" | "multipart" | "graphql";
   bodyText: string;
   formFields: KeyValueItem[];
@@ -29,6 +30,10 @@ export function genCurlSnippet(p: PreparedRequest): string {
     lines.push(`-H ${shellQuote(`${h.key}: ${h.value}`)}`);
   }
   if (p.basicCurlUser !== null) lines.push(`-u ${shellQuote(p.basicCurlUser)}`);
+  if (p.awsSigV4Curl) {
+    lines.push(`--aws-sigv4 ${shellQuote(`aws:amz:${p.awsSigV4Curl.region}:${p.awsSigV4Curl.service}`)}`);
+    lines.push(`--user ${shellQuote(`${p.awsSigV4Curl.accessKey}:${p.awsSigV4Curl.secretKey}`)}`);
+  }
   if (p.bodyMode === "multipart" && p.multipartFields.length > 0) {
     for (const f of p.multipartFields) {
       const val = f.fieldType === "file" ? `@${f.value}` : f.value;

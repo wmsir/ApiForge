@@ -104,6 +104,7 @@ pub fn handle_upsert_endpoint(
         body,
         assertions: prev.as_ref().map(|p| p.assertions.clone()).unwrap_or_default(),
         extractors: prev.as_ref().map(|p| p.extractors.clone()).unwrap_or_default(),
+        examples: prev.as_ref().map(|p| p.examples.clone()).unwrap_or_default(),
         timeout_ms: prev.as_ref().map(|p| p.timeout_ms).unwrap_or(15_000),
         follow_redirects: prev.as_ref().map(|p| p.follow_redirects).unwrap_or(true),
         verify_tls: prev.as_ref().map(|p| p.verify_tls).unwrap_or(true),

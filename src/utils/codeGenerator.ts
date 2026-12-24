@@ -114,6 +114,7 @@ function prepareRequest(req: HttpRequestSpec, vars: EnvVariable[], maskSecrets: 
     .map((h) => ({ key: h.key.trim(), value: h.value, enabled: true }));
 
   let basicCurlUser: string | null = null;
+  let awsSigV4Curl: PreparedRequest["awsSigV4Curl"] = null;
   if (resolved.auth.type === "bearer" && resolved.auth.token.trim().length > 0) {
     headers.push({
       key: "Authorization",
@@ -142,6 +143,20 @@ function prepareRequest(req: HttpRequestSpec, vars: EnvVariable[], maskSecrets: 
       value: maskAuthValue(resolved.auth.value, maskSecrets),
       enabled: true,
     });
+  } else if (resolved.auth.type === "aws_sigv4") {
+    awsSigV4Curl = {
+      region: resolved.auth.region.trim() || "us-east-1",
+      service: resolved.auth.service.trim() || "execute-api",
+      accessKey: resolved.auth.access_key,
+      secretKey: maskAuthValue(resolved.auth.secret_key, maskSecrets),
+    };
+    if (resolved.auth.session_token.trim()) {
+      headers.push({
+        key: "x-amz-security-token",
+        value: maskAuthValue(resolved.auth.session_token, maskSecrets),
+        enabled: true,
+      });
+    }
   }
 
   let bodyText = "";
@@ -193,6 +208,7 @@ function prepareRequest(req: HttpRequestSpec, vars: EnvVariable[], maskSecrets: 
     url: finalUrl,
     headers,
     basicCurlUser,
+    awsSigV4Curl,
     bodyMode,
     bodyText,
     formFields,

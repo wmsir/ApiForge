@@ -91,6 +91,7 @@ pub(crate) fn import_openapi_3(root: &Value) -> Result<CollectionFile, ApiForgeE
                     body,
                     assertions: Vec::new(),
                     extractors: Vec::new(),
+                    examples: Vec::new(),
                     timeout_ms: 15_000,
                     follow_redirects: true,
                     verify_tls: true,

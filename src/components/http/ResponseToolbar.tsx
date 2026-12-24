@@ -1,10 +1,15 @@
-import { Check, Code2, Copy, Download, Eye, GitCompare, ListTree, Pin, Server } from "lucide-react";
+import {
+  Bookmark, BookmarkPlus, Check, Code2, Copy, Download, Eye, GitCompare, ListTree, Pin, Server,
+  Terminal, Wand2,
+} from "lucide-react";
 import type { I18nDict, Locale } from "../../i18n";
 import type { HttpResponseData } from "../../types/api";
 import { formatBytes, formatMs, statusBadgeClass } from "../../utils/format";
 import type { PinnedBaseline } from "./ResponseDiffView";
 
-export type RespTab = "pretty" | "tree" | "preview" | "headers" | "cookies" | "assertions" | "diff" | "raw";
+export type RespTab =
+  | "pretty" | "tree" | "preview" | "headers" | "cookies" | "assertions"
+  | "console" | "examples" | "diff" | "raw";
 
 interface ResponseToolbarProps {
   dict: I18nDict;
@@ -13,29 +18,22 @@ interface ResponseToolbarProps {
   onSelectTab: (tab: RespTab) => void;
   response: HttpResponseData;
   isJson: boolean;
+  examplesCount: number;
   baseline: PinnedBaseline | null;
   copiedBody: boolean;
   onCopyBody: () => void;
   onSaveBody: () => void;
   onPinBaseline: () => void;
+  onSaveExample?: () => void;
+  onAutoGenerateAssertions?: () => void;
   onOpenTypeGen?: () => void;
   onSaveAsMock?: () => void;
 }
 
 export function ResponseToolbar({
-  dict,
-  locale,
-  tab,
-  onSelectTab,
-  response,
-  isJson,
-  baseline,
-  copiedBody,
-  onCopyBody,
-  onSaveBody,
-  onPinBaseline,
-  onOpenTypeGen,
-  onSaveAsMock,
+  dict, locale, tab, onSelectTab, response, isJson, examplesCount, baseline, copiedBody,
+  onCopyBody, onSaveBody, onPinBaseline, onSaveExample, onAutoGenerateAssertions,
+  onOpenTypeGen, onSaveAsMock,
 }: ResponseToolbarProps) {
   const passedCount = response.assertions.filter((a) => a.passed).length;
   const cookies = response.cookies ?? [];
@@ -47,6 +45,8 @@ export function ResponseToolbar({
     { id: "headers", label: `${dict.respHeaders} (${response.headers.length})` },
     { id: "cookies", label: `${dict.respCookies} (${cookies.length})` },
     { id: "assertions", label: `${dict.respAssertions} (${passedCount}/${response.assertions.length})` },
+    { id: "console", label: dict.respConsole },
+    { id: "examples", label: `${dict.respExamples} (${examplesCount})` },
     { id: "diff", label: dict.respDiff },
     { id: "raw", label: dict.respRaw },
   ];
@@ -67,6 +67,8 @@ export function ResponseToolbar({
           >
             {t.id === "tree" && <ListTree className="w-3 h-3" />}
             {t.id === "preview" && <Eye className="w-3 h-3" />}
+            {t.id === "console" && <Terminal className="w-3 h-3" />}
+            {t.id === "examples" && <Bookmark className="w-3 h-3" />}
             {t.id === "diff" && <GitCompare className="w-3 h-3" />}
             <span>{t.label}</span>
           </button>
@@ -74,6 +76,28 @@ export function ResponseToolbar({
       </div>
 
       <div className="flex items-center gap-1.5 text-xs font-mono flex-wrap">
+        {onAutoGenerateAssertions && (
+          <button
+            type="button"
+            onClick={onAutoGenerateAssertions}
+            title={dict.autoGenerateAssertions}
+            className="px-2 py-0.5 rounded border border-slate-700 bg-slate-950 text-slate-300 hover:border-indigo-500/60 hover:text-indigo-300 text-[11px] font-sans flex items-center gap-1 cursor-pointer"
+          >
+            <Wand2 className="w-3 h-3 text-indigo-400" />
+            <span>{dict.autoGenerateAssertions}</span>
+          </button>
+        )}
+        {onSaveExample && (
+          <button
+            type="button"
+            onClick={onSaveExample}
+            title={dict.saveExample}
+            className="px-2 py-0.5 rounded border border-slate-700 bg-slate-950 text-slate-300 hover:border-amber-500/60 hover:text-amber-300 text-[11px] font-sans flex items-center gap-1 cursor-pointer"
+          >
+            <BookmarkPlus className="w-3 h-3 text-amber-400" />
+            <span>{dict.saveExample}</span>
+          </button>
+        )}
         {isJson && onOpenTypeGen && (
           <button
             type="button"

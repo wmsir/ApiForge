@@ -262,5 +262,22 @@ describe("Multi-language code snippet generator", () => {
     expect(inheritedOut).toContain("x-trace: override");
     expect(inheritedOut).not.toContain("X-Trace: base");
     expect(inheritedOut).toContain("Authorization: Bearer {{apiToken}}");
+
+    const sigV4Req: HttpRequestSpec = {
+      ...POST_JSON_REQ,
+      auth: {
+        type: "aws_sigv4",
+        access_key: "AKIA_DEMO",
+        secret_key: "{{apiToken}}",
+        region: "ap-east-1",
+        service: "s3",
+        session_token: "sess-raw-secret",
+      },
+    };
+    const sigV4Curl = generateCodeSnippet(sigV4Req, ENV_VARS, "curl", { maskSecrets: true });
+    expect(sigV4Curl).toContain("--aws-sigv4 'aws:amz:ap-east-1:s3'");
+    expect(sigV4Curl).toContain("--user 'AKIA_DEMO:{{apiToken}}'");
+    expect(sigV4Curl).toContain("x-amz-security-token: <REDACTED>");
+    expect(sigV4Curl).not.toContain("sess-raw-secret");
   });
 });

@@ -120,6 +120,7 @@ pub(crate) fn import_har(root: &Value) -> Result<CollectionFile, ApiForgeError> 
             body,
             assertions: Vec::new(),
             extractors: Vec::new(),
+            examples: Vec::new(),
             timeout_ms: 15_000,
             follow_redirects: true,
             verify_tls: true,

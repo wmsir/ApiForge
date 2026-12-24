@@ -1,7 +1,7 @@
-import { FolderOpen, X } from "lucide-react";
+import { FolderOpen, Globe, X } from "lucide-react";
 import { useEffect, useId, useRef, useState } from "react";
 import type { I18nDict } from "../../i18n";
-import { extractErrorMessage } from "../../services/tauriBridge";
+import { extractErrorMessage, sendHttpRequest } from "../../services/tauriBridge";
 
 interface ImportModalProps {
   dict: I18nDict;
@@ -21,6 +21,8 @@ export function ImportModal({
   const titleId = useId();
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const [raw, setRaw] = useState(initialContent);
+  const [specUrl, setSpecUrl] = useState("");
+  const [fetchingUrl, setFetchingUrl] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -56,6 +58,42 @@ export function ImportModal({
     }
   };
 
+  const handleFetchUrl = async () => {
+    const target = specUrl.trim();
+    if (!target) return;
+    setFetchingUrl(true);
+    setError(null);
+    try {
+      const resp = await sendHttpRequest(
+        {
+          id: `import-fetch-${Date.now()}`,
+          name: "Import Fetch",
+          method: "GET",
+          url: target,
+          params: [],
+          headers: [{ key: "Accept", value: "application/json, application/yaml, text/plain, */*", enabled: true }],
+          auth: { type: "none" },
+          body: { mode: "none" },
+          assertions: [],
+          timeoutMs: 20000,
+          followRedirects: true,
+          verifyTls: true,
+          useCookieJar: false,
+        },
+        []
+      );
+      if (resp.status >= 400) {
+        setError(`HTTP ${resp.status} ${resp.statusText}`);
+      } else {
+        setRaw(resp.body);
+      }
+    } catch (err) {
+      setError(extractErrorMessage(err));
+    } finally {
+      setFetchingUrl(false);
+    }
+  };
+
   return (
     <div
       className="fixed inset-0 z-50 flex items-center justify-center p-4"
@@ -88,7 +126,7 @@ export function ImportModal({
           <input
             ref={fileInputRef}
             type="file"
-            accept=".json,.yaml,.yml,.har,.txt"
+            accept=".json,.yaml,.yml,.har,.http,.rest,.txt"
             onChange={(e) => {
               const file = e.target.files?.[0];
               void handleFileChange(file);
@@ -96,6 +134,27 @@ export function ImportModal({
             }}
             className="hidden"
           />
+          <div className="flex items-center gap-2">
+            <div className="flex-1 flex items-center gap-2 px-2.5 h-8 rounded-md border border-slate-700 bg-slate-950 focus-within:border-indigo-500">
+              <Globe className="w-3.5 h-3.5 text-indigo-400 shrink-0" />
+              <input
+                value={specUrl}
+                onChange={(e) => setSpecUrl(e.target.value)}
+                onKeyDown={(e) => { if (e.key === "Enter") void handleFetchUrl(); }}
+                placeholder={dict.importUrlPlaceholder}
+                aria-label={dict.importFetchUrl}
+                className="flex-1 bg-transparent text-xs font-mono text-slate-100 outline-none"
+              />
+            </div>
+            <button
+              type="button"
+              disabled={fetchingUrl || !specUrl.trim()}
+              onClick={() => void handleFetchUrl()}
+              className="h-8 px-3 text-xs rounded-md border border-indigo-500/50 bg-indigo-950 text-indigo-300 hover:bg-indigo-500 hover:text-white disabled:opacity-40 cursor-pointer shrink-0"
+            >
+              {fetchingUrl ? dict.sending : dict.importFetchUrl}
+            </button>
+          </div>
           <textarea
             value={raw}
             onChange={(e) => {

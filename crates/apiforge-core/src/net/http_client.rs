@@ -10,10 +10,11 @@ use crate::models::{
     KeyValueItem,
 };
 use crate::net::assertions::{assertions_need_json, evaluate_assertions_with_json};
+use crate::net::aws_sigv4::{sign_aws_sigv4, AwsSigV4Credentials};
 use crate::net::cookie_jar::{parse_response_cookies, CookieJar};
 use crate::net::extractors::evaluate_extractors_with_json;
 use crate::net::multipart::build_multipart_body;
-use crate::net::redact::{encode_basic_auth, now_ms, redact_header_value};
+use crate::net::redact::{encode_basic_auth, now_ms, redact_header_map, redact_header_value};
 use crate::workspace::env::interpolate_request;
 
 #[path = "http_pool.rs"]
@@ -38,25 +39,14 @@ pub struct PreparedHttpRequest {
 
 impl PreparedHttpRequest {
     pub fn to_builder(&self, client: &Client) -> reqwest::RequestBuilder {
-        let mut builder = client
-            .request(self.method.clone(), self.url.clone())
-            .headers(self.headers.clone())
-            .timeout(self.timeout);
-        if let Some(body) = &self.body {
-            builder = builder.body(body.clone());
-        }
-        builder
+        let b = client.request(self.method.clone(), self.url.clone())
+            .headers(self.headers.clone()).timeout(self.timeout);
+        if let Some(body) = &self.body { b.body(body.clone()) } else { b }
     }
 
     pub fn into_builder(self, client: &Client) -> reqwest::RequestBuilder {
-        let mut builder = client
-            .request(self.method, self.url)
-            .headers(self.headers)
-            .timeout(self.timeout);
-        if let Some(body) = self.body {
-            builder = builder.body(body);
-        }
-        builder
+        let b = client.request(self.method, self.url).headers(self.headers).timeout(self.timeout);
+        if let Some(body) = self.body { b.body(body) } else { b }
     }
 }
 
@@ -173,13 +163,12 @@ pub fn prepare_request(resolved: &HttpRequestSpec) -> Result<PreparedHttpRequest
         }
     };
 
-    Ok(PreparedHttpRequest {
-        method,
-        url: parsed_url,
-        headers,
-        body,
-        timeout: clamped_timeout(resolved.timeout_ms),
-    })
+    if let AuthConfig::AwsSigV4 { access_key, secret_key, region, service, session_token } = &resolved.auth {
+        let creds = AwsSigV4Credentials { access_key, secret_key, region, service, session_token };
+        sign_aws_sigv4(&method, &parsed_url, &mut headers, body.as_deref().unwrap_or(&[]), &creds);
+    }
+
+    Ok(PreparedHttpRequest { method, url: parsed_url, headers, body, timeout: clamped_timeout(resolved.timeout_ms) })
 }
 
 pub fn build_request(
@@ -246,11 +235,12 @@ pub async fn execute_http_request_with_client(
         }
     }
 
+    let sent_method = prepared.method.as_str().to_string();
+    let request_url_str = prepared.url.to_string();
+    let sent_headers = redact_header_map(&prepared.headers);
+
     let started = Instant::now();
-    let response = prepared
-        .into_builder(client)
-        .send()
-        .await
+    let response = prepared.into_builder(client).send().await
         .map_err(|e| ApiForgeError::Http(e.to_string()))?;
 
     let status_code = response.status();
@@ -258,12 +248,9 @@ pub async fn execute_http_request_with_client(
     let status_text = status_code.canonical_reason().unwrap_or("").to_string();
     let response_url = response.url().clone();
     let final_url = response_url.to_string();
-    let content_type = response
-        .headers()
-        .get(CONTENT_TYPE)
-        .and_then(|v| v.to_str().ok())
-        .unwrap_or("")
-        .to_string();
+    let redirected = final_url != request_url_str;
+    let content_type = response.headers().get(CONTENT_TYPE)
+        .and_then(|v| v.to_str().ok()).unwrap_or("").to_string();
 
     let mut raw_headers = Vec::with_capacity(response.headers().len());
     let mut redacted_headers = Vec::with_capacity(response.headers().len());
@@ -308,9 +295,9 @@ pub async fn execute_http_request_with_client(
     );
 
     Ok(HttpResponseData {
-        status, status_text, duration_ms, size_bytes,
-        headers: redacted_headers, body, content_type, final_url,
-        assertions, extracted_vars, cookies, truncated,
+        status, status_text, duration_ms, size_bytes, headers: redacted_headers, body,
+        content_type, final_url, assertions, extracted_vars, cookies, truncated,
+        sent_headers, sent_method, redirected,
     })
 }
 

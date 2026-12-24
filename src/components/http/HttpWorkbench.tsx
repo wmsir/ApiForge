@@ -1,18 +1,12 @@
-import { Check, Code2, Cookie, Copy, Save, Send, Square } from "lucide-react";
-import { useEffect, useMemo, useRef, useState, type ClipboardEvent } from "react";
+import { Check, Code2, Columns2, Cookie, Copy, Rows2, Save, Send, Square } from "lucide-react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { useHttpRequestActions } from "../../hooks/useHttpRequestActions";
 import type { RequestTab } from "../../hooks/useRequestTabs";
 import type { I18nDict } from "../../i18n";
-import { extractErrorMessage, parseCurlCommand } from "../../services/tauriBridge";
 import type {
-  CollectionFile,
-  EnvVariable,
-  ExtractedVarResult,
-  HttpRequestSpec,
-  HttpResponseData,
-  Locale,
+  CollectionFile, EnvVariable, ExtractedVarResult, HttpRequestSpec, HttpResponseData, Locale,
 } from "../../types/api";
 import { interpolatePreviewUrl } from "../../utils/interpolation";
-import { syncPathParams } from "../../utils/pathParams";
 import { CodeSnippetModal } from "./CodeSnippetModal";
 import { DynamicVarPopover } from "./DynamicVarPopover";
 import { RequestTabs } from "./RequestTabs";
@@ -73,7 +67,20 @@ export function HttpWorkbench({
 }: HttpWorkbenchProps) {
   const [copied, setCopied] = useState(false);
   const [showCode, setShowCode] = useState(false);
+  const [splitLayout, setSplitLayout] = useState<"horizontal" | "vertical">(() =>
+    typeof localStorage !== "undefined" && localStorage.getItem("apiforge.splitLayout") === "vertical"
+      ? "vertical"
+      : "horizontal"
+  );
   const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const toggleSplitLayout = () => {
+    setSplitLayout((prev) => {
+      const next = prev === "horizontal" ? "vertical" : "horizontal";
+      if (typeof localStorage !== "undefined") localStorage.setItem("apiforge.splitLayout", next);
+      return next;
+    });
+  };
 
   useEffect(() => {
     return () => {
@@ -86,27 +93,16 @@ export function HttpWorkbench({
     [request.url, request.params, request.pathParams, envVariables]
   );
 
-  const handleUrlChange = (nextUrl: string) => {
-    const synced = syncPathParams(nextUrl, request.pathParams ?? []);
-    onChange({ ...request, url: nextUrl, pathParams: synced });
-  };
-
-  const handleUrlPaste = (e: ClipboardEvent<HTMLInputElement>) => {
-    const pasted = e.clipboardData.getData("text").trim();
-    if (!/^curl\s+/i.test(pasted)) return;
-    e.preventDefault();
-    void parseCurlCommand(pasted)
-      .then((parsed) => {
-        onChange({
-          ...parsed,
-          id: request.id,
-          name: request.name.trim() && request.name !== dict.newRequest ? request.name : parsed.name,
-          pathParams: syncPathParams(parsed.url, parsed.pathParams ?? []),
-        });
-        onNotify(dict.toastPastedCurl);
-      })
-      .catch((err) => onNotify(extractErrorMessage(err)));
-  };
+  const {
+    handleUrlChange,
+    handleUrlPaste,
+    handleAddExtractor,
+    handleAddAssertion,
+    handleAutoGenerateAssertions,
+    handleSaveExample,
+    handleDeleteExample,
+    handleCreateMockFromExample,
+  } = useHttpRequestActions({ dict, request, onChange, onSaveAsMock, onNotify });
 
   const handleCopy = async () => {
     const ok = await onCopyCurl();
@@ -117,42 +113,6 @@ export function HttpWorkbench({
       copyTimerRef.current = null;
       setCopied(false);
     }, 1600);
-  };
-
-  const handleAddExtractor = (expression: string, targetVar: string) => {
-    onChange({
-      ...request,
-      extractors: [
-        ...(request.extractors ?? []),
-        {
-          id: `ext-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
-          enabled: true,
-          name: targetVar,
-          source: "json_path",
-          expression,
-          targetVar,
-          secret: false,
-        },
-      ],
-    });
-    onNotify(`${dict.extractorAdded}: ${targetVar}`);
-  };
-
-  const handleAddAssertion = (path: string, expected: string) => {
-    onChange({
-      ...request,
-      assertions: [
-        ...request.assertions,
-        {
-          id: `asrt-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
-          kind: "json_field_equals",
-          target: path,
-          expected,
-          enabled: true,
-        },
-      ],
-    });
-    onNotify(`${dict.assertionAdded}: ${path}`);
   };
 
   return (
@@ -212,6 +172,15 @@ export function HttpWorkbench({
           >
             {copied ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
             <span>{copied ? dict.copied : dict.copyCurl}</span>
+          </button>
+          <button
+            type="button"
+            onClick={toggleSplitLayout}
+            title={dict.toggleSplitLayout}
+            aria-label={dict.toggleSplitLayout}
+            className="px-2 py-1 text-xs rounded-md border border-slate-700 bg-slate-950 text-slate-300 hover:border-indigo-500/60 hover:text-indigo-400 flex items-center gap-1 cursor-pointer"
+          >
+            {splitLayout === "horizontal" ? <Rows2 className="w-3.5 h-3.5" /> : <Columns2 className="w-3.5 h-3.5" />}
           </button>
           <button
             type="button"
@@ -276,7 +245,13 @@ export function HttpWorkbench({
         />
       </div>
 
-      <div className="flex-1 grid grid-rows-2 lg:grid-rows-1 lg:grid-cols-2 min-h-0 divide-y lg:divide-y-0 lg:divide-x divide-slate-800">
+      <div
+        className={`flex-1 grid min-h-0 ${
+          splitLayout === "vertical"
+            ? "grid-rows-2 grid-cols-1 divide-y divide-slate-800"
+            : "grid-rows-2 lg:grid-rows-1 lg:grid-cols-2 divide-y lg:divide-y-0 lg:divide-x divide-slate-800"
+        }`}
+      >
         <div className="flex flex-col min-h-0 bg-slate-900/40">
           <RequestTabs
             dict={dict}
@@ -295,6 +270,7 @@ export function HttpWorkbench({
             dict={dict}
             locale={locale}
             response={response}
+            examples={request.examples ?? []}
             error={error}
             loading={loading}
             loadingStartedAt={loadingStartedAt}
@@ -305,6 +281,10 @@ export function HttpWorkbench({
             onClearBaseline={onClearBaseline}
             onAddExtractor={handleAddExtractor}
             onAddAssertion={handleAddAssertion}
+            onAutoGenerateAssertions={handleAutoGenerateAssertions}
+            onSaveExample={handleSaveExample}
+            onDeleteExample={handleDeleteExample}
+            onCreateMockFromExample={onSaveAsMock ? handleCreateMockFromExample : undefined}
             onOpenTypeGen={onOpenTypeGen}
             onSaveAsMock={onSaveAsMock ? (resp) => onSaveAsMock(request, resp) : undefined}
             onApplyExtractedVars={onApplyExtractedVars}

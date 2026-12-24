@@ -2,6 +2,7 @@ import { Shield, X } from "lucide-react";
 import { useId, useState } from "react";
 import type { I18nDict } from "../../i18n";
 import type { AuthConfig, CollectionFile, KeyValueItem } from "../../types/api";
+import { AwsSigV4Fields } from "../http/AwsSigV4Fields";
 import { KeyValueEditor } from "../KeyValueEditor";
 
 interface CollectionSettingsModalProps {
@@ -11,7 +12,7 @@ interface CollectionSettingsModalProps {
   onClose: () => void;
 }
 
-type CollectionAuthType = "none" | "bearer" | "basic" | "api_key";
+type CollectionAuthType = "none" | "bearer" | "basic" | "api_key" | "aws_sigv4";
 
 export function CollectionSettingsModal({
   dict,
@@ -34,6 +35,8 @@ export function CollectionSettingsModal({
     if (kind === "none") setAuth({ type: "none" });
     else if (kind === "bearer") setAuth({ type: "bearer", token: "" });
     else if (kind === "basic") setAuth({ type: "basic", username: "", password: "" });
+    else if (kind === "aws_sigv4")
+      setAuth({ type: "aws_sigv4", access_key: "", secret_key: "", region: "us-east-1", service: "execute-api", session_token: "" });
     else setAuth({ type: "api_key", key: "X-API-Key", value: "", in_location: "header" });
   };
 
@@ -42,6 +45,7 @@ export function CollectionSettingsModal({
     { kind: "bearer", label: dict.authBearer },
     { kind: "basic", label: dict.authBasic },
     { kind: "api_key", label: dict.authApiKey },
+    { kind: "aws_sigv4", label: dict.authAwsSigV4 },
   ];
 
   const handleSave = async () => {
@@ -164,6 +168,9 @@ export function CollectionSettingsModal({
                 </select>
               </div>
             )}
+            {auth.type === "aws_sigv4" && (
+              <AwsSigV4Fields dict={dict} value={auth} onChange={setAuth} />
+            )}
           </section>
 
           <section className="space-y-2 pt-3 border-t border-slate-800">
@@ -179,6 +186,9 @@ export function CollectionSettingsModal({
               keyValueLabel={dict.keyValueEdit}
               bulkPlaceholder={dict.bulkEditPlaceholder}
             />
+            {auth.type === "aws_sigv4" && (
+              <AwsSigV4Fields dict={dict} value={auth} onChange={setAuth} />
+            )}
           </section>
         </div>
 

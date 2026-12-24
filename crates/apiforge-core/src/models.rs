@@ -35,6 +35,14 @@ pub enum AuthConfig {
         #[serde(default = "default_header_loc")]
         in_location: String,
     },
+    AwsSigV4 {
+        access_key: String,
+        secret_key: String,
+        region: String,
+        service: String,
+        #[serde(default)]
+        session_token: String,
+    },
 }
 
 fn default_header_loc() -> String {
@@ -125,6 +133,8 @@ pub struct HttpRequestSpec {
     pub assertions: Vec<AssertionRule>,
     #[serde(default)]
     pub extractors: Vec<ResponseExtractor>,
+    #[serde(default)]
+    pub examples: Vec<SavedResponseExample>,
     #[serde(default = "default_timeout_ms")]
     pub timeout_ms: u64,
     #[serde(default = "default_true")]
@@ -159,6 +169,12 @@ pub struct HttpResponseData {
     pub cookies: Vec<ResponseCookie>,
     #[serde(default)]
     pub truncated: bool,
+    #[serde(default)]
+    pub sent_headers: Vec<KeyValueItem>,
+    #[serde(default)]
+    pub sent_method: String,
+    #[serde(default)]
+    pub redirected: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

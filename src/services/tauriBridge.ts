@@ -57,14 +57,14 @@ export function extractErrorMessage(err: unknown): string {
 export function getAppInfo(): Promise<AppInfo> {
   return route("get_app_info", undefined, () => ({
     name: "ApiForge",
-    version: typeof __APP_VERSION__ !== "undefined" ? __APP_VERSION__ : "0.2.3",
+    version: typeof __APP_VERSION__ !== "undefined" ? __APP_VERSION__ : "0.2.4",
     identifier: "cn.fwpt.apiforge",
     workspacePath: "./apiforge-preview-workspace",
   }));
 }
 
 export function getRuntimeInfo(): Promise<RuntimeInfo> {
-  const version = typeof __APP_VERSION__ !== "undefined" ? __APP_VERSION__ : "0.2.3";
+  const version = typeof __APP_VERSION__ !== "undefined" ? __APP_VERSION__ : "0.2.4";
   return route("get_runtime_info", undefined, () => ({
     os: "web",
     arch: "",

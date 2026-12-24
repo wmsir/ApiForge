@@ -181,12 +181,31 @@ pub struct CollectionRunReport {
     pub junit_xml: String,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct SavedResponseExample {
+    pub id: String,
+    pub name: String,
+    pub status: u16,
+    #[serde(default)]
+    pub status_text: String,
+    #[serde(default)]
+    pub content_type: String,
+    #[serde(default)]
+    pub headers: Vec<KeyValueItem>,
+    #[serde(default)]
+    pub body: String,
+    #[serde(default)]
+    pub created_at_ms: u64,
+}
+
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
 pub enum ExportFormat {
     Markdown,
     PostmanV21,
     OpenApi30,
+    HttpFile,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

@@ -24,6 +24,7 @@ const SENSITIVE_HEADERS: &[&str] = &[
     "x-session-token",
     "x-secret-key",
     "x-client-secret",
+    "x-amz-security-token",
 ];
 
 const SENSITIVE_QUERY_PARAMS: &[&str] = &[
@@ -73,6 +74,21 @@ pub fn redact_headers(headers: Vec<KeyValueItem>) -> Vec<KeyValueItem> {
             value: redact_header_value(&h.key, &h.value),
             key: h.key,
             enabled: h.enabled,
+        })
+        .collect()
+}
+
+pub fn redact_header_map(headers: &reqwest::header::HeaderMap) -> Vec<KeyValueItem> {
+    headers
+        .iter()
+        .map(|(k, v)| {
+            let key = k.as_str().to_string();
+            let val = v.to_str().unwrap_or("");
+            KeyValueItem {
+                value: redact_header_value(&key, val),
+                key,
+                enabled: true,
+            }
         })
         .collect()
 }

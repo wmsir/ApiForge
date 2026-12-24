@@ -1,4 +1,4 @@
-import { Plug, Search, Send, Sparkles, Trash2, Unplug } from "lucide-react";
+import { Plug, Search, Trash2, Unplug } from "lucide-react";
 import { useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
 import type { I18nDict, Locale } from "../../i18n";
 import {
@@ -7,9 +7,12 @@ import {
 import type { EnvVariable, KeyValueItem, StreamFrame } from "../../types/api";
 import { type BatchQueue, createBatchQueue, prependBounded } from "../../utils/batchQueue";
 import { interpolateTemplate } from "../../utils/interpolation";
+import type { StreamPreset, WsPingIntervalSec } from "../../utils/streamPresets";
 import { KeyValueEditor } from "../KeyValueEditor";
 import { StreamFrameInspector } from "./StreamFrameInspector";
 import { StreamFrameList } from "./StreamFrameList";
+import { StreamInputBar } from "./StreamInputBar";
+import { StreamPresetsBar } from "./StreamPresetsBar";
 
 const MAX_STREAM_FRAMES = 2000;
 
@@ -44,11 +47,23 @@ export function StreamWorkbench({ dict, locale, envVariables, onNotify }: Stream
   const deferredFilter = useDeferredValue(filterText);
   const [selectedFrameId, setSelectedFrameId] = useState<string | null>(null);
   const [showHeaders, setShowHeaders] = useState(false);
+  const [pingSec, setPingSec] = useState<WsPingIntervalSec>(0);
 
   const frameQueueRef = useRef<BatchQueue<StreamFrame> | null>(null);
   const activeSessionRef = useRef<ActiveStreamSession | null>(null);
   const connectingRef = useRef(false);
   const mountedRef = useRef(true);
+  const outgoingRef = useRef(outgoing);
+  outgoingRef.current = outgoing;
+
+  useEffect(() => {
+    if (protocol !== "ws" || !sessionId || pingSec <= 0) return;
+    const id = setInterval(() => {
+      const payload = outgoingRef.current.trim() || '{"type":"ping"}';
+      void wsSend(sessionId, payload).catch(() => undefined);
+    }, pingSec * 1000);
+    return () => clearInterval(id);
+  }, [protocol, sessionId, pingSec]);
 
   useEffect(() => {
     mountedRef.current = true;
@@ -162,6 +177,13 @@ export function StreamWorkbench({ dict, locale, envVariables, onNotify }: Stream
     }
   };
 
+  const applyAiPreset = (preset: StreamPreset) => {
+    setUrl(preset.url);
+    setSseMethod(preset.method);
+    setHeaders(preset.headers.map((h) => ({ ...h })));
+    setSseBody(preset.body);
+  };
+
   return (
     <div className="flex-1 flex flex-col min-h-0 min-w-0">
       <div className="p-3 border-b border-slate-800 bg-slate-900/70 space-y-2.5">
@@ -246,17 +268,21 @@ export function StreamWorkbench({ dict, locale, envVariables, onNotify }: Stream
           </button>
           <button
             type="button"
-            onClick={() => {
-              frameQueueRef.current?.clear();
-              setFrames([]);
-              setSelectedFrameId(null);
-            }}
+            onClick={() => { frameQueueRef.current?.clear(); setFrames([]); setSelectedFrameId(null); }}
             className="h-9 px-2.5 rounded-lg border border-slate-700 bg-slate-950 text-slate-300 hover:text-rose-400 flex items-center gap-1 text-xs cursor-pointer"
           >
-            <Trash2 className="w-3.5 h-3.5" />
-            <span>{dict.clearFrames}</span>
+            <Trash2 className="w-3.5 h-3.5" /><span>{dict.clearFrames}</span>
           </button>
         </div>
+
+        <StreamPresetsBar
+          dict={dict}
+          protocol={protocol}
+          disabled={Boolean(sessionId) || connecting}
+          pingSec={pingSec}
+          onPingSecChange={setPingSec}
+          onApplyPreset={applyAiPreset}
+        />
 
         {showHeaders && (
           <div className="p-2.5 rounded-lg border border-slate-800 bg-slate-950/60">
@@ -271,45 +297,19 @@ export function StreamWorkbench({ dict, locale, envVariables, onNotify }: Stream
           </div>
         )}
 
-        {protocol === "sse" && sseMethod === "POST" && (
-          <div className="space-y-1">
-            <div className="flex items-center justify-between">
-              <span className="text-[11px] text-slate-400">{dict.streamBodyLabel}</span>
-              <button type="button" onClick={beautifySseBody} className="px-2 py-0.5 text-[11px] rounded border border-slate-700 bg-slate-950 text-slate-300 hover:border-indigo-500/60 inline-flex items-center gap-1 cursor-pointer">
-                <Sparkles className="w-3 h-3 text-indigo-400" />
-                <span>{dict.beautifyJson}</span>
-              </button>
-            </div>
-            <textarea
-              value={sseBody}
-              onChange={(e) => setSseBody(e.target.value)}
-              disabled={Boolean(sessionId) || connecting}
-              rows={3}
-              className="w-full p-2 text-xs font-mono rounded border border-slate-700 bg-slate-950 text-slate-100 outline-none focus:border-indigo-500 disabled:opacity-60"
-            />
-          </div>
-        )}
-
-        {protocol === "ws" && (
-          <div className="flex items-center gap-2">
-            <input
-              value={outgoing}
-              onChange={(e) => setOutgoing(e.target.value)}
-              onKeyDown={(e) => e.key === "Enter" && void handleSendWs()}
-              placeholder={dict.framePlaceholder}
-              className="h-8 flex-1 px-3 rounded-md border border-slate-700 bg-slate-950 text-xs font-mono text-slate-100 outline-none focus:border-indigo-500"
-            />
-            <button
-              type="button"
-              disabled={!sessionId}
-              onClick={() => void handleSendWs()}
-              className="h-8 px-3 rounded-md bg-indigo-500 hover:bg-indigo-600 disabled:opacity-40 text-white text-xs font-medium flex items-center gap-1 cursor-pointer"
-            >
-              <Send className="w-3.5 h-3.5" />
-              <span>{dict.sendMessage}</span>
-            </button>
-          </div>
-        )}
+        <StreamInputBar
+          dict={dict}
+          protocol={protocol}
+          sseMethod={sseMethod}
+          sseBody={sseBody}
+          onSseBodyChange={setSseBody}
+          onBeautifySseBody={beautifySseBody}
+          outgoing={outgoing}
+          onOutgoingChange={setOutgoing}
+          onSendWs={() => void handleSendWs()}
+          connected={Boolean(sessionId)}
+          connecting={connecting}
+        />
       </div>
 
       <div className="flex-1 grid grid-cols-1 lg:grid-cols-[1.2fr_1fr] min-h-0 divide-y lg:divide-y-0 lg:divide-x divide-slate-800">

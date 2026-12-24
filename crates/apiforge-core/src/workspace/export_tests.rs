@@ -1,5 +1,7 @@
 use super::*;
-use crate::models::{ExtractorSource, HttpRequestSpec, MultipartField, ResponseExtractor};
+use crate::models::{
+    ExtractorSource, HttpRequestSpec, MultipartField, ResponseExtractor, SavedResponseExample,
+};
 use crate::workspace::import::import_api_spec;
 
 fn sample_collection() -> CollectionFile {
@@ -59,6 +61,16 @@ fn sample_collection() -> CollectionFile {
                     target_var: "charge_id".into(),
                     secret: false,
                 }],
+                examples: vec![SavedResponseExample {
+                    id: "ex-201".into(),
+                    name: "Created Charge".into(),
+                    status: 201,
+                    status_text: "Created".into(),
+                    content_type: "application/json".into(),
+                    headers: vec![],
+                    body: r#"{"id":"ch_1","status":"paid"}"#.into(),
+                    created_at_ms: 1_700_000_000_000,
+                }],
                 timeout_ms: 15_000,
                 follow_redirects: true,
                 verify_tls: true,
@@ -94,6 +106,7 @@ fn sample_collection() -> CollectionFile {
                 },
                 assertions: vec![],
                 extractors: vec![],
+                examples: vec![],
                 timeout_ms: 15_000,
                 follow_redirects: true,
                 verify_tls: true,
@@ -151,4 +164,12 @@ fn preserves_template_placeholders_when_masking_secrets() {
     let md = export_collection(&col, &[], ExportFormat::Markdown, true).expect("md");
     assert!(md.content.contains("{{apiToken}}"));
     assert!(md.content.contains("{{authHeader}}"));
+    assert!(md.content.contains("Created Charge"));
+
+    let http_doc = export_collection(&col, &[], ExportFormat::HttpFile, true).expect("http file");
+    assert_eq!(http_doc.suggested_filename, "payments-api.http");
+    assert!(http_doc.content.contains("### Create Charge"));
+    assert!(http_doc.content.contains("POST https://api.pay.test/v1/accounts/:accountId/charges"));
+    let reimported_http = import_api_spec(&http_doc.content).expect("roundtrip http");
+    assert_eq!(reimported_http.requests.len(), 2);
 }

@@ -3,6 +3,7 @@ import { useMemo, useState } from "react";
 import type { I18nDict } from "../../i18n";
 import type { AuthConfig, BodyConfig, EnvVariable, HttpRequestSpec } from "../../types/api";
 import { KeyValueEditor } from "../KeyValueEditor";
+import { AwsSigV4Fields } from "./AwsSigV4Fields";
 import { MultipartEditor } from "./MultipartEditor";
 import { OAuth2TokenPanel } from "./OAuth2TokenPanel";
 
@@ -28,13 +29,10 @@ export function AuthEditor({
     if (type === "none") onChange({ ...request, auth: { type: "none" } });
     else if (type === "inherit") onChange({ ...request, auth: { type: "inherit" } });
     else if (type === "bearer") onChange({ ...request, auth: { type: "bearer", token: "" } });
-    else if (type === "basic")
-      onChange({ ...request, auth: { type: "basic", username: "", password: "" } });
-    else
-      onChange({
-        ...request,
-        auth: { type: "api_key", key: "X-API-Key", value: "", in_location: "header" },
-      });
+    else if (type === "basic") onChange({ ...request, auth: { type: "basic", username: "", password: "" } });
+    else if (type === "aws_sigv4")
+      onChange({ ...request, auth: { type: "aws_sigv4", access_key: "", secret_key: "", region: "us-east-1", service: "execute-api", session_token: "" } });
+    else onChange({ ...request, auth: { type: "api_key", key: "X-API-Key", value: "", in_location: "header" } });
   };
 
   const auth = request.auth;
@@ -44,6 +42,7 @@ export function AuthEditor({
     { kind: "bearer", label: dict.authBearer },
     { kind: "basic", label: dict.authBasic },
     { kind: "api_key", label: dict.authApiKey },
+    { kind: "aws_sigv4", label: dict.authAwsSigV4 },
   ];
 
   const handleApplyOAuthToken = async (accessToken: string, saveToEnv: boolean) => {
@@ -153,6 +152,14 @@ export function AuthEditor({
         </div>
       )}
 
+      {auth.type === "aws_sigv4" && (
+        <AwsSigV4Fields
+          dict={dict}
+          value={auth}
+          onChange={(next) => onChange({ ...request, auth: next })}
+        />
+      )}
+
       <div className="pt-1 border-t border-slate-800/80 space-y-2">
         <button
           type="button"
@@ -182,11 +189,9 @@ export function BodyEditor({ dict, request, onChange }: EditorProps) {
   const setBodyMode = (mode: BodyConfig["mode"]) => {
     if (mode === "none") onChange({ ...request, body: { mode: "none" } });
     else if (mode === "json") onChange({ ...request, body: { mode: "json", content: "{\n  \n}" } });
-    else if (mode === "raw")
-      onChange({ ...request, body: { mode: "raw", content: "", content_type: "text/plain" } });
+    else if (mode === "raw") onChange({ ...request, body: { mode: "raw", content: "", content_type: "text/plain" } });
     else if (mode === "form") onChange({ ...request, body: { mode: "form", fields: [] } });
-    else if (mode === "multipart")
-      onChange({ ...request, body: { mode: "multipart", fields: [] } });
+    else if (mode === "multipart") onChange({ ...request, body: { mode: "multipart", fields: [] } });
   };
 
   const body = request.body;
@@ -226,15 +231,7 @@ export function BodyEditor({ dict, request, onChange }: EditorProps) {
                   : "bg-slate-950 text-slate-300 border-slate-700"
               }`}
             >
-              {m === "none"
-                ? dict.bodyNone
-                : m === "json"
-                  ? dict.bodyJson
-                  : m === "form"
-                    ? dict.bodyForm
-                    : m === "multipart"
-                      ? dict.bodyMultipart
-                      : dict.bodyRaw}
+              {m === "none" ? dict.bodyNone : m === "json" ? dict.bodyJson : m === "form" ? dict.bodyForm : m === "multipart" ? dict.bodyMultipart : dict.bodyRaw}
             </button>
           ))}
         </div>

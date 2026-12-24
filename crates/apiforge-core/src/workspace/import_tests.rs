@@ -154,3 +154,42 @@ fn imports_swagger_2_and_har() {
     ));
     assert!(matches!(har_col.requests[0].body, BodyConfig::Json { .. }));
 }
+
+#[test]
+fn imports_insomnia_v4_and_http_files() {
+    let insomnia = r#"{
+        "_type": "export",
+        "__export_format": 4,
+        "resources": [
+            { "_id": "wrk_1", "_type": "workspace", "name": "Insomnia API", "description": "Exported" },
+            { "_id": "fld_1", "_type": "request_group", "parentId": "wrk_1", "name": "Orders" },
+            {
+                "_id": "req_1",
+                "_type": "request",
+                "parentId": "fld_1",
+                "name": "Create Order",
+                "method": "POST",
+                "url": "https://api.shop.test/orders",
+                "parameters": [{ "name": "dryRun", "value": "true" }],
+                "headers": [{ "name": "X-Trace", "value": "abc" }],
+                "authentication": { "type": "bearer", "token": "ins-tok" },
+                "body": { "mimeType": "application/json", "text": "{\"sku\":\"A1\"}" }
+            }
+        ]
+    }"#;
+    let ins_col = import_api_spec(insomnia).expect("insomnia");
+    assert_eq!(ins_col.name, "Insomnia API");
+    assert_eq!(ins_col.requests.len(), 1);
+    assert_eq!(ins_col.requests[0].name, "Orders / Create Order");
+    assert!(matches!(&ins_col.requests[0].auth, AuthConfig::Bearer { token } if token == "ins-tok"));
+
+    let http_file = "@host = https://api.rest.test\n\n### List Users\nGET {{host}}/users?page=2\nAccept: application/json\n\n### Create User\nPOST {{host}}/users\nAuthorization: Bearer http-tok\nContent-Type: application/json\n\n{\"name\":\"Ada\"}\n";
+    let http_col = import_api_spec(http_file).expect("http file");
+    assert_eq!(http_col.requests.len(), 2);
+    assert_eq!(http_col.requests[0].name, "List Users");
+    assert_eq!(http_col.requests[0].url, "https://api.rest.test/users");
+    assert_eq!(http_col.requests[0].params.len(), 1);
+    assert_eq!(http_col.requests[1].method, "POST");
+    assert!(matches!(&http_col.requests[1].auth, AuthConfig::Bearer { token } if token == "http-tok"));
+    assert!(matches!(http_col.requests[1].body, BodyConfig::Json { .. }));
+}

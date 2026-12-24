@@ -191,6 +191,19 @@ pub fn interpolate_request(req: &HttpRequestSpec, vars: &[EnvVariable]) -> HttpR
             value: interpolate_text(value, vars),
             in_location: in_location.clone(),
         },
+        AuthConfig::AwsSigV4 {
+            access_key,
+            secret_key,
+            region,
+            service,
+            session_token,
+        } => AuthConfig::AwsSigV4 {
+            access_key: interpolate_text(access_key, vars),
+            secret_key: interpolate_text(secret_key, vars),
+            region: interpolate_text(region, vars),
+            service: interpolate_text(service, vars),
+            session_token: interpolate_text(session_token, vars),
+        },
     };
 
     let body = match &req.body {
@@ -238,6 +251,7 @@ pub fn interpolate_request(req: &HttpRequestSpec, vars: &[EnvVariable]) -> HttpR
         body,
         assertions: req.assertions.clone(),
         extractors: req.extractors.clone(),
+        examples: req.examples.clone(),
         timeout_ms: req.timeout_ms,
         follow_redirects: req.follow_redirects,
         verify_tls: req.verify_tls,
@@ -285,6 +299,19 @@ pub fn request_has_dynamic_vars(req: &HttpRequestSpec) -> bool {
         }
         AuthConfig::ApiKey { key, value, .. } => {
             text_has_dynamic_var(key) || text_has_dynamic_var(value)
+        }
+        AuthConfig::AwsSigV4 {
+            access_key,
+            secret_key,
+            region,
+            service,
+            session_token,
+        } => {
+            text_has_dynamic_var(access_key)
+                || text_has_dynamic_var(secret_key)
+                || text_has_dynamic_var(region)
+                || text_has_dynamic_var(service)
+                || text_has_dynamic_var(session_token)
         }
     };
     if auth_dyn {

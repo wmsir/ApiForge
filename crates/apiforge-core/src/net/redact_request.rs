@@ -1,6 +1,6 @@
 use crate::models::{
     AssertionRule, AuthConfig, BodyConfig, EnvVariable, HttpRequestSpec, KeyValueItem,
-    MultipartField, ResponseExtractor,
+    MultipartField, ResponseExtractor, SavedResponseExample,
 };
 use crate::net::redact::{
     is_sensitive_query_param, redact_headers, redact_query_params, redact_url_query, REDACTED_VALUE,
@@ -81,6 +81,27 @@ pub fn redact_request_for_history(
             },
             in_location: in_location.clone(),
         },
+        AuthConfig::AwsSigV4 {
+            access_key,
+            secret_key,
+            region,
+            service,
+            session_token,
+        } => AuthConfig::AwsSigV4 {
+            access_key: redact_secrets_in_text(access_key, env_vars),
+            secret_key: if secret_key.is_empty() {
+                String::new()
+            } else {
+                REDACTED_VALUE.to_string()
+            },
+            region: region.clone(),
+            service: service.clone(),
+            session_token: if session_token.is_empty() {
+                String::new()
+            } else {
+                REDACTED_VALUE.to_string()
+            },
+        },
     };
     let body = match &request.body {
         BodyConfig::None => BodyConfig::None,
@@ -160,6 +181,30 @@ pub fn redact_request_for_history(
         })
         .collect();
 
+    let examples = request
+        .examples
+        .iter()
+        .map(|ex| SavedResponseExample {
+            id: ex.id.clone(),
+            name: ex.name.clone(),
+            status: ex.status,
+            status_text: ex.status_text.clone(),
+            content_type: ex.content_type.clone(),
+            headers: redact_headers(
+                ex.headers
+                    .iter()
+                    .map(|h| KeyValueItem {
+                        key: h.key.clone(),
+                        value: redact_secrets_in_text(&h.value, env_vars),
+                        enabled: h.enabled,
+                    })
+                    .collect(),
+            ),
+            body: redact_secrets_in_text(&ex.body, env_vars),
+            created_at_ms: ex.created_at_ms,
+        })
+        .collect();
+
     HttpRequestSpec {
         id: request.id.clone(),
         name: request.name.clone(),
@@ -172,6 +217,7 @@ pub fn redact_request_for_history(
         body,
         assertions,
         extractors,
+        examples,
         timeout_ms: request.timeout_ms,
         follow_redirects: request.follow_redirects,
         verify_tls: request.verify_tls,

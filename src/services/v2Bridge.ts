@@ -322,6 +322,10 @@ function previewExportCollection(
       content: `openapi: 3.0.3\ninfo:\n  title: ${name}\n  version: 1.0.0\npaths:\n${paths}\n`,
     };
   }
+  if (format === "http_file") {
+    const blocks = (col?.requests ?? []).map((r) => `### ${r.name}\n${r.method} ${r.url}\n`);
+    return { format, suggestedFilename: `${stem}.http`, mimeType: "text/plain", content: `# ${name}\n\n${blocks.join("\n")}` };
+  }
   const md = [
     `# ${name}`,
     "",

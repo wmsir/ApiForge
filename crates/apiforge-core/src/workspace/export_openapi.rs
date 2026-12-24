@@ -70,12 +70,26 @@ pub fn export_openapi_30(col: &CollectionFile, mask_secrets: bool) -> Result<Str
             operation.insert("requestBody".into(), rb);
         }
 
-        operation.insert(
-            "responses".into(),
-            json!({
-                "200": { "description": "Successful response" }
-            }),
-        );
+        let mut responses = Map::new();
+        for ex in &req.examples {
+            let ct = if ex.content_type.trim().is_empty() {
+                "application/json"
+            } else {
+                ex.content_type.split(';').next().unwrap_or("application/json").trim()
+            };
+            let media = match serde_json::from_str::<Value>(&ex.body) {
+                Ok(parsed) => json!({ "schema": infer_json_schema(&parsed), "example": parsed }),
+                Err(_) => json!({ "schema": { "type": "string" }, "example": ex.body }),
+            };
+            responses.insert(
+                ex.status.to_string(),
+                json!({ "description": ex.name, "content": { ct: media } }),
+            );
+        }
+        if responses.is_empty() {
+            responses.insert("200".into(), json!({ "description": "Successful response" }));
+        }
+        operation.insert("responses".into(), Value::Object(responses));
 
         let entry = paths
             .entry(path)
@@ -186,6 +200,13 @@ fn register_security(
                 json!({ "type": "apiKey", "name": key, "in": in_location }),
             );
             operation.insert("security".into(), json!([{ "apiKeyAuth": [] }]));
+        }
+        AuthConfig::AwsSigV4 { .. } => {
+            schemes.insert(
+                "awsSigV4".into(),
+                json!({ "type": "apiKey", "name": "Authorization", "in": "header" }),
+            );
+            operation.insert("security".into(), json!([{ "awsSigV4": [] }]));
         }
     }
 }
