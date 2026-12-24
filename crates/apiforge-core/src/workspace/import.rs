@@ -20,7 +20,9 @@ pub fn import_api_spec(raw: &str) -> Result<CollectionFile, ApiForgeError> {
     if looks_like_http_file(trimmed) && !trimmed.starts_with('{') && !trimmed.starts_with('[') {
         return import_http_file(trimmed);
     }
-    let val: Value = match serde_json::from_str(trimmed).or_else(|_| serde_yaml::from_str(trimmed)) {
+    let val: Value = match serde_json::from_str::<Value>(trimmed)
+        .or_else(|_| serde_yaml::from_str::<Value>(trimmed))
+    {
         Ok(v) if v.is_object() => v,
         Ok(_) if looks_like_http_file(trimmed) => return import_http_file(trimmed),
         Err(_) if looks_like_http_file(trimmed) => return import_http_file(trimmed),
