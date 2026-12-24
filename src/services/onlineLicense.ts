@@ -43,7 +43,7 @@ export async function resolveOnlineLicenseKey(
   }
   const dev = getApiForgeDeviceMeta();
   const resolvedVersion =
-    appVersion?.trim() || (typeof __APP_VERSION__ !== "undefined" ? __APP_VERSION__ : "0.2.2");
+    appVersion?.trim() || (typeof __APP_VERSION__ !== "undefined" ? __APP_VERSION__ : "0.2.3");
   const resp = await fetch(`${FWPT_LICENSE_API}/activate`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },

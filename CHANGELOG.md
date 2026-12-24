@@ -4,6 +4,8 @@ All notable changes to **ApiForge (棱镜接口)** will be documented in this fi
 
 ## [Unreleased]
 
+## [0.2.3] - 2026-12-24
+
 ### Added — Boutique Productivity, Dev Toolkit, AI SSE Aggregator & Full Parity
 - **Global Command Palette (`Ctrl/Cmd+Shift+P`), Keyboard Shortcuts (`Ctrl/Cmd+/`) & Focus Mode (`Ctrl/Cmd+B`)**: Fuzzy-search every endpoint across all YAML collections, history entries, environments, workbench modes, themes, and quick actions; toggle sidebar collapse for full-width split view; plus TabStrip Duplicate / Close Other Tabs, Runner step reordering (Move Up / Down), and 1-click Save History to Collection.
 - **Built-in API Dev Toolkit (`Ctrl/Cmd+Shift+D`)**: Offline JWT Inspector (with 1-click "Inspect JWT" directly on Bearer auth tokens showing Header/Payload and live expiry status), JSON → TypeScript / Go / Rust struct / JSON Schema code generator (also 1-click "Types" in Response Inspector), and Base64 / URL / Unix Timestamp ↔ ISO-8601 codec utilities.
