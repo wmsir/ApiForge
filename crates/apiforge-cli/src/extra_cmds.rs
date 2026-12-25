@@ -140,8 +140,9 @@ fn exec_nodes(nodes: Vec<Value>, col: Arc<CollectionFile>, mut state: FlowState)
                 }
                 "condition" => {
                     let expr = node.get("expression").and_then(Value::as_str).unwrap_or("");
-                    let matched = eval_condition(expr, state.last_status, &state.vars);
-                    push_step(&mut state, (&id, &name, "IF"), state.last_status, 0, &format!("{expr} -> {matched}"), (true, None));
+                    let last_st = state.last_status;
+                    let matched = eval_condition(expr, last_st, &state.vars);
+                    push_step(&mut state, (&id, &name, "IF"), last_st, 0, &format!("{expr} -> {matched}"), (true, None));
                     let branch = node.get(if matched { "children" } else { "elseChildren" }).and_then(Value::as_array).cloned().unwrap_or_default();
                     let (next, ok) = exec_nodes(branch, Arc::clone(&col), state).await; state = next; if !ok { all_ok = false; }
                 }
