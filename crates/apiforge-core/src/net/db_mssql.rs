@@ -20,7 +20,7 @@ struct TdsCol { name: String, type_id: u8, max_len: usize, scale: u8 }
 
 fn utf16le_bytes(s: &str) -> Vec<u8> { s.encode_utf16().flat_map(u16::to_le_bytes).collect() }
 fn decode_utf16le(b: &[u8]) -> String {
-    String::from_utf16_lossy(&b.chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect::<Vec<_>>())
+    String::from_utf16_lossy(&b.as_chunks::<2>().0.iter().map(|&c| u16::from_le_bytes(c)).collect::<Vec<_>>())
 }
 
 /// Applies TDS 7.x nibble-swap + XOR `0xA5` password obfuscation to UTF-16LE bytes.
