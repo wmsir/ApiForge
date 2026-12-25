@@ -6,4 +6,5 @@ pub mod pro_tools;
 pub mod protocols;
 pub mod stream;
 pub mod v030;
+pub mod v040;
 pub mod workspace;

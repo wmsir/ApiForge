@@ -22,6 +22,7 @@ fn resolve_kind(kind: &str) -> Result<(&'static str, AssetFormat), ApiForgeError
         "flows" => Ok(("flows", AssetFormat::Yaml)),
         "monitors" => Ok(("monitors", AssetFormat::Yaml)),
         "plugins" => Ok(("plugins", AssetFormat::Json)),
+        "comments" => Ok(("comments", AssetFormat::Yaml)),
         "proxy_sessions" => Ok(("proxy_sessions", AssetFormat::Json)),
         other => Err(ApiForgeError::InvalidInput(format!(
             "unsupported workspace asset kind: {other}"

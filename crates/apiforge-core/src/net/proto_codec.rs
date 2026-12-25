@@ -193,6 +193,12 @@ fn encode_field(schema: &ProtoSchema, f: &ProtoField, v: &Value, out: &mut Vec<u
                 .or_else(|| v.as_array().map(|a| a.iter().filter_map(|x| x.as_u64().map(|n| n as u8)).collect())).unwrap_or_default();
             write_varint(tag(2), out); write_varint(raw.len() as u64, out); out.extend_from_slice(&raw);
         }
+        other if crate::net::proto_any::is_any_type(other) => {
+            if let Some(obj) = v.as_object() {
+                let packed = crate::net::proto_any::pack_protobuf_any(obj, Some(schema))?;
+                write_varint(tag(2), out); write_varint(packed.len() as u64, out); out.extend_from_slice(&packed);
+            }
+        }
         other => if schema.find_message(other).is_some() {
             let nested = encode_json_to_proto(schema, other, v)?;
             write_varint(tag(2), out); write_varint(nested.len() as u64, out); out.extend_from_slice(&nested);
@@ -273,6 +279,7 @@ fn decode_wire(bytes: &[u8], schema: Option<&ProtoSchema>, msg_name: Option<&str
                 let val = match ft {
                     Some("string") => Value::String(String::from_utf8_lossy(sl).into_owned()),
                     Some("bytes") => Value::String(b64_enc(sl)),
+                    Some(other) if crate::net::proto_any::is_any_type(other) && depth < 16 => crate::net::proto_any::unpack_protobuf_any(sl, schema),
                     Some(other) if schema.is_some_and(|s| s.find_message(other).is_some()) && depth < 16 => Value::Object(decode_wire(sl, schema, Some(other), depth + 1).0),
                     _ => decode_raw_ld(sl, depth),
                 };

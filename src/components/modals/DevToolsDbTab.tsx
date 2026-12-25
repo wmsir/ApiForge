@@ -19,6 +19,8 @@ const ENGINES: readonly { id: ToolkitDbEngine; label: string; defaultPort: numbe
   { id: "postgres", label: "PostgreSQL", defaultPort: 5432, defaultCmd: "SELECT 1;" },
   { id: "sqlite", label: "SQLite", defaultPort: 0, defaultCmd: "SELECT name FROM sqlite_master WHERE type='table';" },
   { id: "clickhouse", label: "ClickHouse", defaultPort: 8123, defaultCmd: "SELECT version() AS version, 1 AS ok" },
+  { id: "mssql", label: "SQL Server", defaultPort: 1433, defaultCmd: "SELECT @@VERSION AS version;" },
+  { id: "oracle", label: "Oracle", defaultPort: 1521, defaultCmd: "SELECT 1 AS ok FROM DUAL" },
   { id: "mongodb", label: "MongoDB", defaultPort: 27017, defaultCmd: '{"ping": 1}' },
   { id: "kafka", label: "Kafka", defaultPort: 9092, defaultCmd: "" },
   { id: "dubbo", label: "Dubbo2", defaultPort: 20880, defaultCmd: "" },
@@ -61,7 +63,7 @@ export function DevToolsDbTab({ dict, onNotify }: DevToolsDbTabProps) {
       setCommand(spec.defaultCmd);
     }
     setDatabase(
-      nextEngine === "redis" ? "0" : nextEngine === "mongodb" ? "admin" : nextEngine === "sqlite" ? ":memory:" : nextEngine === "clickhouse" ? "default" : ""
+      nextEngine === "redis" ? "0" : nextEngine === "mongodb" ? "admin" : nextEngine === "sqlite" ? ":memory:" : nextEngine === "clickhouse" ? "default" : nextEngine === "mssql" ? "master" : nextEngine === "oracle" ? "ORCL" : ""
     );
     setErrMsg(null);
   };
@@ -81,7 +83,7 @@ export function DevToolsDbTab({ dict, onNotify }: DevToolsDbTabProps) {
         password: password || undefined,
         database: database.trim() || undefined,
         command: cmdText,
-        useTls: (engine === "mysql" || engine === "postgres" || engine === "clickhouse") ? useTls : false,
+        useTls: (engine === "mysql" || engine === "postgres" || engine === "clickhouse" || engine === "mssql" || engine === "oracle") ? useTls : false,
         verifyTls,
       });
       setResponse(res);
@@ -175,11 +177,11 @@ export function DevToolsDbTab({ dict, onNotify }: DevToolsDbTabProps) {
       {engine === "kafka" && <DevToolsKafkaPanel dict={dict} host={host} port={port || 9092} onNotify={onNotify} />}
       {engine === "dubbo" && <DevToolsDubboPanel dict={dict} host={host} port={port || 20880} onNotify={onNotify} />}
 
-      {(engine === "mysql" || engine === "postgres" || engine === "clickhouse") && (
+      {(engine === "mysql" || engine === "postgres" || engine === "clickhouse" || engine === "mssql" || engine === "oracle") && (
         <div className="flex items-end gap-4 flex-wrap">
           <label className="block space-y-1">
             <span className="block text-[11px] text-slate-400">{dict.authUsername}</span>
-            <input value={username} onChange={(e) => setUsername(e.target.value)} placeholder={engine === "postgres" ? "postgres" : engine === "clickhouse" ? "default" : "root"} className="w-full sm:w-56 px-2.5 py-1.5 font-mono rounded border border-slate-700 bg-slate-950 text-slate-100 outline-none focus:border-indigo-500" />
+            <input value={username} onChange={(e) => setUsername(e.target.value)} placeholder={engine === "postgres" ? "postgres" : engine === "mssql" ? "sa" : engine === "oracle" ? "system" : engine === "clickhouse" ? "default" : "root"} className="w-full sm:w-56 px-2.5 py-1.5 font-mono rounded border border-slate-700 bg-slate-950 text-slate-100 outline-none focus:border-indigo-500" />
           </label>
           <label className="inline-flex items-center gap-1.5 h-8 text-slate-300 cursor-pointer">
             <input type="checkbox" checked={useTls} onChange={(e) => setUseTls(e.target.checked)} className="accent-indigo-500" />

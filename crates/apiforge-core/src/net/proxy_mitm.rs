@@ -22,8 +22,32 @@ pub(crate) async fn try_serve_ca_download(
     req: &ParsedHttpRequest,
     ctx: &ProxyContext,
 ) -> bool {
-    if !req.method.eq_ignore_ascii_case("GET") { return false; }
+    if !req.method.eq_ignore_ascii_case("GET") && !req.method.eq_ignore_ascii_case("POST") { return false; }
     let lower = req.target.to_ascii_lowercase();
+    if lower == "/mobile/api/ping" || lower.ends_with("/mobile/api/ping") {
+        let body = format!("{{\"ok\":true,\"mitm\":{},\"timestampMs\":{}}}", ctx.mitm_enabled, now_ms());
+        let hdrs = vec![("Content-Type".into(), "application/json; charset=utf-8".into()), ("Cache-Control".into(), "no-store".into())];
+        write_custom_response(stream, 200, &hdrs, body.as_bytes()).await;
+        return true;
+    }
+    if !req.method.eq_ignore_ascii_case("GET") { return false; }
+    if lower == "/mobile" || lower == "/mobile/" || lower.ends_with("/mobile") {
+        let local_port = stream.local_addr().map(|a| a.port()).unwrap_or(8899);
+        let host = req.headers.iter().find(|(k, _)| k.eq_ignore_ascii_case("host"))
+            .map(|(_, v)| v.split(':').next().unwrap_or("127.0.0.1").trim().to_string())
+            .filter(|h| !h.is_empty()).unwrap_or_else(|| "127.0.0.1".to_string());
+        let html = crate::net::proxy_mobile_companion::render_mobile_companion_html(&host, local_port);
+        let hdrs = vec![("Content-Type".into(), "text/html; charset=utf-8".into()), ("Cache-Control".into(), "no-store".into())];
+        write_custom_response(stream, 200, &hdrs, html.as_bytes()).await;
+        return true;
+    }
+    if lower == "/mobile/api/entries" || lower.ends_with("/mobile/api/entries") {
+        let snapshot: Vec<ProxyTrafficEntry> = ctx.entries.lock().map(|q| q.iter().cloned().collect()).unwrap_or_default();
+        let json = crate::net::proxy_mobile_companion::render_mobile_entries_json(&snapshot);
+        let hdrs = vec![("Content-Type".into(), "application/json; charset=utf-8".into()), ("Cache-Control".into(), "no-store".into())];
+        write_custom_response(stream, 200, &hdrs, json.as_bytes()).await;
+        return true;
+    }
     if lower == "/proxy.pac" || lower.ends_with("/proxy.pac") {
         let local_port = stream.local_addr().map(|a| a.port()).unwrap_or(8899);
         let req_host = req.headers.iter()
@@ -177,7 +201,23 @@ async fn run_mitm_tls_session(
     ctx: Arc<ProxyContext>,
 ) {
     let acceptor = TlsAcceptor::from(server_cfg);
-    let Ok(mut tls_stream) = acceptor.accept(stream).await else { return; };
+    let mut tls_stream = match acceptor.accept(stream).await {
+        Ok(s) => s,
+        Err(err) => {
+            if !ctx.is_excluded(&host) {
+                let msg = format!("Client rejected MITM certificate (possible SSL Pinning or untrusted CA): {err}");
+                ctx.record(ProxyTrafficEntry {
+                    id: uuid::Uuid::new_v4().to_string(), timestamp_ms: now_ms(), method: "CONNECT".into(),
+                    url: format!("https://{host}:{port}"), status: 495, duration_ms: 0, request_headers: vec![],
+                    response_headers: vec![KeyValueItem { key: "X-ApiForge-TLS-Alert".into(), value: err.to_string(), enabled: true }],
+                    request_body_preview: String::new(), response_body_preview: msg, size_bytes: 0,
+                    protocol: "https-mitm".into(), host, content_type: "text/plain".into(),
+                    tags: vec!["mitm".into(), "ssl-pinning-suspected".into()], process_name, ws_frames: vec![],
+                });
+            }
+            return;
+        }
+    };
     if tls_stream.get_ref().1.alpn_protocol() == Some(b"h2") {
         crate::net::proxy_h2::serve_mitm_h2_stream(tls_stream, host, port, process_name, ctx).await;
         return;

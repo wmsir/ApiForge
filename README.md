@@ -17,17 +17,17 @@
 5. **全能导入导出、内置本地 Git 同步、整集合客户端 SDK 生成与 OpenAPI Spec Diff**：
    - 支持导入 **cURL / Postman v2.1 / Insomnia v4 / OpenAPI 3.0 / Swagger 2.0 / HAR 1.2 / `.http`/`.rest`**；
    - 支持脱敏导出 **Markdown / 交互式离线 HTML 文档站 / Postman v2.1 / OpenAPI 3.0.3 / `.http` / 整集合客户端 SDK（TypeScript / Python / Go）**；
-   - 内置 **本地 Git 同步与分支管理面板**（状态/暂存/差异 Diff/提交/拉取/推送/新建与切换分支/合并与冲突一键解决）、**本地插件与扩展钩子系统（`plugins/*.json`）**与 **OpenAPI / Postman 规范 Diff 变更检测**。
-6. **拖拽式 DAG 流程编排、后台定时巡检（Webhook + SMTP 邮件告警）、多平台无头 CLI 与全协议数据库实验室**：
-   - 集合巡检器集成 **列表 / 流程编排（列表树 ↔ 支持节点拖拽重排与跨分支移入的 SVG DAG 可视化画布） / 后台全局定时巡检（持久化 `monitors/*.yaml` + 飞书/钉钉/企微/Slack/JSON Webhook 与 SMTP 邮件直发告警）**；
+   - 内置 **本地 Git 同步与分支管理面板**（状态/暂存/差异 Diff/提交/拉取/推送/新建与切换分支/合并与冲突一键解决）、**自托管团队协同中心（RBAC Admin/Editor/Viewer 令牌、实时 SSE 同步、接口评审批注、共享在线文档与团队 Mock 网关）**、**12 款精选本地插件商店与响应洞察面板（`plugins/*.json`）**及 **OpenAPI / Postman 规范 Diff 变更检测**。
+6. **自由坐标多边 DAG 编排、后台定时巡检（Webhook + SMTP + OS 常驻服务）、多平台无头 CLI 与全协议数据库实验室**：
+   - 集合巡检器集成 **列表 / 流程编排（列表树 ↔ 树形 DAG ↔ 自由 `(x, y)` 坐标多对多连线 DAG 画布） / 后台全局定时巡检（持久化 `monitors/*.yaml` + Webhook/SMTP 告警 + Windows/macOS/Linux 系统级常驻守护任务一键注册）**；
    - 独立无头命令行工具 **`apiforge-cli`**（随 Release 同步发布 Win/macOS/Linux 二进制）支持 `run --data <csv|json>`、`flow <flow.yaml>`、`validate`、`export`、`mock` 并输出 JUnit XML / Markdown 报告；
-   - 开发工具箱支持 **Redis RESP2**、**MySQL / PostgreSQL 真 SQL + TLS 加密查询表**、**SQLite 本地库**、**ClickHouse HTTP/HTTPS SQL**、**MongoDB BSON OP_MSG**、**Kafka 元数据/生产/消费**、**Dubbo2 RPC** 与 **MQTT 3.1.1（TCP/TLS）发布订阅**；流式工作台内置 **WebSocket / AI SSE / Socket.IO v4 / gRPC（Reflection + 双向流） / TCP·TLS·UDP Socket**。
-7. **Reqable 全功能级 MITM 抓包代理（HTTP/2、WSS 加密帧、代理 mTLS、自动 PAC、代理命令直跑器、JS/Python 脚本与多会话归档）**：
+   - 开发工具箱全面支持 **Redis RESP2**、**MySQL / PostgreSQL TLS 真 SQL**、**SQLite（内置零依赖 B-Tree 读取 + SQL 执行）**、**ClickHouse HTTP/HTTPS SQL**、**SQL Server (TDS 7.4)**、**Oracle (TNS + ORDS SQL)**、**MongoDB BSON OP_MSG**、**Kafka 元数据/生产/消费**、**Dubbo2 RPC** 与 **MQTT 3.1.1（TCP/TLS）**；流式工作台内置 **WebSocket / AI SSE / Socket.IO v4 / gRPC（Reflection + 双向流 + `google.protobuf.Any` 动态解包） / TCP·TLS·UDP Socket**。
+7. **Reqable 全功能级 MITM 抓包代理（HTTP/3 QUIC、透明 SNI/TUN、移动端伴侣页、SSL Pinning 诊断、HTTP/2、WSS、代理 mTLS、自动 PAC 与 JS/Python 脚本）**：
    - **单端口全协议抓包**：自动识别 **HTTP / HTTPS (HTTP/2 ALPN + HTTP/1.1) / `ws://` & `wss://` 加密 WebSocket 帧 / SOCKS4/4a / SOCKS5 TCP & UDP Associate**，支持**按域名代理上游 mTLS**、自动解析本机**来源进程名**、**一键安装 Root CA**、**终端/CLI 一键代理环境变量卡片**、**LAN 局域网扫码装证书**、**二级级联代理**与 **系统代理一键开关**；
    - **JS + 本机 Python 双引擎代理脚本 & 完整流量控制**：支持 **WebSocket/WSS 双向帧抓包**、**JavaScript + 本机 Python 实时代理拦截脚本**、5 模式**重写**、**实时断点**、**镜像**、**网关**、**弱网限速**、**免 CA 反向代理**与 **工作区多会话抓包归档/回放（`proxy_sessions/*.json`）**；
    - **高级流量分析**：方法/状态码/类型/进程/星标多维筛选、**域名树/列表切换**、**Protobuf / gRPC 二进制解码器**、**双抓包 Diff**、**Hex 视图**、**HAR 1.2 双向导入导出**。
 8. **AI MCP Studio、gRPC（Reflection + 交互式双向流 + 多文件 import + Gzip）与原生 Socket（Git YAML 持久化）**：本地防 SSRF MCP Server & Client；**一键 Server Reflection 服务反射 + 多文件 `.proto` 导入 + Gzip 帧解压 + 交互式双向流（Open / Push / Half-Close / Close）gRPC 调试**；**原生 TCP / TLS / UDP Socket 调试器**（均支持工作区 YAML 预设持久化）；智能 Mock 服务与 1–64 并发压测。
-9. **17 国语言与三套主题**：完整支持 17 种语言（982 条词条，含阿拉伯语 RTL）与明亮 / 护眼 / 深色三套配色。
+9. **17 国语言与三套主题**：完整支持 17 种语言（1,084 条词条，含阿拉伯语 RTL）与明亮 / 护眼 / 深色三套配色。
 
 ## 本地开发与校验
 

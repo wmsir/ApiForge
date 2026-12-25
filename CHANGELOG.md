@@ -4,6 +4,27 @@ All notable changes to **ApiForge (棱镜接口)** will be documented in this fi
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-25
+
+### Added — Ultimate Full Closure: HTTP/3 QUIC Decrypt & Probe, Transparent SNI/TUN Proxy, Mobile Companion App, SSL Pinning Helper, SQL Server/Oracle/Pure SQLite B-Tree, Protobuf Any, Self-Hosted RBAC Team Hub, 12-Plugin Marketplace + Insights Panel, Free Multi-Edge DAG & OS Monitor Daemon
+- **HTTP/3 (QUIC) Initial Decryption & Prober, Transparent SNI/TUN Interceptor, Mobile Companion App & SSL Pinning Diagnostics (`proxy_quic.rs`, `tun_proxy.rs`, `proxy_mobile_companion.rs`, `ProxyAdvancedNetTab.tsx`)**:
+  - Added RFC 9000/9001/9369 **QUIC Initial** packet decryption (extracting TLS 1.3 ClientHello SNI & ALPN `h3` directly from captured UDP QUIC datagrams) and an interactive **HTTP/3 (QUIC) Prober** (`Alt-Svc` + UDP QUIC RTT/reachability).
+  - Added **Transparent / TUN SNI Proxy** listener (`transparent-mitm`) with process filter, elevation check, and ready-to-run Windows (`netsh` / WinTun) / macOS (`pfctl`) / Linux (`iptables NAT`) setup & teardown scripts.
+  - Added zero-CDN **Mobile Companion Capture Web App** served directly on `/mobile` (1-tap Root CA install, Auto-PAC, live mobile traffic feed, MITM ping test) and automatic **SSL Pinning Detection** (`495` MITM TLS alert entries + Android XML / iOS ATS / Frida guide + 1-click MITM bypass).
+- **SQL Server (TDS 7.4), Oracle (TNS + ORDS SQL) & Zero-Dependency Pure SQLite B-Tree Engine (`db_mssql.rs`, `db_oracle.rs`, `db_sqlite_btree.rs`, `DevToolsDbTab.tsx`)**:
+  - Added native **SQL Server TDS 7.4** client (`PreLogin`, `Login7` with TDS password obfuscation, `SQLBatch`, tabular `COLMETADATA`/`ROW` parser over TCP/TLS).
+  - Added **Oracle** dual-mode engine: raw **TNS Connect/Accept/Refuse** TCP handshake + **Oracle ORDS HTTPS REST-SQL** tabular query execution (and desktop `sql`/`sqlplus` fallback).
+  - Added zero-dependency **SQLite3 Page-1 & Leaf-Table B-Tree (`0x0D`)** reader so schema & table rows work across every platform without requiring external `sqlite3` or Python binaries.
+- **gRPC `google.protobuf.Any` Dynamic Unpacking & Packing (`proto_any.rs`, `proto_codec.rs`)**:
+  - Added automatic runtime decoding/encoding of `google.protobuf.Any` fields (`@type` + resolved `ProtoSchema` message fields with clean unknown-type fallback).
+- **Self-Hosted Team Collaboration Hub (RBAC + Live SSE Sync + Hosted Docs + Shared Mock Gateway) & Endpoint Review Comments (`team_hub.rs`, `TeamHubModal.tsx`, `EndpointCommentsPanel.tsx`)**:
+  - Added built-in **Team Hub** server & client supporting **RBAC Role Tokens (`admin` / `editor` / `viewer`)**, real-time **SSE workspace sync** (`Pull` / `Push`), hosted interactive **Live Docs**, shared **Mock Gateway (`/mock/*`)**, and per-endpoint **Review Comments (`comments/*.yaml`)**.
+- **Curated 12-Plugin Marketplace, Declarative `Plugin Insights` Response Panel, Free-Coordinate Multi-Edge DAG Canvas & OS Background Monitor Daemon (`pluginRegistry.ts`, `PluginInsightsTab.tsx`, `freeDagEngine.ts`, `FreeDagCanvasView.tsx`, `monitor_daemon.rs`, `MonitorDaemonModal.tsx`)**:
+  - Expanded Local Plugins with a categorized **12-Plugin Curated Registry** and live declarative **`Plugin Insights`** response tab (`ctx.renderWidget(...)` rendering security, PII, SLA latency, CORS, cache, and JSON schema audit cards).
+  - Added **Free-Coordinate Multi-Edge DAG Canvas** (`Tree | Canvas | Free DAG` toggle) with arbitrary `(x, y)` positioning, drag-to-wire custom edges with cycle prevention, 1-click Auto Arrange, and topological execution in `flowEngine.ts`.
+  - Added **OS Background Monitor Daemon** generator & 1-click installer for Windows Task Scheduler (`schtasks`), macOS `launchd` LaunchAgent, Linux `systemd --user` timer, Crontab, and CI cron workflow YAML.
+- **17-Locale Parity**: Synchronized all 102 new UI keys (1,084 total keys) across all 17 supported locales.
+
 ## [0.3.0] - 2026-12-25
 
 ### Added — Full Local Closure: SQLite/ClickHouse/Dubbo2/Kafka Produce+Consume/Socket.IO v4, Akamai EdgeGrid & OAuth2 Auto-Refresh, SMTP Alerts, Git Branching/Conflicts, Drag-Drop DAG, Local Plugins, PAC + Proxied CLI & LAN Live Docs

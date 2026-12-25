@@ -202,9 +202,14 @@ mod desktop_cli {
         }
 
         if path != ":memory:" && Path::new(path).exists() {
+            if let Ok(bytes) = std::fs::read(path) {
+                if let Ok(val) = crate::net::db_sqlite_btree::query_sqlite_pure_rust(&bytes, sql) {
+                    return Ok(CliOutcome::Executed(val));
+                }
+            }
             return Ok(CliOutcome::HeaderFallback(
                 inspect_sqlite_file(path)?,
-                "Install sqlite3 or Python to run SQL queries; file header inspected".into(),
+                "Install sqlite3 or Python to run write SQL; file header inspected".into(),
             ));
         }
         Ok(CliOutcome::Unavailable("Install sqlite3 or Python to execute SQLite queries".into()))
@@ -242,10 +247,16 @@ pub async fn execute_sqlite_query(
     #[cfg(any(target_os = "android", target_os = "ios", target_env = "ohos"))]
     {
         let path_owned = path.clone();
+        let sql_owned = req.command.trim().to_string();
         let inspected = tokio::time::timeout(
             timeout,
             tokio::task::spawn_blocking(move || {
                 if path_owned != ":memory:" && std::path::Path::new(&path_owned).exists() {
+                    if let Ok(bytes) = std::fs::read(&path_owned) {
+                        if let Ok(val) = crate::net::db_sqlite_btree::query_sqlite_pure_rust(&bytes, &sql_owned) {
+                            return Ok(Some(val));
+                        }
+                    }
                     inspect_sqlite_file(&path_owned).map(Some)
                 } else {
                     Ok(None)

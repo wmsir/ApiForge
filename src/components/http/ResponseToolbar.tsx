@@ -9,7 +9,7 @@ import type { PinnedBaseline } from "./ResponseDiffView";
 
 export type RespTab =
   | "pretty" | "tree" | "preview" | "headers" | "cookies" | "assertions"
-  | "schema" | "console" | "examples" | "diff" | "raw";
+  | "schema" | "plugins" | "console" | "examples" | "diff" | "raw";
 
 interface ResponseToolbarProps {
   dict: I18nDict;
@@ -50,6 +50,7 @@ export function ResponseToolbar({
     { id: "cookies", label: `${dict.respCookies} (${cookies.length})` },
     { id: "assertions", label: `${dict.respAssertions} (${passedCount}/${totalChecks})` },
     { id: "schema", label: dict.respSchema },
+    { id: "plugins", label: `${(dict as Record<string, string>).respPluginInsights || "Insights"}${(response.pluginWidgets?.length ?? 0) > 0 ? ` (${response.pluginWidgets?.length})` : ""}` },
     { id: "console", label: dict.respConsole },
     { id: "examples", label: `${dict.respExamples} (${examplesCount})` },
     { id: "diff", label: dict.respDiff },

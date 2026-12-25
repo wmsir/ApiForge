@@ -51,11 +51,12 @@ export function App() {
   const [showShortcuts, setShowShortcuts] = useState(false);
   const [showGitSync, setShowGitSync] = useState(false);
   const [showPlugins, setShowPlugins] = useState(false);
+  const [showTeamHub, setShowTeamHub] = useState(false);
   const [devTools, setDevTools] = useState<DevToolsModalState | null>(null);
   const [pendingConfirm, setPendingConfirm] = useState<ConfirmDialogState | null>(null);
 
   const hasModalOpen = Boolean(
-    pendingConfirm || showPalette || showShortcuts || showGitSync || showPlugins || devTools ||
+    pendingConfirm || showPalette || showShortcuts || showGitSync || showPlugins || showTeamHub || devTools ||
       settingsCol || showCookieJar || showSettings || showLicense || exportColId || showImport || showEnv
   );
 
@@ -70,6 +71,7 @@ export function App() {
     else if (showShortcuts) setShowShortcuts(false);
     else if (showGitSync) setShowGitSync(false);
     else if (showPlugins) setShowPlugins(false);
+    else if (showTeamHub) setShowTeamHub(false);
     else if (devTools) setDevTools(null);
     else if (settingsCol) setSettingsCol(null);
     else if (showCookieJar) setShowCookieJar(false);
@@ -283,6 +285,7 @@ export function App() {
         onOpenDevTools={() => setDevTools({ tab: "jwt" })}
         onOpenGitSync={() => setShowGitSync(true)}
         onOpenPlugins={() => setShowPlugins(true)}
+        onOpenTeamHub={() => setShowTeamHub(true)}
         onOpenShortcuts={() => setShowShortcuts(true)}
         onOpenSettings={() => setShowSettings(true)}
         onCopyCurl={handleCopyCurl}
@@ -309,6 +312,9 @@ export function App() {
         showShortcuts={showShortcuts} onCloseShortcuts={() => setShowShortcuts(false)}
         showGitSync={showGitSync} onCloseGitSync={() => setShowGitSync(false)}
         showPlugins={showPlugins} onClosePlugins={() => setShowPlugins(false)}
+        showTeamHub={showTeamHub} onCloseTeamHub={() => setShowTeamHub(false)}
+        mockRules={wb.mockStat.rules}
+        onCollectionsSynced={async (cols) => { for (const c of cols) await api.saveCollection(c); await wb.refreshCollections(); }}
         plugins={pluginStore.plugins} onSavePlugin={pluginStore.savePlugin} onDeletePlugin={pluginStore.deletePlugin}
         onRefreshWorkspace={async () => { await wb.refreshCollections(); await wb.refreshEnvironments(); await pluginStore.refreshPlugins(); }}
         devTools={devTools} onCloseDevTools={() => setDevTools(null)}

@@ -17,6 +17,8 @@ use crate::net::runner::CollectionRunner;
 use crate::net::socket_client::SocketManager;
 use crate::net::socketio_client::SocketIoManager;
 use crate::net::sse::SseManager;
+use crate::net::team_hub::TeamHubService;
+use crate::net::tun_proxy::TransparentProxyService;
 use crate::net::websocket::WebSocketManager;
 use crate::settings::SettingsStore;
 
@@ -185,6 +187,8 @@ pub struct AppState {
     pub mcp_client: McpClientManager,
     pub socketio: Arc<SocketIoManager>,
     pub lan_share: LanShareService,
+    pub transparent_proxy: TransparentProxyService,
+    pub team_hub: TeamHubService,
 }
 
 impl AppState {
@@ -236,6 +240,8 @@ impl AppState {
             mcp_client: McpClientManager::default(),
             socketio: Arc::new(SocketIoManager::default()),
             lan_share: LanShareService::default(),
+            transparent_proxy: TransparentProxyService::default(),
+            team_hub: TeamHubService::default(),
         }
     }
 
@@ -307,13 +313,23 @@ impl AppState {
         } else { false }
     }
 
+    pub async fn start_transparent_proxy(
+        &self,
+        config: crate::net::tun_proxy::TransparentProxyConfig,
+    ) -> Result<crate::net::tun_proxy::TransparentProxyStatus, crate::error::ApiForgeError> {
+        let ctx = self.proxy.build_transparent_context(config.mitm_enabled)?;
+        self.transparent_proxy.start(config, ctx).await
+    }
+
     pub fn shutdown_all(&self) {
         if let Ok(mut guard) = self.http_cancels.lock() {
             for (_, tx) in guard.drain() { let _ = tx.send(()); }
         }
         self.proxy.stop();
+        self.transparent_proxy.stop();
         self.mock.stop();
         self.lan_share.stop();
+        self.team_hub.stop();
         self.ws.disconnect_all();
         self.sse.disconnect_all();
         self.sockets.disconnect_all();

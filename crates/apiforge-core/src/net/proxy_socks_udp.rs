@@ -57,7 +57,7 @@ pub fn build_socks5_udp_packet(host: &str, port: u16, payload: &[u8]) -> Vec<u8>
 }
 
 #[derive(Default)]
-struct UdpStats { tx_bytes: usize, rx_bytes: usize, tx_pkts: u64, rx_pkts: u64 }
+struct UdpStats { tx_bytes: usize, rx_bytes: usize, tx_pkts: u64, rx_pkts: u64, quic: Option<crate::net::proxy_quic::QuicInitialInfo> }
 
 /// Handles a SOCKS5 `UDP ASSOCIATE` session: binds an ephemeral UDP relay socket, writes RFC 1928 reply,
 /// relays UDP datagrams until `ctrl_stream` closes or 120s idle, and records `socks5-udp` traffic entries.
@@ -99,6 +99,7 @@ pub(crate) async fn handle_socks5_udp_associate(
                             let s = stats.entry(key).or_default();
                             s.tx_bytes = s.tx_bytes.saturating_add(payload.len());
                             s.tx_pkts = s.tx_pkts.saturating_add(1);
+                            if s.quic.is_none() { s.quic = crate::net::proxy_quic::inspect_quic_initial(payload); }
                         }
                     }
                 }
@@ -123,15 +124,27 @@ pub(crate) async fn handle_socks5_udp_associate(
 
     let duration_ms = started.elapsed().as_millis() as u64;
     for ((host, port), s) in stats {
-        if ctx.is_excluded(&host) { continue; }
+        let display_host = s.quic.as_ref().and_then(|q| q.sni.clone()).unwrap_or(host);
+        if ctx.is_excluded(&display_host) { continue; }
+        let (method, url, proto, tags, mut hdrs, preview) = if let Some(q) = s.quic {
+            let mut h = vec![
+                KeyValueItem { key: "X-QUIC-Version".into(), value: q.version.clone(), enabled: true },
+                KeyValueItem { key: "X-QUIC-DCID".into(), value: q.dcid_hex.clone(), enabled: true },
+            ];
+            if !q.alpn.is_empty() { h.push(KeyValueItem { key: "X-QUIC-ALPN".into(), value: q.alpn.join(", "), enabled: true }); }
+            let pr = format!("HTTP/3 QUIC {} to {display_host}:{port} (ALPN: {}, tx {} B, rx {} B)", q.version, q.alpn.join(","), s.tx_bytes, s.rx_bytes);
+            ("QUIC".into(), format!("https://{display_host}:{port}"), "http3-quic".into(), vec!["quic".into(), "http3".into()], h, pr)
+        } else {
+            let pr = format!("SOCKS5 UDP relay to {display_host}:{port} (tx {} B, rx {} B)", s.tx_bytes, s.rx_bytes);
+            ("UDP".into(), format!("udp://{display_host}:{port}"), "socks5-udp".into(), vec!["socks5-udp".into()], vec![], pr)
+        };
+        hdrs.push(KeyValueItem { key: "X-Tunnel-Bytes".into(), value: format!("tx={}B ({} pkts), rx={}B ({} pkts)", s.tx_bytes, s.tx_pkts, s.rx_bytes, s.rx_pkts), enabled: true });
         ctx.record(ProxyTrafficEntry {
-            id: uuid::Uuid::new_v4().to_string(), timestamp_ms: now_ms(), method: "UDP".into(),
-            url: format!("udp://{host}:{port}"), status: 200, duration_ms, request_headers: vec![],
-            response_headers: vec![KeyValueItem { key: "X-Tunnel-Bytes".into(), value: format!("tx={}B ({} pkts), rx={}B ({} pkts)", s.tx_bytes, s.tx_pkts, s.rx_bytes, s.rx_pkts), enabled: true }],
-            request_body_preview: String::new(),
-            response_body_preview: format!("SOCKS5 UDP relay to {host}:{port} (tx {} B, rx {} B)", s.tx_bytes, s.rx_bytes),
-            size_bytes: s.tx_bytes.saturating_add(s.rx_bytes), protocol: "socks5-udp".into(), host,
-            content_type: "udp".into(), tags: vec!["socks5-udp".into()], process_name: process_name.clone(), ws_frames: vec![],
+            id: uuid::Uuid::new_v4().to_string(), timestamp_ms: now_ms(), method, url, status: 200, duration_ms,
+            request_headers: vec![], response_headers: hdrs, request_body_preview: String::new(),
+            response_body_preview: preview, size_bytes: s.tx_bytes.saturating_add(s.rx_bytes),
+            protocol: proto, host: display_host, content_type: "udp".into(), tags,
+            process_name: process_name.clone(), ws_frames: vec![],
         });
     }
 }

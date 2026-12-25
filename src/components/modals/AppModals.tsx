@@ -7,6 +7,7 @@ import type {
   HistoryEntry,
   HttpRequestSpec,
   LicenseStatus,
+  MockRule,
   ThemeMode,
   WorkbenchMode,
 } from "../../types/api";
@@ -24,6 +25,7 @@ import { LicenseModal } from "./LicenseModal";
 import { PluginsModal } from "./PluginsModal";
 import { SettingsModal } from "./SettingsModal";
 import { ShortcutsModal } from "./ShortcutsModal";
+import { TeamHubModal } from "./TeamHubModal";
 
 export interface DevToolsModalState {
   tab: DevToolsTab;
@@ -58,6 +60,10 @@ interface AppModalsProps {
   onCloseGitSync: () => void;
   showPlugins: boolean;
   onClosePlugins: () => void;
+  showTeamHub: boolean;
+  onCloseTeamHub: () => void;
+  mockRules: MockRule[];
+  onCollectionsSynced: (cols: CollectionFile[]) => Promise<void>;
   plugins: WorkspacePlugin[];
   onSavePlugin: (plugin: WorkspacePlugin) => Promise<void>;
   onDeletePlugin: (id: string) => Promise<void>;
@@ -200,6 +206,16 @@ export function AppModals(p: AppModalsProps) {
           onDeletePlugin={p.onDeletePlugin}
           onNotify={p.onNotify}
           onClose={p.onClosePlugins}
+        />
+      )}
+      {p.showTeamHub && (
+        <TeamHubModal
+          dict={p.dict}
+          collections={p.collections}
+          mockRules={p.mockRules}
+          onCollectionsSynced={p.onCollectionsSynced}
+          onNotify={p.onNotify}
+          onClose={p.onCloseTeamHub}
         />
       )}
       {p.devTools && (

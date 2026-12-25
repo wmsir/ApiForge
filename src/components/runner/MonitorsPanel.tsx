@@ -1,4 +1,4 @@
-import { Activity, Bell, ChevronDown, ChevronRight, Clock, Loader2, Mail, Play, Plus, Trash2 } from "lucide-react";
+import { Activity, Bell, ChevronDown, ChevronRight, Clock, Loader2, Mail, Play, Plus, Server, Trash2 } from "lucide-react";
 import { useEffect, useState } from "react";
 import type { UseMonitorSchedulerResult } from "../../hooks/useMonitorScheduler";
 import { formatTimeLocale, type I18nDict, type Locale } from "../../i18n";
@@ -6,6 +6,7 @@ import type { CollectionFile } from "../../types/api";
 import type { MonitorRunRecord } from "../../types/v028";
 import type { MonitorScheduleV3, SmtpAlertConfig } from "../../types/v030";
 import { formatMs } from "../../utils/format";
+import { MonitorDaemonModal } from "./MonitorDaemonModal";
 import { MonitorSmtpFields } from "./MonitorSmtpFields";
 
 export interface MonitorsPanelProps {
@@ -57,6 +58,7 @@ export function MonitorsPanel({ dict, locale, collections, scheduler, onNotify }
   const [draftSmtp, setDraftSmtp] = useState<SmtpAlertConfig>(DEFAULT_SMTP);
   const [draftEnabled, setDraftEnabled] = useState(true);
   const [expandedIds, setExpandedIds] = useState<Set<string>>(() => new Set());
+  const [daemonMon, setDaemonMon] = useState<{ mon: MonitorScheduleV3; fileName: string } | null>(null);
 
   useEffect(() => {
     if (!draftColId && collections[0]?.id) setDraftColId(collections[0].id);
@@ -203,6 +205,9 @@ export function MonitorsPanel({ dict, locale, collections, scheduler, onNotify }
                     {isRunning ? <Loader2 className="w-3 h-3 animate-spin" /> : <Play className="w-3 h-3" />}
                     <span>{isRunning ? tr(dict, "monitorRunning", "Running...") : tr(dict, "monitorRunNow", "Run Now")}</span>
                   </button>
+                  <button type="button" disabled={!col} onClick={() => col && setDaemonMon({ mon, fileName: col.fileName })} title={tr(dict, "daemonInstallBtn", "OS Daemon / CI")} className="h-7 px-2 rounded-md border border-slate-700 bg-slate-950 text-slate-300 hover:border-indigo-500/60 disabled:opacity-40 inline-flex items-center gap-1 cursor-pointer">
+                    <Server className="w-3 h-3 text-emerald-400" /><span>{tr(dict, "daemonShortBtn", "Daemon")}</span>
+                  </button>
                   <button type="button" aria-label={tr(dict, "monitorDelete", "Delete monitor")} onClick={() => void deleteMonitor(mon.id)} className="p-1 text-slate-500 hover:text-rose-400 cursor-pointer">
                     <Trash2 className="w-3.5 h-3.5" />
                   </button>
@@ -243,6 +248,18 @@ export function MonitorsPanel({ dict, locale, collections, scheduler, onNotify }
           );
         })}
       </div>
+      {daemonMon && (
+        <MonitorDaemonModal
+          dict={dict}
+          monitorId={daemonMon.mon.id}
+          monitorName={daemonMon.mon.name}
+          collectionFile={daemonMon.fileName}
+          intervalSec={daemonMon.mon.intervalSec}
+          webhookUrl={daemonMon.mon.webhookUrl}
+          onNotify={notify}
+          onClose={() => setDaemonMon(null)}
+        />
+      )}
     </div>
   );
 }

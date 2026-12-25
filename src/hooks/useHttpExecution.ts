@@ -21,6 +21,7 @@ import {
   shouldProactivelyRefresh,
 } from "../utils/oauth2AutoRefresh";
 import { executePluginsAfterResponse, executePluginsBeforeRequest } from "../utils/pluginEngine";
+import { evaluatePluginWidgets } from "../utils/pluginRegistry";
 
 interface HttpExecutionParams {
   dictRef: MutableRefObject<I18nDict>;
@@ -198,11 +199,13 @@ export function useHttpExecution(p: HttpExecutionParams) {
       if (postOutcome.envUpdates.length > 0 || postOutcome.globalUpdates.length > 0) {
         await p.applyScriptMutations(postOutcome.envUpdates, postOutcome.globalUpdates);
       }
+      const pluginWidgets = evaluatePluginWidgets(p.plugins ?? [], effectiveReq, res, mergedEnvVars);
       const allLogs = [...preOutcome.logs, ...pluginPreLogs, ...postOutcome.logs];
       const enriched: HttpResponseData = {
         ...res,
         scriptTests: postOutcome.tests,
         scriptLogs: allLogs,
+        pluginWidgets,
       };
       p.setTabResult(targetTabId, enriched, null);
       p.onConsoleLog({

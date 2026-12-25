@@ -7,6 +7,7 @@ import { COMMON_HEADER_NAMES, COMMON_HEADER_VALUES } from "../../utils/httpHeade
 import { KeyValueEditor } from "../KeyValueEditor";
 import { AssertionsEditor } from "./AssertionsEditor";
 import { AuthEditor, BodyEditor } from "./AuthBodyEditors";
+import { EndpointCommentsPanel } from "./EndpointCommentsPanel";
 import { ExtractorsEditor } from "./ExtractorsEditor";
 import { GraphqlEditor } from "./GraphqlEditor";
 import { ScriptsEditor } from "./ScriptsEditor";
@@ -20,11 +21,13 @@ type TabId =
   | "scripts"
   | "assertions"
   | "extract"
+  | "comments"
   | "settings";
 
 interface RequestTabsProps {
   dict: I18nDict;
   locale?: Locale;
+  collectionId?: string;
   request: HttpRequestSpec;
   envVariables?: EnvVariable[];
   collectionAuth?: AuthConfig | null;
@@ -38,6 +41,7 @@ interface RequestTabsProps {
 export function RequestTabs({
   dict,
   locale = "en",
+  collectionId = "",
   request,
   envVariables = [],
   collectionAuth,
@@ -68,6 +72,7 @@ export function RequestTabs({
       label: dict.tabExtract,
       count: (request.extractors ?? []).filter((e) => e.enabled).length,
     },
+    { id: "comments", label: (dict as Record<string, string>).tabComments || "Comments" },
     { id: "settings", label: dict.tabSettings },
   ];
 
@@ -226,6 +231,16 @@ export function RequestTabs({
 
         {tab === "extract" && (
           <ExtractorsEditor dict={dict} request={request} onChange={onChange} />
+        )}
+
+        {tab === "comments" && (
+          <EndpointCommentsPanel
+            dict={dict}
+            locale={locale}
+            collectionId={collectionId}
+            requestId={request.id}
+            onNotify={onNotify ?? (() => undefined)}
+          />
         )}
 
         {tab === "settings" && (

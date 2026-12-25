@@ -11,6 +11,7 @@ import type { FlowNode, FlowNodeType, FlowRunReport, FlowStepOutcome, SavedTestF
 import { executeTestFlow, formatFlowReportJunit, formatFlowReportMarkdown } from "../../utils/flowEngine";
 import { formatMs, statusBadgeClass } from "../../utils/format";
 import { FlowCanvasView } from "./FlowCanvasView";
+import { FreeDagCanvasView } from "./FreeDagCanvasView";
 
 export interface TestFlowBuilderProps {
   dict: I18nDict;
@@ -91,7 +92,7 @@ export function TestFlowBuilder({ dict, locale, collection, envVariables, global
   const [running, setRunning] = useState(false);
   const [liveSteps, setLiveSteps] = useState<FlowStepOutcome[]>([]);
   const [report, setReport] = useState<FlowRunReport | null>(null);
-  const [viewMode, setViewMode] = useState<"tree" | "canvas">("tree");
+  const [viewMode, setViewMode] = useState<"tree" | "canvas" | "free">("tree");
   const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null);
   const cancelRef = useRef(false);
 
@@ -270,12 +271,22 @@ export function TestFlowBuilder({ dict, locale, collection, envVariables, global
         <div className="flex items-center gap-1 bg-slate-900 p-0.5 rounded-md border border-slate-800 text-[11px]">
           <button type="button" onClick={() => setViewMode("tree")} className={`px-2 py-0.5 rounded cursor-pointer ${viewMode === "tree" ? "bg-indigo-500 text-white font-semibold" : "text-slate-400 hover:text-slate-100"}`}>{tr(dict, "flowViewTree", "Tree")}</button>
           <button type="button" onClick={() => setViewMode("canvas")} className={`px-2 py-0.5 rounded cursor-pointer ${viewMode === "canvas" ? "bg-indigo-500 text-white font-semibold" : "text-slate-400 hover:text-slate-100"}`}>{tr(dict, "flowViewCanvas", "Canvas")}</button>
+          <button type="button" onClick={() => setViewMode("free")} className={`px-2 py-0.5 rounded cursor-pointer ${viewMode === "free" ? "bg-indigo-500 text-white font-semibold" : "text-slate-400 hover:text-slate-100"}`}>{tr(dict, "flowViewFree", "Free DAG")}</button>
         </div>
       </div>
 
       <div className="flex-1 grid grid-cols-1 lg:grid-cols-12 min-h-0 divide-y lg:divide-y-0 lg:divide-x divide-slate-800">
         <div className="lg:col-span-7 overflow-y-auto p-3 space-y-2 bg-slate-950/30 flex flex-col min-h-0">
-          {viewMode === "canvas" ? (
+          {viewMode === "free" ? (
+            <FreeDagCanvasView
+              dict={dict}
+              nodes={flow.nodes}
+              selectedNodeId={selectedNodeId}
+              stepOutcomes={displaySteps}
+              onSelectNode={(id) => setSelectedNodeId(id)}
+              onNodesChange={(next) => setFlow((f) => ({ ...f, nodes: next }))}
+            />
+          ) : viewMode === "canvas" ? (
             <FlowCanvasView
               dict={dict}
               nodes={flow.nodes}

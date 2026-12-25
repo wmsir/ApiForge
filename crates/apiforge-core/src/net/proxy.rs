@@ -160,6 +160,11 @@ impl ProxyService {
         Ok(self.reverse_proxy.sync_rules(rules, ctx).await)
     }
 
+    pub(crate) fn build_transparent_context(&self, mitm_enabled: bool) -> Result<Arc<ProxyContext>, ApiForgeError> {
+        let cb: EntryCallback = self.last_entry_cb.lock().ok().and_then(|g| g.clone()).unwrap_or_else(|| Arc::new(|_| {}));
+        self.make_ctx(mitm_enabled, cb)
+    }
+
     fn make_ctx(&self, mitm_enabled: bool, cb: EntryCallback) -> Result<Arc<ProxyContext>, ApiForgeError> {
         Ok(Arc::new(ProxyContext {
             client: shared_no_proxy_client()?.clone(),

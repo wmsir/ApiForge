@@ -20,7 +20,8 @@ export type WorkspaceAssetKind =
   | "flows"
   | "proxy_sessions"
   | "monitors"
-  | "plugins";
+  | "plugins"
+  | "comments";
 
 export interface SavedGrpcSpec {
   id: string;
@@ -105,6 +106,8 @@ export interface FlowNode {
   saveVar?: string;
   children?: FlowNode[];
   elseChildren?: FlowNode[];
+  canvasPos?: { x: number; y: number };
+  nextNodeIds?: string[];
 }
 
 export interface SavedTestFlow {

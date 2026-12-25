@@ -3,7 +3,8 @@ import { useEffect, useId, useRef, useState } from "react";
 import { fmt, type I18nDict } from "../../i18n";
 import { extractErrorMessage, saveTextWithDialog } from "../../services/tauriBridge";
 import type { PluginHookPhase, WorkspacePlugin } from "../../types/v030";
-import { BUILTIN_PLUGIN_TEMPLATES } from "../../utils/pluginEngine";
+import type { PluginRegistryCategory } from "../../types/v040";
+import { PLUGIN_REGISTRY_CATALOG, toWorkspacePlugin } from "../../utils/pluginRegistry";
 
 const INPUT_CLS =
   "w-full px-2.5 py-1.5 text-xs rounded-md border border-slate-700 bg-slate-950 text-slate-100 outline-none focus:border-indigo-500";
@@ -51,6 +52,7 @@ export function PluginsModal({ dict, plugins, onSavePlugin, onDeletePlugin, onNo
   const [selectedId, setSelectedId] = useState<string>(() => plugins[0]?.id ?? "");
   const [draft, setDraft] = useState<WorkspacePlugin | null>(() => (plugins[0] ? { ...plugins[0] } : null));
   const [showTemplates, setShowTemplates] = useState(false);
+  const [registryCat, setRegistryCat] = useState<"all" | PluginRegistryCategory>("all");
   const [showImport, setShowImport] = useState(false);
   const [importText, setImportText] = useState("");
   const [saving, setSaving] = useState(false);
@@ -98,11 +100,11 @@ export function PluginsModal({ dict, plugins, onSavePlugin, onDeletePlugin, onNo
     setDraft(fresh);
   };
 
-  const handleInstallTemplate = async (idx: number) => {
-    const tpl = BUILTIN_PLUGIN_TEMPLATES[idx];
-    if (!tpl) return;
+  const handleInstallCatalog = async (slug: string) => {
+    const item = PLUGIN_REGISTRY_CATALOG.find((x) => x.slug === slug);
+    if (!item) return;
     setShowTemplates(false);
-    await persist({ ...tpl, id: `plg-${Date.now().toString(36)}-${idx}`, updatedAt: Date.now() }, tr(dict, "pluginsTemplateInstalled", "Plugin template installed"));
+    await persist(toWorkspacePlugin(item), tr(dict, "pluginsTemplateInstalled", "Plugin installed from catalog"));
   };
 
   const handleImportJson = async (raw: string) => {
@@ -165,13 +167,24 @@ export function PluginsModal({ dict, plugins, onSavePlugin, onDeletePlugin, onNo
         </div>
 
         {showTemplates && (
-          <div className="px-4 py-2.5 border-b border-slate-800 bg-slate-950/70 flex items-center gap-2 flex-wrap">
-            {BUILTIN_PLUGIN_TEMPLATES.map((tpl, idx) => (
-              <button key={tpl.name} type="button" disabled={saving} onClick={() => void handleInstallTemplate(idx)} className="px-2.5 py-1.5 rounded-lg border border-slate-700 bg-slate-900 hover:border-indigo-500/60 text-left cursor-pointer">
-                <div className="font-semibold text-slate-100">{tpl.name}</div>
-                <div className="text-[10px] text-slate-400">{tpl.description}</div>
-              </button>
-            ))}
+          <div className="px-4 py-2.5 border-b border-slate-800 bg-slate-950/75 space-y-2 max-h-56 overflow-y-auto">
+            <div className="flex items-center gap-1.5 flex-wrap">
+              {(["all", "auth", "security", "performance", "data", "inspector"] as const).map((cat) => (
+                <button key={cat} type="button" onClick={() => setRegistryCat(cat)} className={`px-2 py-0.5 rounded text-[11px] uppercase cursor-pointer border ${registryCat === cat ? "bg-indigo-500 text-white border-indigo-500 font-semibold" : "border-slate-700 bg-slate-900 text-slate-300"}`}>{cat}</button>
+              ))}
+              <span className="text-[10px] text-slate-400 ms-auto">{PLUGIN_REGISTRY_CATALOG.length} {tr(dict, "pluginsRegistryCount", "curated plugins")}</span>
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
+              {PLUGIN_REGISTRY_CATALOG.filter((i) => registryCat === "all" || i.category === registryCat).map((item) => (
+                <button key={item.slug} type="button" disabled={saving} onClick={() => void handleInstallCatalog(item.slug)} className="p-2 rounded-lg border border-slate-700 bg-slate-900 hover:border-indigo-500/60 text-left cursor-pointer space-y-0.5">
+                  <div className="flex items-center justify-between gap-1">
+                    <span className="font-semibold text-slate-100 truncate">{item.name}</span>
+                    <span className="px-1 py-0.2 rounded bg-slate-800 text-[9px] uppercase text-indigo-300 font-mono shrink-0">{item.category}</span>
+                  </div>
+                  <div className="text-[10px] text-slate-400 line-clamp-2">{item.description}</div>
+                </button>
+              ))}
+            </div>
           </div>
         )}
 
@@ -243,7 +256,7 @@ export function PluginsModal({ dict, plugins, onSavePlugin, onDeletePlugin, onNo
                   <input value={draft.description} onChange={(e) => setDraft({ ...draft, description: e.target.value })} placeholder={tr(dict, "schemaDescPlaceholder", "Short description...")} className={INPUT_CLS} />
                 </label>
                 <div className="px-2.5 py-1.5 rounded-md border border-slate-800 bg-slate-950/70 font-mono text-[10px] text-slate-400">
-                  API: <span className="text-indigo-300">ctx.setHeader(k, v)</span> · <span className="text-indigo-300">ctx.removeHeader(k)</span> · <span className="text-indigo-300">ctx.setQueryParam(k, v)</span> · <span className="text-indigo-300">ctx.log(msg)</span> · <span className="text-emerald-300">ctx.request</span> · <span className="text-emerald-300">ctx.response</span> · <span className="text-amber-300">ctx.env</span>
+                  API: <span className="text-indigo-300">ctx.setHeader(k, v)</span> · <span className="text-indigo-300">ctx.setQueryParam(k, v)</span> · <span className="text-violet-300">ctx.renderWidget({"{ title, badges, metrics, rows }"})</span> · <span className="text-emerald-300">ctx.request/response</span> · <span className="text-amber-300">ctx.env</span>
                 </div>
                 <textarea value={draft.code} onChange={(e) => setDraft({ ...draft, code: e.target.value })} spellCheck={false} aria-label={tr(dict, "pluginsCodeEditor", "Hook Script")} className="flex-1 min-h-48 w-full p-2.5 text-xs font-mono rounded-lg border border-slate-700 bg-slate-950 text-slate-100 outline-none focus:border-indigo-500 resize-none" />
                 <div className="flex items-center justify-between gap-2 pt-1">

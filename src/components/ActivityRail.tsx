@@ -11,6 +11,7 @@ import {
   Radio,
   Server,
   Settings,
+  Users,
   Wrench,
 } from "lucide-react";
 import type { I18nDict } from "../i18n";
@@ -24,6 +25,7 @@ interface ActivityRailProps {
   onOpenDevTools: () => void;
   onOpenGitSync: () => void;
   onOpenPlugins: () => void;
+  onOpenTeamHub: () => void;
   onOpenShortcuts: () => void;
   onOpenSettings: () => void;
 }
@@ -36,6 +38,7 @@ export function ActivityRail({
   onOpenDevTools,
   onOpenGitSync,
   onOpenPlugins,
+  onOpenTeamHub,
   onOpenShortcuts,
   onOpenSettings,
 }: ActivityRailProps) {
@@ -91,6 +94,18 @@ export function ActivityRail({
       </div>
 
       <div className="flex flex-col items-center gap-1 w-full px-1 pt-2 border-t border-slate-800/80">
+        <button
+          type="button"
+          onClick={onOpenTeamHub}
+          title={(dict as Record<string, string>).teamHubTitle || "Team Hub"}
+          aria-label={(dict as Record<string, string>).teamHubTitle || "Team Hub"}
+          className="w-full py-1.5 rounded-lg text-slate-400 hover:text-sky-400 hover:bg-slate-800/70 flex flex-col items-center gap-0.5 cursor-pointer"
+        >
+          <Users className="w-4 h-4" />
+          <span className="text-[9px] leading-tight truncate max-w-full px-0.5">
+            {(dict as Record<string, string>).teamHubNavLabel || "Team"}
+          </span>
+        </button>
         <button
           type="button"
           onClick={onOpenGitSync}

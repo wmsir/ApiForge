@@ -21,6 +21,7 @@ import { exportProxyEntriesToHar } from "../../utils/harExport";
 import { executeProxyScript } from "../../utils/proxyScriptRunner";
 import { ProGateBanner } from "../ProGateBanner";
 import { ProxyBreakpointModal } from "./ProxyBreakpointModal";
+import { ProxyAdvancedNetTab } from "./ProxyAdvancedNetTab";
 import { ProxyDetailInspector } from "./ProxyDetailInspector";
 import { ProxyDiffView } from "./ProxyDiffView";
 import { ProxyCertAndMobileTab, ProxyReverseTab } from "./ProxyReverseAndCertTabs";
@@ -32,7 +33,7 @@ import { ProxyScriptTab } from "./ProxyScriptTab";
 import { ProxySessionsBar } from "./ProxySessionsBar";
 import { ProxyTrafficList } from "./ProxyTrafficList";
 
-type ProxyTab = "traffic" | "rewrite" | "script" | "breakpoint" | "mirror" | "gateway" | "throttle" | "reverse" | "cert";
+type ProxyTab = "traffic" | "rewrite" | "script" | "breakpoint" | "mirror" | "gateway" | "throttle" | "reverse" | "cert" | "advanced";
 
 interface ProxyWorkbenchProps {
   dict: I18nDict;
@@ -184,6 +185,7 @@ export function ProxyWorkbench(p: ProxyWorkbenchProps) {
     { id: "throttle", label: dict.proxyTabThrottle, badge: rules.throttle.enabled ? rules.throttle.profile : undefined, icon: Gauge },
     { id: "reverse", label: dict.proxyTabReverse, badge: revStatuses.filter((s) => s.running).length, icon: Globe },
     { id: "cert", label: dict.proxyTabCert, icon: ShieldCheck },
+    { id: "advanced", label: (dict as Record<string, string>).proxyTabAdvanced || "TUN / H3", icon: Wifi },
   ];
 
   return (
@@ -309,6 +311,17 @@ export function ProxyWorkbench(p: ProxyWorkbenchProps) {
           onRegenerate={async () => { if (!requirePro()) return; setCaInfo(await proxyRegenerateCa()); onNotify(dict.proxyCertRegenDone); }}
           onNotify={onNotify}
         />
+      )}
+      {tab === "advanced" && (
+        <div className="flex-1 overflow-y-auto p-3">
+          <ProxyAdvancedNetTab
+            dict={dict}
+            proxyPort={status.running ? status.port : port}
+            lanIp={status.lanIp}
+            excludeHosts={[]}
+            onNotify={onNotify}
+          />
+        </div>
       )}
 
       {bpQueue[0] && (

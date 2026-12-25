@@ -1,4 +1,5 @@
 import type { Locale } from "../i18n";
+import type { PluginUiWidget } from "./v040";
 import type {
   EndpointStatusTag,
   ExtractedVarResult,
@@ -212,6 +213,7 @@ export interface HttpResponseData {
   redirected?: boolean;
   scriptTests?: ScriptTestResult[];
   scriptLogs?: ScriptLogEntry[];
+  pluginWidgets?: PluginUiWidget[];
 }
 
 export interface CollectionFile {

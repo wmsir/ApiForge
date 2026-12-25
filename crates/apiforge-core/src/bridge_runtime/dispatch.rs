@@ -21,6 +21,7 @@ use super::dispatch_pro::dispatch_pro_command;
 use super::dispatch_protocols::dispatch_protocol_command;
 use super::dispatch_v029::dispatch_v029_command;
 use super::dispatch_v030::dispatch_v030_command;
+use super::dispatch_v040::dispatch_v040_command;
 use super::dispatch_workspace::dispatch_workspace_command;
 use super::{push_control_to_clients, ClientMap, RUNNER_PROGRESS_EVENT, STREAM_FRAME_EVENT};
 
@@ -335,6 +336,7 @@ pub(crate) async fn dispatch_command(
             if let Some(res) = dispatch_protocol_command(Arc::clone(&state), Arc::clone(&clients), client_id, cmd, &args).await { return res; }
             if let Some(res) = dispatch_v029_command(Arc::clone(&state), Arc::clone(&clients), client_id, cmd, &args).await { return res; }
             if let Some(res) = dispatch_v030_command(Arc::clone(&state), Arc::clone(&clients), client_id, cmd, &args).await { return res; }
+            if let Some(res) = dispatch_v040_command(Arc::clone(&state), cmd, &args).await { return res; }
             if let Some(res) = dispatch_mcp_command(state, clients, cmd, &args).await { return res; }
             Err(ApiForgeError::InvalidInput(format!("unknown command: {cmd}")))
         }

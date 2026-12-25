@@ -12,6 +12,7 @@ import type {
 } from "../types/api";
 import type { FlowNode, FlowRunReport, FlowStepOutcome, SavedTestFlow } from "../types/v028";
 import { runPostResponseScriptAsync, runPreRequestScriptAsync } from "./asyncScriptRunner";
+import { topologicalDagOrder } from "./freeDagEngine";
 import { interpolateTemplate, redactSecrets } from "./interpolation";
 import { evaluateJsonPath } from "./jsonPath";
 
@@ -267,7 +268,8 @@ export async function executeTestFlow(
   const startedAt = Date.now();
   const t0 = performance.now();
   const state: FlowState = { envVars: structuredClone(envVars), globalVars: structuredClone(globalVars), lastStatus: 0, lastBody: null, lastDurationMs: 0, steps: [] };
-  for (const node of flow.nodes) {
+  const orderedRoots = topologicalDagOrder(flow.nodes);
+  for (const node of orderedRoots) {
     if (hooks.isCancelled?.()) break;
     await runNode(node, 0, collection, state, hooks);
   }

@@ -40,6 +40,7 @@ interface AppWorkspaceAreaProps {
   onOpenDevTools: () => void;
   onOpenGitSync: () => void;
   onOpenPlugins: () => void;
+  onOpenTeamHub: () => void;
   onOpenShortcuts: () => void;
   onOpenSettings: () => void;
   onCopyCurl: () => Promise<boolean>;
@@ -60,6 +61,7 @@ export function AppWorkspaceArea(p: AppWorkspaceAreaProps) {
           onOpenDevTools={p.onOpenDevTools}
           onOpenGitSync={p.onOpenGitSync}
           onOpenPlugins={p.onOpenPlugins}
+          onOpenTeamHub={p.onOpenTeamHub}
           onOpenShortcuts={p.onOpenShortcuts}
           onOpenSettings={p.onOpenSettings}
         />

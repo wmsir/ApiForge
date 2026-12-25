@@ -9,6 +9,7 @@ import {
 import { evaluateJsonPath, suggestVarNameFromPath } from "../../utils/jsonPath";
 import { SchemaLibraryModal, loadSavedSchemas } from "../modals/SchemaLibraryModal";
 import { JsonTreeView } from "./JsonTreeView";
+import { PluginInsightsTab } from "./PluginInsightsTab";
 import { ResponseBodyView } from "./ResponseBodyView";
 import { ResponseConsoleView } from "./ResponseConsoleView";
 import { ResponseDiffView, type PinnedBaseline } from "./ResponseDiffView";
@@ -310,6 +311,7 @@ export function ResponsePanel({
           onOpenSchemaLibrary={() => setShowSchemaLib(true)} onNotify={onNotify}
         />
       )}
+      {activeTab === "plugins" && <PluginInsightsTab dict={dict} widgets={response.pluginWidgets ?? []} />}
       {activeTab === "console" && <ResponseConsoleView dict={dict} locale={locale} response={response} />}
       {activeTab === "examples" && (
         <ResponseExamplesView dict={dict} examples={examples} onPinBaseline={onPinBaseline} onCreateMockFromExample={onCreateMockFromExample} onDeleteExample={onDeleteExample} onNotify={onNotify} />

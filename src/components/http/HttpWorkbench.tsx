@@ -281,6 +281,7 @@ export function HttpWorkbench(p: HttpWorkbenchProps) {
             <RequestTabs
               dict={dict}
               locale={locale}
+              collectionId={p.activeCollection?.id ?? ""}
               request={request}
               envVariables={envVariables}
               collectionAuth={p.activeCollection?.auth ?? null}
