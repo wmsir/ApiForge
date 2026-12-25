@@ -3,6 +3,7 @@ import { useId, useState } from "react";
 import type { I18nDict } from "../../i18n";
 import type { AuthConfig, CollectionFile, KeyValueItem } from "../../types/api";
 import { AwsSigV4Fields } from "../http/AwsSigV4Fields";
+import { DigestAuthFields, HawkAuthFields, NtlmAuthFields } from "../http/ExtraAuthFields";
 import { JwtBearerFields } from "../http/JwtBearerFields";
 import { KeyValueEditor } from "../KeyValueEditor";
 
@@ -13,7 +14,16 @@ interface CollectionSettingsModalProps {
   onClose: () => void;
 }
 
-type CollectionAuthType = "none" | "bearer" | "basic" | "api_key" | "aws_sigv4" | "jwt_bearer";
+type CollectionAuthType =
+  | "none"
+  | "bearer"
+  | "basic"
+  | "api_key"
+  | "aws_sigv4"
+  | "jwt_bearer"
+  | "digest"
+  | "hawk"
+  | "ntlm";
 
 export function CollectionSettingsModal({
   dict,
@@ -40,6 +50,12 @@ export function CollectionSettingsModal({
       setAuth({ type: "aws_sigv4", access_key: "", secret_key: "", region: "us-east-1", service: "execute-api", session_token: "" });
     else if (kind === "jwt_bearer")
       setAuth({ type: "jwt_bearer", secret: "", algorithm: "HS256", payload: '{\n  "sub": "user_1"\n}', header_prefix: "Bearer", in_location: "header", query_param: "token" });
+    else if (kind === "digest")
+      setAuth({ type: "digest", username: "", password: "", realm: "", algorithm: "MD5" });
+    else if (kind === "hawk")
+      setAuth({ type: "hawk", id: "", key: "", algorithm: "sha256", ext: "" });
+    else if (kind === "ntlm")
+      setAuth({ type: "ntlm", username: "", password: "", domain: "", workstation: "" });
     else setAuth({ type: "api_key", key: "X-API-Key", value: "", in_location: "header" });
   };
 
@@ -50,6 +66,9 @@ export function CollectionSettingsModal({
     { kind: "api_key", label: dict.authApiKey },
     { kind: "aws_sigv4", label: dict.authAwsSigV4 },
     { kind: "jwt_bearer", label: dict.authJwtBearer },
+    { kind: "digest", label: "Digest" },
+    { kind: "hawk", label: "Hawk" },
+    { kind: "ntlm", label: "NTLM" },
   ];
 
   const handleSave = async () => {
@@ -178,6 +197,15 @@ export function CollectionSettingsModal({
             {auth.type === "jwt_bearer" && (
               <JwtBearerFields dict={dict} value={auth} onChange={setAuth} />
             )}
+            {auth.type === "digest" && (
+              <DigestAuthFields dict={dict} value={auth} onChange={setAuth} />
+            )}
+            {auth.type === "hawk" && (
+              <HawkAuthFields dict={dict} value={auth} onChange={setAuth} />
+            )}
+            {auth.type === "ntlm" && (
+              <NtlmAuthFields dict={dict} value={auth} onChange={setAuth} />
+            )}
           </section>
 
           <section className="space-y-2 pt-3 border-t border-slate-800">
@@ -193,12 +221,6 @@ export function CollectionSettingsModal({
               keyValueLabel={dict.keyValueEdit}
               bulkPlaceholder={dict.bulkEditPlaceholder}
             />
-            {auth.type === "aws_sigv4" && (
-              <AwsSigV4Fields dict={dict} value={auth} onChange={setAuth} />
-            )}
-            {auth.type === "jwt_bearer" && (
-              <JwtBearerFields dict={dict} value={auth} onChange={setAuth} />
-            )}
           </section>
         </div>
 

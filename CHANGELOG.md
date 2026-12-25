@@ -4,6 +4,28 @@ All notable changes to **ApiForge (棱镜接口)** will be documented in this fi
 
 ## [Unreleased]
 
+## [0.2.7] - 2026-12-25
+
+### Added — Full Reqable + Apifox + Postman Advanced Protocol, Proxy & Auth Parity
+- **Proxy Deep Upgrades (`proxy_socks.rs`, `proxy_process.rs`, `proxy_ws_capture.rs`, `proxy_script.rs`, `proxy_ca_install.rs`, `ProxyScriptTab.tsx`, `ProxyUpstreamSection.tsx`)**:
+  - **Unified Multi-Protocol Proxy Port (HTTP / HTTPS / SOCKS4 / SOCKS4a / SOCKS5)**: Single capture port auto-detects `0x04` (SOCKS4/4a), `0x05` (SOCKS5), HTTPS `CONNECT`, and HTTP traffic.
+  - **Source Client Process Identification**: Resolves local client process names (Windows / macOS / Linux) for captured traffic with process badges and instant process filter dropdown in `ProxyTrafficList`.
+  - **Proxied WebSocket Frame Capture**: Intercepts `101 Switching Protocols` WebSocket upgrades and captures bidirectional RFC 6455 frames (`Text` / `Binary` / `Ping` / `Pong` / `Close`) inspectable in the dedicated **WS Frames** tab.
+  - **Live Proxy-Layer JavaScript Scripting**: Real-time `onRequest(context, request)` & `onResponse(context, request, response)` hooks with isolated sandbox, 4 bilingual quick snippets, `json()`/`setJson()`/`context.abort()` helpers, and 5-second timeout fail-open safety.
+  - **Upstream / Secondary Proxy Chaining & 1-Click CA Auto-Install**: Forward captured traffic through a secondary HTTP / SOCKS5 proxy (with optional auth & bypass host list) and install the local Root CA directly into the OS trust store in 1 click.
+  - **Built-in Protobuf & gRPC Wire Decoder (`protobufDecode.ts`)**: Inspect captured binary Protobuf / 5-byte gRPC framed payloads directly inside `ProxyDetailInspector` as structured JSON without requiring `.proto` files.
+- **gRPC / Protobuf & Raw TCP / TLS / UDP Socket Workbenches (`proto_codec.rs`, `grpc_client.rs`, `socket_client.rs`, `GrpcSocketTabs.tsx`)**:
+  - Zero-external-compiler `.proto` parser, binary Protobuf wire encoder/decoder, and unary HTTP/2 gRPC invoker (`grpc-status`, `grpc-message`, trailers, raw hex).
+  - Native raw **TCP / TLS (SNI) / UDP** socket debugger with UTF-8 & Hex send/view modes and live bidirectional frame stream inside Stream Workbench.
+- **Enterprise Auth Suite & OAuth 2.0 Authorization Code + PKCE (`auth_extra.rs`, `oauth2_pkce.rs`, `ExtraAuthFields.tsx`)**:
+  - Added **HTTP Digest (RFC 7616 MD5 / SHA-256)** automatic 401 challenge-response, **Hawk (HMAC-SHA256)** request signing, and **NTLMv2 (Type 1/2/3)** challenge-response authentication across HTTP requests, Collection inheritance, cURL, and 13-language CodeGen.
+  - Added interactive **OAuth 2.0 Authorization Code + PKCE (S256)** browser login flow with ephemeral `127.0.0.1` loopback callback server and automatic token exchange.
+- **Reusable Data Model / JSON Schema Library & Auto Response Validation (`schemaValidator.ts`, `SchemaLibraryModal.tsx`, `SchemaValidateTab.tsx`)**:
+  - Create, manage, and bind reusable JSON Schema models, infer schemas from any JSON payload/response in 1 click, generate realistic Mock JSON from schemas, and live-validate HTTP JSON responses with detailed path-level diagnostics.
+- **Built-in Redis / MySQL / PostgreSQL Database Debug Lab (`db_client.rs`, `DevToolsDbTab.tsx`)**:
+  - Execute live Redis RESP2 commands (`AUTH`, `SELECT`, `PING`, `INFO`, `KEYS`, `GET`, etc.) over TCP and probe MySQL / PostgreSQL TCP reachability, server handshake banners, and connection latency directly from Dev Toolkit.
+- **17-Locale Parity**: Synchronized all 91 new UI keys (715 total keys) natively across all 17 supported locales.
+
 ## [0.2.6] - 2026-12-25
 
 ### Added — Full Reqable MITM Proxy, Traffic Control & Debugging Suite Parity

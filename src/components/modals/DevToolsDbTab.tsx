@@ -1,0 +1,267 @@
+import { Check, Copy, Database, Loader2, Play, Terminal } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import type { I18nDict } from "../../i18n";
+import { dbExecuteQuery } from "../../services/protocolBridge";
+import { copyTextToClipboard, extractErrorMessage } from "../../services/tauriBridge";
+import type { DbEngine, DbQueryResponse } from "../../types/protocols";
+
+export interface DevToolsDbTabProps {
+  dict: I18nDict;
+  onNotify: (msg: string) => void;
+}
+
+const ENGINES: readonly { id: DbEngine; label: string; defaultPort: number }[] = [
+  { id: "redis", label: "Redis", defaultPort: 6379 },
+  { id: "mysql", label: "MySQL", defaultPort: 3306 },
+  { id: "postgres", label: "PostgreSQL", defaultPort: 5432 },
+];
+
+const REDIS_QUICK_CMDS = ["PING", "INFO server", "KEYS *", "GET key"] as const;
+
+function tr(dict: I18nDict, key: string, fallback: string): string {
+  const val = (dict as Record<string, string>)[key];
+  return typeof val === "string" && val.length > 0 ? val : fallback;
+}
+
+export function DevToolsDbTab({ dict, onNotify }: DevToolsDbTabProps) {
+  const [engine, setEngine] = useState<DbEngine>("redis");
+  const [host, setHost] = useState("127.0.0.1");
+  const [port, setPort] = useState(6379);
+  const [username, setUsername] = useState("");
+  const [password, setPassword] = useState("");
+  const [database, setDatabase] = useState("0");
+  const [command, setCommand] = useState("PING");
+  const [busy, setBusy] = useState(false);
+  const [response, setResponse] = useState<DbQueryResponse | null>(null);
+  const [errMsg, setErrMsg] = useState<string | null>(null);
+  const [copied, setCopied] = useState(false);
+  const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
+    };
+  }, []);
+
+  const handleEngineChange = (nextEngine: DbEngine) => {
+    const spec = ENGINES.find((item) => item.id === nextEngine);
+    setEngine(nextEngine);
+    if (spec) setPort(spec.defaultPort);
+    setDatabase(nextEngine === "redis" ? "0" : "");
+    setCommand(nextEngine === "redis" ? "PING" : "SELECT 1;");
+    setErrMsg(null);
+  };
+
+  const handleExecute = async (overrideCmd?: string) => {
+    if (busy || !host.trim()) return;
+    const cmdText = (overrideCmd ?? command).trim();
+    if (overrideCmd !== undefined) setCommand(overrideCmd);
+    setBusy(true);
+    setErrMsg(null);
+    try {
+      const res = await dbExecuteQuery({
+        engine,
+        host: host.trim(),
+        port: Math.min(65535, Math.max(1, port || 6379)),
+        username: username.trim() || undefined,
+        password: password || undefined,
+        database: database.trim() || undefined,
+        command: cmdText,
+      });
+      setResponse(res);
+      if (!res.ok && res.error) setErrMsg(res.error);
+    } catch (err) {
+      const msg = extractErrorMessage(err);
+      setErrMsg(msg);
+      setResponse(null);
+      onNotify(msg);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const formattedOutput = response
+    ? response.rawText || JSON.stringify(response.result, null, 2)
+    : "";
+
+  const handleCopyResult = () => {
+    if (!formattedOutput) return;
+    void copyTextToClipboard(formattedOutput)
+      .then(() => {
+        setCopied(true);
+        if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
+        copyTimerRef.current = setTimeout(() => setCopied(false), 1500);
+        onNotify(dict.copied);
+      })
+      .catch((err) => onNotify(extractErrorMessage(err)));
+  };
+
+  return (
+    <div className="space-y-3.5 text-xs">
+      <div className="flex items-center justify-between gap-2 flex-wrap">
+        <div className="flex items-center gap-1.5 flex-wrap">
+          {ENGINES.map((item) => (
+            <button
+              key={item.id}
+              type="button"
+              onClick={() => handleEngineChange(item.id)}
+              className={`px-2.5 py-1 rounded-md border font-medium inline-flex items-center gap-1.5 cursor-pointer ${
+                engine === item.id
+                  ? "bg-indigo-500 text-white border-indigo-500"
+                  : "bg-slate-950 text-slate-300 border-slate-700 hover:border-indigo-500/50"
+              }`}
+            >
+              <Database className="w-3.5 h-3.5" />
+              <span>{item.label}</span>
+            </button>
+          ))}
+        </div>
+        <span className="text-[11px] text-slate-400">
+          {engine === "redis"
+            ? tr(dict, "dbRedisHint", "Run Redis RESP2 commands directly over local/remote TCP")
+            : tr(dict, "dbProbeHint", "Verifies TCP reachability, server handshake banner, and latency")}
+        </span>
+      </div>
+
+      <div className="grid grid-cols-1 sm:grid-cols-12 gap-2">
+        <label className="sm:col-span-5 space-y-1">
+          <span className="block text-[11px] text-slate-400">{tr(dict, "dbHostLabel", "Host")}</span>
+          <input
+            value={host}
+            onChange={(e) => setHost(e.target.value)}
+            placeholder="127.0.0.1"
+            className="w-full px-2.5 py-1.5 font-mono rounded border border-slate-700 bg-slate-950 text-slate-100 outline-none focus:border-indigo-500"
+          />
+        </label>
+        <label className="sm:col-span-2 space-y-1">
+          <span className="block text-[11px] text-slate-400">{tr(dict, "dbPortLabel", "Port")}</span>
+          <input
+            type="number"
+            min={1}
+            max={65535}
+            value={port}
+            onChange={(e) => setPort(Number(e.target.value) || 0)}
+            className="w-full px-2.5 py-1.5 font-mono rounded border border-slate-700 bg-slate-950 text-slate-100 outline-none focus:border-indigo-500"
+          />
+        </label>
+        <label className="sm:col-span-3 space-y-1">
+          <span className="block text-[11px] text-slate-400">{dict.authPassword}</span>
+          <input
+            type="password"
+            value={password}
+            onChange={(e) => setPassword(e.target.value)}
+            placeholder={tr(dict, "dbOptionalPlaceholder", "Optional")}
+            className="w-full px-2.5 py-1.5 font-mono rounded border border-slate-700 bg-slate-950 text-slate-100 outline-none focus:border-indigo-500"
+          />
+        </label>
+        <label className="sm:col-span-2 space-y-1">
+          <span className="block text-[11px] text-slate-400">
+            {engine === "redis" ? tr(dict, "dbIndexLabel", "DB Index") : tr(dict, "dbNameLabel", "Database")}
+          </span>
+          <input
+            value={database}
+            onChange={(e) => setDatabase(e.target.value)}
+            placeholder={engine === "redis" ? "0" : "default"}
+            className="w-full px-2.5 py-1.5 font-mono rounded border border-slate-700 bg-slate-950 text-slate-100 outline-none focus:border-indigo-500"
+          />
+        </label>
+      </div>
+
+      {engine !== "redis" && (
+        <label className="block space-y-1">
+          <span className="block text-[11px] text-slate-400">{dict.authUsername}</span>
+          <input
+            value={username}
+            onChange={(e) => setUsername(e.target.value)}
+            placeholder={engine === "postgres" ? "postgres" : "root"}
+            className="w-full sm:w-64 px-2.5 py-1.5 font-mono rounded border border-slate-700 bg-slate-950 text-slate-100 outline-none focus:border-indigo-500"
+          />
+        </label>
+      )}
+
+      <div className="space-y-2">
+        {engine === "redis" && (
+          <div className="flex items-center gap-1.5 flex-wrap">
+            <span className="text-[11px] text-slate-400 inline-flex items-center gap-1 mr-0.5">
+              <Terminal className="w-3 h-3 text-indigo-400" />
+              <span>{tr(dict, "dbQuickCommands", "Quick Commands")}:</span>
+            </span>
+            {REDIS_QUICK_CMDS.map((cmd) => (
+              <button
+                key={cmd}
+                type="button"
+                onClick={() => setCommand(cmd)}
+                className="px-2 py-0.5 rounded border border-slate-700 bg-slate-950 font-mono text-[11px] text-indigo-300 hover:border-indigo-500/60 hover:bg-indigo-950/40 cursor-pointer"
+              >
+                {cmd}
+              </button>
+            ))}
+          </div>
+        )}
+
+        <div className="flex items-center gap-2">
+          <input
+            value={command}
+            onChange={(e) => setCommand(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") {
+                e.preventDefault();
+                void handleExecute();
+              }
+            }}
+            placeholder={engine === "redis" ? "PING / GET mykey / HGETALL user:1" : "SELECT 1;"}
+            className="flex-1 px-3 py-1.5 font-mono rounded-md border border-slate-700 bg-slate-950 text-slate-100 outline-none focus:border-indigo-500"
+          />
+          <button
+            type="button"
+            disabled={busy || !host.trim()}
+            onClick={() => void handleExecute()}
+            className="px-3.5 py-1.5 rounded-md bg-indigo-500 hover:bg-indigo-600 disabled:opacity-40 text-white font-semibold inline-flex items-center gap-1.5 shrink-0 cursor-pointer"
+          >
+            {busy ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Play className="w-3.5 h-3.5" />}
+            <span>{tr(dict, "dbExecuteBtn", "Execute")}</span>
+          </button>
+        </div>
+      </div>
+
+      {errMsg && (
+        <div className="p-2.5 rounded-lg border border-rose-500/40 bg-rose-950/60 text-rose-300 font-mono text-[11px] break-all">
+          {errMsg}
+        </div>
+      )}
+
+      {response && (
+        <div className="rounded-lg border border-slate-800 bg-slate-950 overflow-hidden">
+          <div className="px-3 py-1.5 border-b border-slate-800 flex items-center justify-between gap-2 flex-wrap text-[11px] font-mono">
+            <div className="flex items-center gap-2 flex-wrap">
+              <span
+                className={`px-1.5 py-0.5 rounded font-semibold ${
+                  response.ok
+                    ? "bg-emerald-950 text-emerald-400 border border-emerald-500/40"
+                    : "bg-rose-950 text-rose-400 border border-rose-500/40"
+                }`}
+              >
+                {response.ok ? dict.passed : dict.failed}
+              </span>
+              <span className="text-slate-300">{response.banner}</span>
+              <span className="px-1.5 py-0.5 rounded bg-slate-800 text-indigo-300">
+                {response.durationMs} ms
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={handleCopyResult}
+              className="text-indigo-400 hover:underline inline-flex items-center gap-1 font-sans cursor-pointer"
+            >
+              {copied ? <Check className="w-3 h-3 text-emerald-400" /> : <Copy className="w-3 h-3" />}
+              <span>{copied ? dict.copied : dict.copyCode}</span>
+            </button>
+          </div>
+          <pre className="p-3 text-[11px] font-mono text-emerald-300 overflow-auto max-h-64 whitespace-pre-wrap break-all">
+            {formattedOutput || dict.emptyValue}
+          </pre>
+        </div>
+      )}
+    </div>
+  );
+}

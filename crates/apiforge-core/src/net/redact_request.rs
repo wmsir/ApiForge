@@ -117,6 +117,24 @@ pub fn redact_request_for_history(
             in_location: in_location.clone(),
             query_param: query_param.clone(),
         },
+        AuthConfig::Digest { username, password, realm, algorithm } => AuthConfig::Digest {
+            username: redact_secrets_in_text(username, env_vars),
+            password: if password.is_empty() { String::new() } else { REDACTED_VALUE.to_string() },
+            realm: realm.clone(),
+            algorithm: algorithm.clone(),
+        },
+        AuthConfig::Hawk { id, key, algorithm, ext } => AuthConfig::Hawk {
+            id: redact_secrets_in_text(id, env_vars),
+            key: if key.is_empty() { String::new() } else { REDACTED_VALUE.to_string() },
+            algorithm: algorithm.clone(),
+            ext: ext.clone(),
+        },
+        AuthConfig::Ntlm { username, password, domain, workstation } => AuthConfig::Ntlm {
+            username: redact_secrets_in_text(username, env_vars),
+            password: if password.is_empty() { String::new() } else { REDACTED_VALUE.to_string() },
+            domain: domain.clone(),
+            workstation: workstation.clone(),
+        },
     };
     let body = match &request.body {
         BodyConfig::None => BodyConfig::None,

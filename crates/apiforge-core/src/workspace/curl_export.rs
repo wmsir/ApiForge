@@ -208,6 +208,21 @@ pub fn export_curl(req: &HttpRequestSpec, vars: &[EnvVariable], mask_secrets: bo
             parts.push("-H".into());
             parts.push(sq(&format!("Authorization: {pfx} <JWT_SIGNED_AT_RUNTIME>")));
         }
+        AuthConfig::Digest { username, password, .. } => {
+            parts.push("--digest".into());
+            parts.push("-u".into());
+            parts.push(sq(&format!("{username}:{}", mask_val(password, mask_secrets))));
+        }
+        AuthConfig::Hawk { id, .. } => {
+            parts.push("-H".into());
+            parts.push(sq(&format!("Authorization: Hawk id=\"{id}\", mac=\"<SIGNED_AT_RUNTIME>\"")));
+        }
+        AuthConfig::Ntlm { username, password, domain, .. } => {
+            let user = if domain.trim().is_empty() { username.clone() } else { format!("{}\\{username}", domain.trim()) };
+            parts.push("--ntlm".into());
+            parts.push("-u".into());
+            parts.push(sq(&format!("{user}:{}", mask_val(password, mask_secrets))));
+        }
         _ => {}
     }
     match &resolved.body {

@@ -5,8 +5,8 @@ use serde_json::{json, Value};
 
 use crate::error::ApiForgeError;
 use crate::models::{
-    BenchmarkConfig, BreakpointDecision, MockRule, ProxyRulesBundle, ProxyStartOptions,
-    ReverseProxyRule,
+    BenchmarkConfig, BreakpointDecision, MockRule, ProxyRulesBundle, ProxyScriptEvalResult,
+    ProxyStartOptions, ReverseProxyRule,
 };
 use crate::net::http_exec::apply_runtime_http_settings;
 use crate::net::mock_server::generate_rules_from_collection;
@@ -16,7 +16,7 @@ use crate::workspace::yaml_store;
 use super::dispatch::{parse_args, to_val};
 use super::{
     push_control_to_clients, ClientMap, BENCHMARK_PROGRESS_EVENT, MOCK_HIT_EVENT,
-    PROXY_BREAKPOINT_EVENT, PROXY_ENTRY_EVENT,
+    PROXY_BREAKPOINT_EVENT, PROXY_ENTRY_EVENT, PROXY_SCRIPT_EVAL_EVENT,
 };
 
 #[derive(Deserialize)]
@@ -48,6 +48,12 @@ struct SystemProxyArgs {
 #[serde(rename_all = "camelCase")]
 struct BreakpointResolveArgs {
     decision: BreakpointDecision,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct ScriptResolveArgs {
+    result: ProxyScriptEvalResult,
 }
 
 #[derive(Deserialize)]
@@ -125,6 +131,14 @@ pub(crate) async fn dispatch_pro_command(
             state.license.require_pro(&["proxy_regenerate_ca"])?;
             state.proxy.regenerate_ca().and_then(to_val)
         })()),
+        "proxy_install_ca" => Some((|| {
+            state.license.require_pro(&["proxy_install_ca"])?;
+            state.proxy.install_ca().and_then(to_val)
+        })()),
+        "proxy_resolve_script" => Some((|| {
+            let a: ScriptResolveArgs = parse_args(args.clone())?;
+            to_val(state.proxy.resolve_script(a.result))
+        })()),
         "proxy_toggle_system_proxy" => Some((|| {
             let a: SystemProxyArgs = parse_args(args.clone())?;
             state.license.require_pro(&["proxy_toggle_system_proxy"])?;
@@ -143,6 +157,10 @@ pub(crate) async fn dispatch_pro_command(
                 let c_bp = Arc::clone(&clients);
                 state.proxy.set_breakpoint_callback(move |evt| {
                     push_control_to_clients(&c_bp, None, PROXY_BREAKPOINT_EVENT, json!(evt));
+                });
+                let c_sc = Arc::clone(&clients);
+                state.proxy.set_script_callback(move |evt| {
+                    push_control_to_clients(&c_sc, None, PROXY_SCRIPT_EVAL_EVENT, json!(evt));
                 });
                 let c_emit = Arc::clone(&clients);
                 let statuses = state
@@ -244,6 +262,10 @@ async fn start_proxy_inner(
     let c_bp = Arc::clone(clients);
     state.proxy.set_breakpoint_callback(move |evt| {
         push_control_to_clients(&c_bp, None, PROXY_BREAKPOINT_EVENT, json!(evt));
+    });
+    let c_sc = Arc::clone(clients);
+    state.proxy.set_script_callback(move |evt| {
+        push_control_to_clients(&c_sc, None, PROXY_SCRIPT_EVAL_EVENT, json!(evt));
     });
     let c_emit = Arc::clone(clients);
     let status = state

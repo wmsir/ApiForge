@@ -1,4 +1,5 @@
 import type { KeyValueItem } from "./api";
+import { EMPTY_UPSTREAM_PROXY, type ProxyScriptRule, type UpstreamProxyConfig } from "./protocols";
 
 export interface ProxyStartOptions {
   port: number;
@@ -122,6 +123,8 @@ export interface ProxyRulesBundle {
   breakpointRules: BreakpointRule[];
   throttle: ThrottleConfig;
   reverseProxies: ReverseProxyRule[];
+  scriptRules?: ProxyScriptRule[];
+  upstreamProxy?: UpstreamProxyConfig;
 }
 
 export interface CaCertInfo {
@@ -148,6 +151,8 @@ export const EMPTY_PROXY_RULES: ProxyRulesBundle = {
     dropRatePct: 0,
   },
   reverseProxies: [],
+  scriptRules: [],
+  upstreamProxy: { ...EMPTY_UPSTREAM_PROXY, bypassHosts: [...EMPTY_UPSTREAM_PROXY.bypassHosts] },
 };
 
 export interface ThrottlePreset {

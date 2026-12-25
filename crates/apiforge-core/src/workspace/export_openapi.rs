@@ -209,11 +209,20 @@ fn register_security(
             operation.insert("security".into(), json!([{ "awsSigV4": [] }]));
         }
         AuthConfig::JwtBearer { .. } => {
-            schemes.insert(
-                "jwtBearer".into(),
-                json!({ "type": "http", "scheme": "bearer", "bearerFormat": "JWT" }),
-            );
+            schemes.insert("jwtBearer".into(), json!({ "type": "http", "scheme": "bearer", "bearerFormat": "JWT" }));
             operation.insert("security".into(), json!([{ "jwtBearer": [] }]));
+        }
+        AuthConfig::Digest { .. } => {
+            schemes.insert("digestAuth".into(), json!({ "type": "http", "scheme": "digest" }));
+            operation.insert("security".into(), json!([{ "digestAuth": [] }]));
+        }
+        AuthConfig::Hawk { .. } => {
+            schemes.insert("hawkAuth".into(), json!({ "type": "apiKey", "name": "Authorization", "in": "header" }));
+            operation.insert("security".into(), json!([{ "hawkAuth": [] }]));
+        }
+        AuthConfig::Ntlm { .. } => {
+            schemes.insert("ntlmAuth".into(), json!({ "type": "http", "scheme": "negotiate" }));
+            operation.insert("security".into(), json!([{ "ntlmAuth": [] }]));
         }
     }
 }

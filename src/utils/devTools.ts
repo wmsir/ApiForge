@@ -169,6 +169,19 @@ export function findTemplateVarRefs(
     collectVarNames(req.auth.secret, names);
     collectVarNames(req.auth.payload, names);
     collectVarNames(req.auth.query_param, names);
+  } else if (req.auth.type === "digest") {
+    collectVarNames(req.auth.username, names);
+    collectVarNames(req.auth.password, names);
+    collectVarNames(req.auth.realm, names);
+  } else if (req.auth.type === "hawk") {
+    collectVarNames(req.auth.id, names);
+    collectVarNames(req.auth.key, names);
+    collectVarNames(req.auth.ext, names);
+  } else if (req.auth.type === "ntlm") {
+    collectVarNames(req.auth.username, names);
+    collectVarNames(req.auth.password, names);
+    collectVarNames(req.auth.domain, names);
+    collectVarNames(req.auth.workstation, names);
   }
   if (req.body.mode === "json" || req.body.mode === "raw") collectVarNames(req.body.content, names);
   else if (req.body.mode === "graphql") {

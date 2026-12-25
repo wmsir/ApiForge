@@ -200,5 +200,5 @@ async fn handle_reverse_conn(
         }
     }
 
-    execute_http_pipeline(&mut stream, req, full_url, "reverse-proxy", rule.enable_cors, ctx).await;
+    execute_http_pipeline(&mut stream, req, full_url, "reverse-proxy", rule.enable_cors, "reverse-proxy".into(), ctx).await;
 }

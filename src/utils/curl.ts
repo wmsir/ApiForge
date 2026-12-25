@@ -296,6 +296,13 @@ export function buildCurlClient(
   } else if (resolved.auth.type === "jwt_bearer" && resolved.auth.in_location !== "query") {
     const pfx = resolved.auth.header_prefix.trim() || "Bearer";
     parts.push("-H", shellQuote(`Authorization: ${pfx} <JWT_SIGNED_AT_RUNTIME>`));
+  } else if (resolved.auth.type === "digest") {
+    parts.push("--digest", "-u", shellQuote(`${resolved.auth.username}:${maskSecrets ? "[REDACTED]" : resolved.auth.password}`));
+  } else if (resolved.auth.type === "hawk") {
+    parts.push("-H", shellQuote(`Authorization: Hawk id="${resolved.auth.id}", mac="<SIGNED_AT_RUNTIME>"`));
+  } else if (resolved.auth.type === "ntlm") {
+    const u = resolved.auth.domain.trim() ? `${resolved.auth.domain.trim()}\\${resolved.auth.username}` : resolved.auth.username;
+    parts.push("--ntlm", "-u", shellQuote(`${u}:${maskSecrets ? "[REDACTED]" : resolved.auth.password}`));
   }
 
   if (resolved.body.mode === "json") {

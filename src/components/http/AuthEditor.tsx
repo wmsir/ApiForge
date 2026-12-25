@@ -3,6 +3,7 @@ import { useState } from "react";
 import type { I18nDict } from "../../i18n";
 import type { AuthConfig, EnvVariable, HttpRequestSpec } from "../../types/api";
 import { AwsSigV4Fields } from "./AwsSigV4Fields";
+import { DigestAuthFields, HawkAuthFields, NtlmAuthFields, OAuth2PkceSection } from "./ExtraAuthFields";
 import { JwtBearerFields } from "./JwtBearerFields";
 import { OAuth2TokenPanel } from "./OAuth2TokenPanel";
 
@@ -41,6 +42,12 @@ export function AuthEditor({
           query_param: "token",
         },
       });
+    else if (type === "digest")
+      onChange({ ...request, auth: { type: "digest", username: "", password: "", realm: "", algorithm: "MD5" } });
+    else if (type === "hawk")
+      onChange({ ...request, auth: { type: "hawk", id: "", key: "", algorithm: "sha256", ext: "" } });
+    else if (type === "ntlm")
+      onChange({ ...request, auth: { type: "ntlm", username: "", password: "", domain: "", workstation: "" } });
     else onChange({ ...request, auth: { type: "api_key", key: "X-API-Key", value: "", in_location: "header" } });
   };
 
@@ -53,6 +60,9 @@ export function AuthEditor({
     { kind: "api_key", label: dict.authApiKey },
     { kind: "aws_sigv4", label: dict.authAwsSigV4 },
     { kind: "jwt_bearer", label: dict.authJwtBearer },
+    { kind: "digest", label: "Digest" },
+    { kind: "hawk", label: "Hawk" },
+    { kind: "ntlm", label: "NTLM" },
   ];
 
   const handleApplyOAuthToken = async (accessToken: string, saveToEnv: boolean) => {
@@ -160,6 +170,18 @@ export function AuthEditor({
         <JwtBearerFields dict={dict} value={auth} onChange={(next) => onChange({ ...request, auth: next })} />
       )}
 
+      {auth.type === "digest" && (
+        <DigestAuthFields dict={dict} value={auth} onChange={(next) => onChange({ ...request, auth: next })} />
+      )}
+
+      {auth.type === "hawk" && (
+        <HawkAuthFields dict={dict} value={auth} onChange={(next) => onChange({ ...request, auth: next })} />
+      )}
+
+      {auth.type === "ntlm" && (
+        <NtlmAuthFields dict={dict} value={auth} onChange={(next) => onChange({ ...request, auth: next })} />
+      )}
+
       <div className="pt-1 border-t border-slate-800/80 space-y-2">
         <button
           type="button"
@@ -172,13 +194,21 @@ export function AuthEditor({
           <span>{dict.authOauth2Helper}</span>
         </button>
         {showOAuth2 && (
-          <OAuth2TokenPanel
-            dict={dict}
-            envVariables={envVariables}
-            verifyTls={request.verifyTls ?? true}
-            onApplyToken={handleApplyOAuthToken}
-            onNotify={onNotify}
-          />
+          <div className="space-y-3">
+            <OAuth2TokenPanel
+              dict={dict}
+              envVariables={envVariables}
+              verifyTls={request.verifyTls ?? true}
+              onApplyToken={handleApplyOAuthToken}
+              onNotify={onNotify}
+            />
+            <OAuth2PkceSection
+              dict={dict}
+              verifyTls={request.verifyTls ?? true}
+              onApplyToken={handleApplyOAuthToken}
+              onNotify={onNotify}
+            />
+          </div>
         )}
       </div>
     </div>

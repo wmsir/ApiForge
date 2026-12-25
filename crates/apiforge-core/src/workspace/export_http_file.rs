@@ -103,9 +103,16 @@ pub(crate) fn export_http_file(col: &CollectionFile, mask_secrets: bool) -> Stri
                 ));
             }
             AuthConfig::JwtBearer { algorithm, header_prefix, .. } => {
-                out.push_str(&format!(
-                    "# Auth: JWT Bearer ({algorithm}, prefix={header_prefix})\n"
-                ));
+                out.push_str(&format!("# Auth: JWT Bearer ({algorithm}, prefix={header_prefix})\n"));
+            }
+            AuthConfig::Digest { username, algorithm, .. } => {
+                out.push_str(&format!("# Auth: Digest ({algorithm}, user={username})\n"));
+            }
+            AuthConfig::Hawk { id, algorithm, .. } => {
+                out.push_str(&format!("# Auth: Hawk ({algorithm}, id={id})\n"));
+            }
+            AuthConfig::Ntlm { username, domain, .. } => {
+                out.push_str(&format!("# Auth: NTLM ({domain}\\{username})\n"));
             }
             _ => {}
         }

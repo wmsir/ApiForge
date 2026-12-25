@@ -9,8 +9,10 @@ use crate::models::HistoryEntry;
 use crate::net::benchmark::BenchmarkManager;
 use crate::net::cookie_jar::CookieJar;
 use crate::net::mock_server::MockService;
+use crate::net::oauth2_pkce::OAuth2PkceManager;
 use crate::net::proxy::ProxyService;
 use crate::net::runner::CollectionRunner;
+use crate::net::socket_client::SocketManager;
 use crate::net::sse::SseManager;
 use crate::net::websocket::WebSocketManager;
 use crate::settings::SettingsStore;
@@ -170,6 +172,8 @@ pub struct AppState {
     pub mock: MockService,
     pub ws: Arc<WebSocketManager>,
     pub sse: Arc<SseManager>,
+    pub sockets: Arc<SocketManager>,
+    pub pkce: Arc<OAuth2PkceManager>,
     pub benchmark: Arc<BenchmarkManager>,
     pub runner: Arc<CollectionRunner>,
     pub cookie_jar: CookieJar,
@@ -214,6 +218,8 @@ impl AppState {
             mock: MockService::default(),
             ws: Arc::new(WebSocketManager::default()),
             sse: Arc::new(SseManager::default()),
+            sockets: Arc::new(SocketManager::default()),
+            pkce: Arc::new(OAuth2PkceManager::default()),
             benchmark: Arc::new(BenchmarkManager::default()),
             runner: Arc::new(CollectionRunner::default()),
             cookie_jar: CookieJar::default(),
@@ -319,6 +325,7 @@ impl AppState {
         self.mock.stop();
         self.ws.disconnect_all();
         self.sse.disconnect_all();
+        self.sockets.disconnect_all();
         self.benchmark.cancel_all();
         self.runner.cancel_all();
         self.mcp_server.stop();

@@ -193,6 +193,33 @@ fn build_postman_auth(auth: &AuthConfig, mask_secrets: bool) -> Option<Value> {
                 { "key": "queryParamKey", "value": query_param, "type": "string" }
             ]
         })),
+        AuthConfig::Digest { username, password, realm, algorithm } => Some(json!({
+            "type": "digest",
+            "digest": [
+                { "key": "username", "value": username, "type": "string" },
+                { "key": "password", "value": mask_value_if_needed(password, mask_secrets), "type": "string" },
+                { "key": "realm", "value": realm, "type": "string" },
+                { "key": "algorithm", "value": algorithm, "type": "string" }
+            ]
+        })),
+        AuthConfig::Hawk { id, key, algorithm, ext } => Some(json!({
+            "type": "hawk",
+            "hawk": [
+                { "key": "authId", "value": id, "type": "string" },
+                { "key": "authKey", "value": mask_value_if_needed(key, mask_secrets), "type": "string" },
+                { "key": "algorithm", "value": algorithm, "type": "string" },
+                { "key": "extraData", "value": ext, "type": "string" }
+            ]
+        })),
+        AuthConfig::Ntlm { username, password, domain, workstation } => Some(json!({
+            "type": "ntlm",
+            "ntlm": [
+                { "key": "username", "value": username, "type": "string" },
+                { "key": "password", "value": mask_value_if_needed(password, mask_secrets), "type": "string" },
+                { "key": "domain", "value": domain, "type": "string" },
+                { "key": "workstation", "value": workstation, "type": "string" }
+            ]
+        })),
     }
 }
 

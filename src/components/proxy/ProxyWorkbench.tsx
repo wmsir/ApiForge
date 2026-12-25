@@ -1,15 +1,16 @@
 import {
-  Activity, Download, Gauge, GitFork, Globe, Laptop, OctagonAlert, Pencil, Play,
+  Activity, Code2, Download, Gauge, GitFork, Globe, Laptop, OctagonAlert, Pencil, Play,
   Search, ShieldBan, ShieldCheck, Square, Trash2, Upload, Wifi,
 } from "lucide-react";
 import { useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
 import { fmt, type I18nDict, type Locale } from "../../i18n";
 import {
-  extractErrorMessage, proxyClearEntries, proxyGetCaInfo, proxyGetRules, proxyListEntries,
-  proxyRegenerateCa, proxyResolveBreakpoint, proxyReverseStatuses, proxySaveRules,
-  proxyStartEx, proxyStop, proxySyncReverseProxies, proxyToggleSystemProxy,
-  saveTextWithDialog, subscribeProxyBreakpoints,
+  extractErrorMessage, proxyClearEntries, proxyGetCaInfo, proxyGetRules, proxyInstallCa,
+  proxyListEntries, proxyRegenerateCa, proxyResolveBreakpoint, proxyResolveScript,
+  proxyReverseStatuses, proxySaveRules, proxyStartEx, proxyStop, proxySyncReverseProxies,
+  proxyToggleSystemProxy, saveTextWithDialog, subscribeProxyBreakpoints, subscribeProxyScriptEval,
 } from "../../services/tauriBridge";
+import { EMPTY_UPSTREAM_PROXY } from "../../types/protocols";
 import { EMPTY_PROXY_RULES } from "../../types/proxy";
 import type {
   BreakpointDecision, BreakpointPauseEvent, CaCertInfo, HttpRequestSpec, HttpResponseData,
@@ -17,6 +18,7 @@ import type {
 } from "../../types/api";
 import { parseHarToProxyEntries } from "../../utils/cryptoTools";
 import { exportProxyEntriesToHar } from "../../utils/harExport";
+import { executeProxyScript } from "../../utils/proxyScriptRunner";
 import { ProGateBanner } from "../ProGateBanner";
 import { ProxyBreakpointModal } from "./ProxyBreakpointModal";
 import { ProxyDetailInspector } from "./ProxyDetailInspector";
@@ -26,9 +28,10 @@ import { ProxyRewriteTab } from "./ProxyRewriteTab";
 import {
   ProxyBreakpointTab, ProxyGatewayTab, ProxyMirrorTab, ProxyThrottleTab,
 } from "./ProxyRulesTabs";
+import { ProxyScriptTab } from "./ProxyScriptTab";
 import { ProxyTrafficList } from "./ProxyTrafficList";
 
-type ProxyTab = "traffic" | "rewrite" | "breakpoint" | "mirror" | "gateway" | "throttle" | "reverse" | "cert";
+type ProxyTab = "traffic" | "rewrite" | "script" | "breakpoint" | "mirror" | "gateway" | "throttle" | "reverse" | "cert";
 
 interface ProxyWorkbenchProps {
   dict: I18nDict;
@@ -70,11 +73,16 @@ export function ProxyWorkbench(p: ProxyWorkbenchProps) {
     void proxyGetRules().then(setRules).catch(() => undefined);
     void proxyGetCaInfo().then(setCaInfo).catch(() => undefined);
     void proxyReverseStatuses().then(setRevStatuses).catch(() => undefined);
-    let unsub: (() => void) | null = null;
+    let unsubBp: (() => void) | null = null;
+    let unsubSc: (() => void) | null = null;
     void subscribeProxyBreakpoints((evt) => {
       setBpQueue((prev) => (prev.some((x) => x.id === evt.id) ? prev : [...prev, evt]));
-    }).then((fn) => { unsub = fn; });
-    return () => { unsub?.(); };
+    }).then((fn) => { unsubBp = fn; });
+    void subscribeProxyScriptEval((evt) => {
+      const res = executeProxyScript(evt);
+      void proxyResolveScript(res).catch(() => undefined);
+    }).then((fn) => { unsubSc = fn; });
+    return () => { unsubBp?.(); unsubSc?.(); };
   }, []);
 
   const searchFiltered = useMemo(() => {
@@ -165,6 +173,7 @@ export function ProxyWorkbench(p: ProxyWorkbenchProps) {
   const tabs: { id: ProxyTab; label: string; badge?: string | number; icon: typeof Activity }[] = [
     { id: "traffic", label: dict.proxyTabTraffic, badge: entries.length, icon: Activity },
     { id: "rewrite", label: dict.proxyTabRewrite, badge: rules.rewriteRules.filter((r) => r.enabled).length, icon: Pencil },
+    { id: "script", label: dict.tabScripts, badge: (rules.scriptRules ?? []).filter((r) => r.enabled).length, icon: Code2 },
     { id: "breakpoint", label: dict.proxyTabBreakpoint, badge: bpQueue.length > 0 ? `!${bpQueue.length}` : rules.breakpointRules.filter((r) => r.enabled).length, icon: OctagonAlert },
     { id: "mirror", label: dict.proxyTabMirror, badge: rules.mirrorRules.filter((r) => r.enabled).length, icon: GitFork },
     { id: "gateway", label: dict.proxyTabGateway, badge: rules.gatewayRules.filter((r) => r.enabled).length, icon: ShieldBan },
@@ -305,6 +314,7 @@ export function ProxyWorkbench(p: ProxyWorkbenchProps) {
       )}
 
       {tab === "rewrite" && <ProxyRewriteTab dict={dict} rules={rules.rewriteRules} onChange={(rewriteRules) => setRules({ ...rules, rewriteRules })} onSave={() => void saveBundle()} />}
+      {tab === "script" && <ProxyScriptTab dict={dict} locale={locale} rules={rules.scriptRules ?? []} onChange={(scriptRules) => setRules({ ...rules, scriptRules })} onSave={() => void saveBundle()} />}
       {tab === "mirror" && <ProxyMirrorTab dict={dict} rules={rules.mirrorRules} onChange={(mirrorRules) => setRules({ ...rules, mirrorRules })} onSave={() => void saveBundle()} />}
       {tab === "gateway" && <ProxyGatewayTab dict={dict} rules={rules.gatewayRules} onChange={(gatewayRules) => setRules({ ...rules, gatewayRules })} onSave={() => void saveBundle()} />}
       {tab === "breakpoint" && <ProxyBreakpointTab dict={dict} rules={rules.breakpointRules} pendingCount={bpQueue.length} onChange={(breakpointRules) => setRules({ ...rules, breakpointRules })} onSave={() => void saveBundle()} />}
@@ -312,10 +322,12 @@ export function ProxyWorkbench(p: ProxyWorkbenchProps) {
       {tab === "reverse" && <ProxyReverseTab dict={dict} rules={rules.reverseProxies} statuses={revStatuses} onChange={(reverseProxies) => setRules({ ...rules, reverseProxies })} onSync={() => void handleSyncReverse()} onNotify={onNotify} />}
       {tab === "cert" && (
         <ProxyCertAndMobileTab
-          dict={dict}
-          caInfo={caInfo}
-          proxyPort={status.running ? status.port : port}
+          dict={dict} caInfo={caInfo} proxyPort={status.running ? status.port : port}
           lanEnabled={status.running ? Boolean(status.lanEnabled) : lanEnabled}
+          upstreamProxy={rules.upstreamProxy ?? EMPTY_UPSTREAM_PROXY}
+          onUpstreamChange={(upstreamProxy) => setRules({ ...rules, upstreamProxy })}
+          onSaveUpstream={() => void saveBundle()}
+          onInstallCa={async () => { if (!requirePro()) return; try { onNotify(await proxyInstallCa()); } catch (err) { onNotify(extractErrorMessage(err)); } }}
           onRegenerate={async () => { if (!requirePro()) return; setCaInfo(await proxyRegenerateCa()); onNotify(dict.proxyCertRegenDone); }}
           onNotify={onNotify}
         />

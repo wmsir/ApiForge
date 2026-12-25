@@ -18,6 +18,7 @@ use crate::state::AppState;
 
 use super::dispatch_mcp::dispatch_mcp_command;
 use super::dispatch_pro::dispatch_pro_command;
+use super::dispatch_protocols::dispatch_protocol_command;
 use super::dispatch_workspace::dispatch_workspace_command;
 use super::{push_control_to_clients, ClientMap, RUNNER_PROGRESS_EVENT, STREAM_FRAME_EVENT};
 
@@ -328,21 +329,11 @@ pub(crate) async fn dispatch_command(
         }
 
         _ => {
-            if let Some(res) = dispatch_workspace_command(&state, cmd, &args) {
-                return res;
-            }
-            if let Some(res) =
-                dispatch_pro_command(Arc::clone(&state), Arc::clone(&clients), client_id, cmd, &args)
-                    .await
-            {
-                return res;
-            }
-            if let Some(res) = dispatch_mcp_command(state, clients, cmd, &args).await {
-                return res;
-            }
-            Err(ApiForgeError::InvalidInput(format!(
-                "unknown command: {cmd}"
-            )))
+            if let Some(res) = dispatch_workspace_command(&state, cmd, &args) { return res; }
+            if let Some(res) = dispatch_pro_command(Arc::clone(&state), Arc::clone(&clients), client_id, cmd, &args).await { return res; }
+            if let Some(res) = dispatch_protocol_command(Arc::clone(&state), Arc::clone(&clients), client_id, cmd, &args).await { return res; }
+            if let Some(res) = dispatch_mcp_command(state, clients, cmd, &args).await { return res; }
+            Err(ApiForgeError::InvalidInput(format!("unknown command: {cmd}")))
         }
     }
 }

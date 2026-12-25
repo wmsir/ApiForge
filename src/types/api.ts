@@ -9,6 +9,7 @@ import type {
 
 export * from "./runner";
 export * from "./proxy";
+export * from "./protocols";
 export type { Locale };
 
 export type ThemeMode = "light" | "eyecare" | "dark";
@@ -57,7 +58,10 @@ export type AuthConfig =
       header_prefix: string;
       in_location: "header" | "query";
       query_param: string;
-    };
+    }
+  | { type: "digest"; username: string; password: string; realm: string; algorithm: string }
+  | { type: "hawk"; id: string; key: string; algorithm: string; ext: string }
+  | { type: "ntlm"; username: string; password: string; domain: string; workstation: string };
 
 export interface OAuth2TokenRequest {
   tokenUrl: string;

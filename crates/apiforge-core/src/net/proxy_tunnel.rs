@@ -9,7 +9,9 @@ use crate::models::{KeyValueItem, ProxyTrafficEntry};
 use crate::models_proxy::ProxyRulesBundle;
 use crate::net::proxy_breakpoint::BreakpointManager;
 use crate::net::proxy_ca::ProxyCaManager;
+use crate::net::proxy_ca_install::build_upstream_proxy_client;
 use crate::net::proxy_http::{is_host_excluded, validate_connect_target, ParsedHttpRequest};
+use crate::net::proxy_script::ProxyScriptManager;
 use crate::net::redact::{now_ms, redact_header_value, sanitize_header_name, sanitize_header_value};
 
 const MAX_BUFFER: usize = 500;
@@ -25,28 +27,33 @@ pub(crate) struct ProxyContext {
     pub rules: Arc<RwLock<ProxyRulesBundle>>,
     pub ca: Arc<ProxyCaManager>,
     pub breakpoints: Arc<BreakpointManager>,
+    pub scripts: Arc<ProxyScriptManager>,
     pub mitm_enabled: bool,
     pub callback: Arc<dyn Fn(ProxyTrafficEntry) + Send + Sync>,
 }
 
 impl ProxyContext {
     pub fn is_excluded(&self, host: &str) -> bool {
-        self.exclude_hosts
-            .read()
-            .map(|patterns| is_host_excluded(host, &patterns))
-            .unwrap_or(false)
+        self.exclude_hosts.read().map(|p| is_host_excluded(host, &p)).unwrap_or(false)
     }
 
     pub fn snapshot_rules(&self) -> ProxyRulesBundle {
         self.rules.read().map(|g| g.clone()).unwrap_or_default()
     }
 
+    pub fn upstream_client(&self) -> reqwest::Client {
+        let up = self.snapshot_rules().upstream_proxy;
+        if up.enabled {
+            build_upstream_proxy_client(&up).unwrap_or_else(|_| self.client.clone())
+        } else {
+            self.client.clone()
+        }
+    }
+
     pub fn record(&self, entry: ProxyTrafficEntry) {
         if let Ok(mut q) = self.entries.lock() {
             q.push_front(entry.clone());
-            while q.len() > MAX_BUFFER {
-                q.pop_back();
-            }
+            while q.len() > MAX_BUFFER { q.pop_back(); }
         }
         (self.callback)(entry);
     }
@@ -97,25 +104,17 @@ pub(crate) async fn write_custom_response<S: AsyncWrite + Unpin>(
 pub(crate) async fn handle_connect_tunnel(
     mut stream: TcpStream,
     req: ParsedHttpRequest,
+    process_name: String,
     ctx: Arc<ProxyContext>,
 ) {
     let Some((host, _port)) = validate_connect_target(&req.target) else {
-        write_simple_response(&mut stream, 400, "Bad Request", "Invalid CONNECT host:port target.")
-            .await;
+        write_simple_response(&mut stream, 400, "Bad Request", "Invalid CONNECT host:port target.").await;
         return;
     };
-
     let excluded = ctx.is_excluded(&host);
-    let redacted_req_headers: Vec<KeyValueItem> = req
-        .headers
-        .iter()
-        .map(|(k, v)| KeyValueItem {
-            key: sanitize_header_name(k),
-            value: redact_header_value(k, &sanitize_header_value(v)),
-            enabled: true,
-        })
-        .filter(|h| !h.key.is_empty())
-        .collect();
+    let redacted_req_headers: Vec<KeyValueItem> = req.headers.iter().map(|(k, v)| KeyValueItem {
+        key: sanitize_header_name(k), value: redact_header_value(k, &sanitize_header_value(v)), enabled: true,
+    }).filter(|h| !h.key.is_empty()).collect();
 
     let started = Instant::now();
     let connect_res = tokio::time::timeout(CONNECT_TIMEOUT, TcpStream::connect(&req.target)).await;
@@ -124,94 +123,47 @@ pub(crate) async fn handle_connect_tunnel(
         Ok(Err(err)) => {
             let msg = format!("ApiForge CONNECT Upstream Error: {err}");
             write_simple_response(&mut stream, 502, "Bad Gateway", &msg).await;
-            if !excluded {
-                record_connect_error(&ctx, req.target, host, 502, started, redacted_req_headers, msg);
-            }
+            if !excluded { record_connect_error(&ctx, req.target, host, process_name, 502, started, redacted_req_headers, msg); }
             return;
         }
         Err(_) => {
             let msg = "ApiForge CONNECT Upstream Timeout (10s).".to_string();
             write_simple_response(&mut stream, 504, "Gateway Timeout", &msg).await;
-            if !excluded {
-                record_connect_error(&ctx, req.target, host, 504, started, redacted_req_headers, msg);
-            }
+            if !excluded { record_connect_error(&ctx, req.target, host, process_name, 504, started, redacted_req_headers, msg); }
             return;
         }
     };
 
-    if stream
-        .write_all(b"HTTP/1.1 200 Connection Established\r\n\r\n")
-        .await
-        .is_err()
-    {
-        return;
-    }
+    if stream.write_all(b"HTTP/1.1 200 Connection Established\r\n\r\n").await.is_err() { return; }
     let _ = stream.flush().await;
-
-    let pipelined_bytes = if !req.body.is_empty() && upstream.write_all(&req.body).await.is_ok() {
-        req.body.len() as u64
-    } else {
-        0
-    };
-
+    let pipelined_bytes = if !req.body.is_empty() && upstream.write_all(&req.body).await.is_ok() { req.body.len() as u64 } else { 0 };
     let (tx, rx) = copy_bidirectional_idle(&mut stream, &mut upstream, TUNNEL_IDLE_TIMEOUT).await;
     let total_tx = tx.saturating_add(pipelined_bytes);
-    let total_bytes = total_tx.saturating_add(rx) as usize;
-    let duration_ms = started.elapsed().as_millis() as u64;
-
     if !excluded {
         ctx.record(ProxyTrafficEntry {
-            id: uuid::Uuid::new_v4().to_string(),
-            timestamp_ms: now_ms(),
-            method: "CONNECT".to_string(),
-            url: req.target.clone(),
-            status: 200,
-            duration_ms,
+            id: uuid::Uuid::new_v4().to_string(), timestamp_ms: now_ms(), method: "CONNECT".into(),
+            url: req.target.clone(), status: 200, duration_ms: started.elapsed().as_millis() as u64,
             request_headers: redacted_req_headers,
-            response_headers: vec![KeyValueItem {
-                key: "X-Tunnel-Bytes".into(),
-                value: format!("tx={total_tx}B, rx={rx}B"),
-                enabled: true,
-            }],
+            response_headers: vec![KeyValueItem { key: "X-Tunnel-Bytes".into(), value: format!("tx={total_tx}B, rx={rx}B"), enabled: true }],
             request_body_preview: String::new(),
-            response_body_preview: format!(
-                "HTTPS CONNECT tunnel to {} (tx {} B, rx {} B)",
-                req.target, total_tx, rx
-            ),
-            size_bytes: total_bytes,
-            protocol: "https-tunnel".to_string(),
-            host,
-            content_type: "tunnel".to_string(),
-            tags: vec![],
+            response_body_preview: format!("HTTPS CONNECT tunnel to {} (tx {total_tx} B, rx {rx} B)", req.target),
+            size_bytes: total_tx.saturating_add(rx) as usize, protocol: "https-tunnel".into(), host,
+            content_type: "tunnel".into(), tags: vec![], process_name, ws_frames: vec![],
         });
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn record_connect_error(
-    ctx: &ProxyContext,
-    target: String,
-    host: String,
-    status: u16,
-    started: Instant,
-    request_headers: Vec<KeyValueItem>,
-    message: String,
+    ctx: &ProxyContext, target: String, host: String, process_name: String, status: u16,
+    started: Instant, request_headers: Vec<KeyValueItem>, message: String,
 ) {
     ctx.record(ProxyTrafficEntry {
-        id: uuid::Uuid::new_v4().to_string(),
-        timestamp_ms: now_ms(),
-        method: "CONNECT".to_string(),
-        url: target,
-        status,
-        duration_ms: started.elapsed().as_millis() as u64,
-        request_headers,
-        response_headers: vec![],
-        request_body_preview: String::new(),
-        response_body_preview: message,
-        size_bytes: 0,
-        protocol: "https-tunnel".to_string(),
-        host,
-        content_type: "text/plain".to_string(),
-        tags: vec![],
+        id: uuid::Uuid::new_v4().to_string(), timestamp_ms: now_ms(), method: "CONNECT".into(),
+        url: target, status, duration_ms: started.elapsed().as_millis() as u64,
+        request_headers, response_headers: vec![], request_body_preview: String::new(),
+        response_body_preview: message, size_bytes: 0, protocol: "https-tunnel".into(), host,
+        content_type: "text/plain".into(), tags: vec![], process_name, ws_frames: vec![],
     });
 }
 

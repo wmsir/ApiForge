@@ -55,23 +55,38 @@ pub enum AuthConfig {
         #[serde(default = "default_jwt_query_param")]
         query_param: String,
     },
+    Digest {
+        username: String,
+        password: String,
+        #[serde(default)]
+        realm: String,
+        #[serde(default = "default_digest_alg")]
+        algorithm: String,
+    },
+    Hawk {
+        id: String,
+        key: String,
+        #[serde(default = "default_hawk_alg")]
+        algorithm: String,
+        #[serde(default)]
+        ext: String,
+    },
+    Ntlm {
+        username: String,
+        password: String,
+        #[serde(default)]
+        domain: String,
+        #[serde(default)]
+        workstation: String,
+    },
 }
 
-fn default_header_loc() -> String {
-    "header".to_string()
-}
-
-fn default_jwt_alg() -> String {
-    "HS256".to_string()
-}
-
-fn default_jwt_prefix() -> String {
-    "Bearer".to_string()
-}
-
-fn default_jwt_query_param() -> String {
-    "token".to_string()
-}
+fn default_header_loc() -> String { "header".to_string() }
+fn default_jwt_alg() -> String { "HS256".to_string() }
+fn default_jwt_prefix() -> String { "Bearer".to_string() }
+fn default_jwt_query_param() -> String { "token".to_string() }
+fn default_digest_alg() -> String { "MD5".to_string() }
+fn default_hawk_alg() -> String { "sha256".to_string() }
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default, PartialEq, Eq)]
 #[serde(tag = "mode", rename_all = "snake_case")]

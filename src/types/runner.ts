@@ -1,4 +1,5 @@
 import type { AssertionResult, AuthConfig, EnvVariable, HttpRequestSpec, KeyValueItem } from "./api";
+import type { CapturedWsFrame } from "./protocols";
 
 export type ExtractorSource = "json_path" | "header" | "regex";
 
@@ -150,6 +151,8 @@ export interface ProxyTrafficEntry {
   host?: string;
   contentType?: string;
   tags?: string[];
+  processName?: string;
+  wsFrames?: CapturedWsFrame[];
 }
 
 export interface ProxyStatus {

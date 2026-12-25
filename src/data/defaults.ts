@@ -133,7 +133,7 @@ export const DEFAULT_MOCK_RULES: MockRule[] = [
     status: 200,
     delayMs: 0,
     headers: [{ key: "Content-Type", value: "application/json", enabled: true }],
-    body: '{"status":"ok","service":"apiforge-mock","version":"0.2.6"}',
+    body: '{"status":"ok","service":"apiforge-mock","version":"0.2.7"}',
     enabled: true,
     hitCount: 0,
   },

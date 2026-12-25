@@ -123,7 +123,7 @@ export function buildDevicePingPayload(
   )
     .trim()
     .slice(0, 24);
-  const fallbackVer = typeof __APP_VERSION__ !== "undefined" ? __APP_VERSION__ : "0.2.6";
+  const fallbackVer = typeof __APP_VERSION__ !== "undefined" ? __APP_VERSION__ : "0.2.7";
   return {
     appKey: "apiforge",
     deviceId,

@@ -227,9 +227,16 @@ fn append_md_auth(md: &mut String, auth: &AuthConfig, mask_secrets: bool) {
             ));
         }
         AuthConfig::JwtBearer { algorithm, in_location, .. } => {
-            md.push_str(&format!(
-                "**Auth**: JWT Bearer (`{algorithm}` in `{in_location}`)\n\n"
-            ));
+            md.push_str(&format!("**Auth**: JWT Bearer (`{algorithm}` in `{in_location}`)\n\n"));
+        }
+        AuthConfig::Digest { username, algorithm, .. } => {
+            md.push_str(&format!("**Auth**: Digest `{algorithm}` (`{username}`)\n\n"));
+        }
+        AuthConfig::Hawk { id, algorithm, .. } => {
+            md.push_str(&format!("**Auth**: Hawk `{algorithm}` (`{id}`)\n\n"));
+        }
+        AuthConfig::Ntlm { username, domain, .. } => {
+            md.push_str(&format!("**Auth**: NTLM (`{domain}\\{username}`)\n\n"));
         }
     }
 }

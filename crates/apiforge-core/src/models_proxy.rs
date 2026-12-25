@@ -1,6 +1,9 @@
 use serde::{Deserialize, Serialize};
 
 use crate::models::KeyValueItem;
+pub use crate::net::proxy_ca_install::UpstreamProxyConfig;
+pub use crate::net::proxy_script::{ProxyScriptEvalEvent, ProxyScriptEvalResult, ProxyScriptRule};
+pub use crate::net::proxy_ws_capture::CapturedWsFrame;
 
 fn default_true() -> bool {
     true
@@ -249,6 +252,10 @@ pub struct ProxyRulesBundle {
     pub throttle: ThrottleConfig,
     #[serde(default)]
     pub reverse_proxies: Vec<ReverseProxyRule>,
+    #[serde(default)]
+    pub script_rules: Vec<ProxyScriptRule>,
+    #[serde(default)]
+    pub upstream_proxy: UpstreamProxyConfig,
 }
 
 impl ProxyRulesBundle {
@@ -257,7 +264,9 @@ impl ProxyRulesBundle {
             + self.mirror_rules.iter().filter(|r| r.enabled).count()
             + self.gateway_rules.iter().filter(|r| r.enabled).count()
             + self.breakpoint_rules.iter().filter(|r| r.enabled).count()
+            + self.script_rules.iter().filter(|r| r.enabled).count()
             + usize::from(self.throttle.enabled)
+            + usize::from(self.upstream_proxy.enabled)
     }
 }
 
@@ -295,6 +304,10 @@ pub struct ProxyTrafficEntry {
     pub content_type: String,
     #[serde(default)]
     pub tags: Vec<String>,
+    #[serde(default)]
+    pub process_name: String,
+    #[serde(default)]
+    pub ws_frames: Vec<CapturedWsFrame>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

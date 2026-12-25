@@ -18,6 +18,7 @@ import type { HttpRequestSpec, HttpResponseData, ProxyTrafficEntry } from "../..
 import { formatHexDump } from "../../utils/cryptoTools";
 import { buildCurlClient } from "../../utils/curl";
 import { formatBytes, formatMs, parseAndFormatJson } from "../../utils/format";
+import { decodeProtobufWireToJson } from "../../utils/protobufDecode";
 import { CodeSnippetModal } from "../http/CodeSnippetModal";
 
 interface ProxyDetailInspectorProps {
@@ -61,7 +62,7 @@ export function ProxyDetailInspector({
   onPinForDiff,
   onQuickRule,
 }: ProxyDetailInspectorProps) {
-  const [tab, setTab] = useState<"response" | "request" | "hex" | "overview">("response");
+  const [tab, setTab] = useState<"response" | "request" | "hex" | "proto" | "ws" | "overview">("response");
   const [copiedCurl, setCopiedCurl] = useState(false);
   const [showCode, setShowCode] = useState(false);
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -76,6 +77,13 @@ export function ProxyDetailInspector({
     () => (entry?.responseBodyPreview ? parseAndFormatJson(entry.responseBodyPreview).formatted : ""),
     [entry?.responseBodyPreview]
   );
+  const protoDecoded = useMemo(() => {
+    if (!entry || tab !== "proto") return "";
+    const raw = entry.responseBodyPreview || entry.requestBodyPreview || "";
+    if (!raw) return dict.emptyValue;
+    const res = decodeProtobufWireToJson(raw);
+    return res.ok ? (res.json ?? dict.emptyValue) : (res.error ?? dict.emptyValue);
+  }, [entry, tab, dict.emptyValue]);
   const hexOutput = useMemo(() => {
     if (!entry || tab !== "hex") return "";
     const reqHex = entry.requestBodyPreview ? `# Request\n${formatHexDump(entry.requestBodyPreview)}\n\n` : "";
@@ -205,11 +213,15 @@ export function ProxyDetailInspector({
         )}
       </div>
 
-      <div className="flex items-center gap-1 border-b border-slate-800 pb-1.5">
+      <div className="flex items-center gap-1 border-b border-slate-800 pb-1.5 flex-wrap">
         {([
           { id: "response", label: `${dict.proxyTabResponse} (${entry.responseHeaders.length})` },
           { id: "request", label: `${dict.proxyTabRequest} (${entry.requestHeaders.length})` },
           { id: "hex", label: dict.proxyHexView },
+          { id: "proto", label: "Protobuf" },
+          ...(entry.wsFrames && entry.wsFrames.length > 0
+            ? [{ id: "ws" as const, label: `WS (${entry.wsFrames.length})` }]
+            : []),
           { id: "overview", label: dict.proxyOverviewTab },
         ] as const).map((t) => (
           <button
@@ -271,10 +283,34 @@ export function ProxyDetailInspector({
         </pre>
       )}
 
+      {tab === "proto" && (
+        <pre className="p-2.5 rounded border border-slate-800 bg-slate-950 font-mono text-[11px] text-sky-300 overflow-auto max-h-96 whitespace-pre-wrap break-all">
+          {protoDecoded}
+        </pre>
+      )}
+
+      {tab === "ws" && (
+        <div className="space-y-1.5 max-h-96 overflow-auto font-mono text-[11px]">
+          {(entry.wsFrames ?? []).map((f, idx) => (
+            <div key={idx} className="p-2 rounded border border-slate-800 bg-slate-950 space-y-0.5">
+              <div className="flex items-center gap-2 text-[10px]">
+                <span className={f.direction === "client" ? "text-indigo-400 font-semibold" : "text-emerald-400 font-semibold"}>
+                  {f.direction === "client" ? "↑ CLIENT" : "↓ SERVER"}
+                </span>
+                <span className="text-slate-400">{f.opcode}</span>
+                <span className="text-slate-500">{f.sizeBytes} B</span>
+              </div>
+              <pre className="text-slate-200 whitespace-pre-wrap break-all">{f.payload || dict.emptyValue}</pre>
+            </div>
+          ))}
+        </div>
+      )}
+
       {tab === "overview" && (
         <div className="p-3 rounded-lg border border-slate-800 bg-slate-950 font-mono text-[11px] space-y-1.5 text-slate-300">
           <div><span className="text-slate-500">URL:</span> <span className="break-all">{entry.url}</span></div>
           <div><span className="text-slate-500">Host:</span> {entry.host || "-"}</div>
+          <div><span className="text-slate-500">Client/Process:</span> {entry.processName || "-"}</div>
           <div><span className="text-slate-500">Protocol:</span> {entry.protocol || "http"}</div>
           <div><span className="text-slate-500">Status:</span> HTTP {entry.status}</div>
           <div><span className="text-slate-500">Content-Type:</span> {entry.contentType || "-"}</div>

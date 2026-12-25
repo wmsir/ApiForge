@@ -44,13 +44,21 @@ export function ProxyTrafficList({
   const [methodFilter, setMethodFilter] = useState<(typeof METHODS)[number]>("ALL");
   const [statusFilter, setStatusFilter] = useState<(typeof STATUS_GROUPS)[number]>("ALL");
   const [typeFilter, setTypeFilter] = useState<(typeof TYPES)[number]>("ALL");
+  const [processFilter, setProcessFilter] = useState("ALL");
   const [onlyBookmarked, setOnlyBookmarked] = useState(false);
   const [viewMode, setViewMode] = useState<"flat" | "tree">("flat");
   const [collapsedHosts, setCollapsedHosts] = useState<Set<string>>(() => new Set());
 
+  const processOptions = useMemo(() => {
+    const set = new Set<string>();
+    for (const e of entries) if (e.processName) set.add(e.processName);
+    return Array.from(set).sort();
+  }, [entries]);
+
   const filtered = useMemo(() => {
     return entries.filter((e) => {
       if (onlyBookmarked && !bookmarks.has(e.id)) return false;
+      if (processFilter !== "ALL" && (e.processName || "") !== processFilter) return false;
       if (methodFilter !== "ALL" && e.method.toUpperCase() !== methodFilter) return false;
       if (statusFilter !== "ALL") {
         const cls = Math.floor(e.status / 100);
@@ -65,7 +73,7 @@ export function ProxyTrafficList({
       }
       return true;
     });
-  }, [entries, onlyBookmarked, bookmarks, methodFilter, statusFilter, typeFilter]);
+  }, [entries, onlyBookmarked, bookmarks, processFilter, methodFilter, statusFilter, typeFilter]);
 
   const groupedByHost = useMemo(() => {
     const map = new Map<string, ProxyTrafficEntry[]>();
@@ -115,6 +123,11 @@ export function ProxyTrafficList({
           {entry.status}
         </span>
         <span className="font-mono truncate flex-1">{entry.url}</span>
+        {entry.processName && (
+          <span className="text-[9px] font-mono px-1 py-0.5 rounded bg-slate-900 border border-slate-700 text-sky-300 shrink-0 max-w-24 truncate">
+            {entry.processName}
+          </span>
+        )}
         {(entry.tags ?? []).slice(0, 2).map((t) => (
           <span key={t} className={`text-[9px] font-mono uppercase px-1 py-0.5 rounded border shrink-0 ${tagStyle(t)}`}>
             {t}
@@ -158,6 +171,16 @@ export function ProxyTrafficList({
         >
           {TYPES.map((t) => <option key={t} value={t} className="bg-slate-900">{t}</option>)}
         </select>
+        {processOptions.length > 0 && (
+          <select
+            value={processFilter}
+            onChange={(e) => setProcessFilter(e.target.value)}
+            className="px-1.5 py-0.5 rounded border border-slate-800 bg-slate-950 text-sky-300 font-mono outline-none max-w-28"
+          >
+            <option value="ALL" className="bg-slate-900">App: ALL</option>
+            {processOptions.map((p) => <option key={p} value={p} className="bg-slate-900">{p}</option>)}
+          </select>
+        )}
         <button
           type="button"
           onClick={() => setOnlyBookmarked((v) => !v)}

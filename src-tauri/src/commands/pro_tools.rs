@@ -7,13 +7,14 @@ use tauri::{AppHandle, Emitter, State};
 use crate::error::ApiForgeError;
 use crate::models::{
     BenchmarkConfig, BenchmarkProgress, BenchmarkReport, BreakpointDecision, BreakpointPauseEvent,
-    CaCertInfo, MockRule, MockServerStatus, ProxyRulesBundle, ProxyStartOptions, ProxyStatus,
-    ProxyTrafficEntry, ReverseProxyRule, ReverseProxyRuntimeStatus,
+    CaCertInfo, MockRule, MockServerStatus, ProxyRulesBundle, ProxyScriptEvalResult,
+    ProxyStartOptions, ProxyStatus, ProxyTrafficEntry, ReverseProxyRule, ReverseProxyRuntimeStatus,
 };
 use crate::state::AppState;
 
 pub const PROXY_ENTRY_EVENT: &str = "apiforge://proxy-entry";
 pub const PROXY_BREAKPOINT_EVENT: &str = "apiforge://proxy-breakpoint";
+pub const PROXY_SCRIPT_EVAL_EVENT: &str = "apiforge://proxy-script-eval";
 pub const MOCK_HIT_EVENT: &str = "apiforge://mock-hit";
 
 #[derive(Debug, Clone, Serialize)]
@@ -53,6 +54,10 @@ pub async fn proxy_start_ex(
     let bp_handle = app.clone();
     state.proxy.set_breakpoint_callback(move |evt| {
         let _ = bp_handle.emit(PROXY_BREAKPOINT_EVENT, evt);
+    });
+    let sc_handle = app.clone();
+    state.proxy.set_script_callback(move |evt| {
+        let _ = sc_handle.emit(PROXY_SCRIPT_EVAL_EVENT, evt);
     });
     let handle = app.clone();
     state
@@ -111,6 +116,17 @@ pub fn proxy_regenerate_ca(state: State<'_, AppState>) -> Result<CaCertInfo, Api
 }
 
 #[tauri::command]
+pub fn proxy_install_ca(state: State<'_, AppState>) -> Result<String, ApiForgeError> {
+    state.license.require_pro(&["proxy_install_ca"])?;
+    state.proxy.install_ca()
+}
+
+#[tauri::command]
+pub fn proxy_resolve_script(state: State<'_, AppState>, result: ProxyScriptEvalResult) -> bool {
+    state.proxy.resolve_script(result)
+}
+
+#[tauri::command]
 pub fn proxy_toggle_system_proxy(
     state: State<'_, AppState>,
     enabled: bool,
@@ -148,6 +164,10 @@ pub async fn proxy_sync_reverse_proxies(
     let bp_handle = app.clone();
     state.proxy.set_breakpoint_callback(move |evt| {
         let _ = bp_handle.emit(PROXY_BREAKPOINT_EVENT, evt);
+    });
+    let sc_handle = app.clone();
+    state.proxy.set_script_callback(move |evt| {
+        let _ = sc_handle.emit(PROXY_SCRIPT_EVAL_EVENT, evt);
     });
     let handle = app.clone();
     state

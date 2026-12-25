@@ -10,6 +10,10 @@ use crate::models::{
     KeyValueItem,
 };
 use crate::net::assertions::{assertions_need_json, evaluate_assertions_with_json};
+use crate::net::auth_extra::{
+    build_digest_auth_header, build_hawk_auth_header, build_ntlm_type1_header,
+    build_ntlm_type3_header,
+};
 use crate::net::aws_sigv4::{sign_aws_sigv4, AwsSigV4Credentials};
 use crate::net::cookie_jar::{parse_response_cookies, CookieJar};
 use crate::net::extractors::evaluate_extractors_with_json;
@@ -124,7 +128,15 @@ pub fn prepare_request(resolved: &HttpRequestSpec) -> Result<PreparedHttpRequest
         {
             let jwt = sign_jwt_hs256(secret, payload);
             let formatted = if header_prefix.trim().is_empty() { jwt } else { format!("{} {jwt}", header_prefix.trim()) };
-            if let Ok(val) = HeaderValue::from_str(&formatted) {
+            if let Ok(val) = HeaderValue::from_str(&formatted) { headers.insert(AUTHORIZATION, val); }
+        }
+        AuthConfig::Hawk { id, key, algorithm, ext } if !id.trim().is_empty() && !key.is_empty() => {
+            if let Ok(hdr) = build_hawk_auth_header(id, key, algorithm, method.as_str(), parsed_url.as_str(), ext) {
+                if let Ok(val) = HeaderValue::from_str(&hdr) { headers.insert(AUTHORIZATION, val); }
+            }
+        }
+        AuthConfig::Ntlm { domain, workstation, .. } => {
+            if let Ok(val) = HeaderValue::from_str(&build_ntlm_type1_header(domain, workstation)) {
                 headers.insert(AUTHORIZATION, val);
             }
         }
@@ -134,52 +146,32 @@ pub fn prepare_request(resolved: &HttpRequestSpec) -> Result<PreparedHttpRequest
     let body = match &resolved.body {
         BodyConfig::None => None,
         BodyConfig::Json { content } => {
-            if !headers.contains_key(CONTENT_TYPE) {
-                headers.insert(CONTENT_TYPE, HeaderValue::from_static("application/json"));
-            }
+            if !headers.contains_key(CONTENT_TYPE) { headers.insert(CONTENT_TYPE, HeaderValue::from_static("application/json")); }
             Some(content.as_bytes().to_vec())
         }
         BodyConfig::Raw { content, content_type } => {
             if !headers.contains_key(CONTENT_TYPE) && !content_type.trim().is_empty() {
-                if let Ok(val) = HeaderValue::from_str(content_type.trim()) {
-                    headers.insert(CONTENT_TYPE, val);
-                }
+                if let Ok(val) = HeaderValue::from_str(content_type.trim()) { headers.insert(CONTENT_TYPE, val); }
             }
             Some(content.as_bytes().to_vec())
         }
         BodyConfig::Form { fields } => {
-            if !headers.contains_key(CONTENT_TYPE) {
-                headers.insert(
-                    CONTENT_TYPE,
-                    HeaderValue::from_static("application/x-www-form-urlencoded"),
-                );
-            }
-            let mut serializer = url::form_urlencoded::Serializer::new(String::new());
-            for f in fields.iter().filter(|f| f.enabled && !f.key.trim().is_empty()) {
-                serializer.append_pair(&f.key, &f.value);
-            }
-            Some(serializer.finish().into_bytes())
+            if !headers.contains_key(CONTENT_TYPE) { headers.insert(CONTENT_TYPE, HeaderValue::from_static("application/x-www-form-urlencoded")); }
+            let mut ser = url::form_urlencoded::Serializer::new(String::new());
+            for f in fields.iter().filter(|f| f.enabled && !f.key.trim().is_empty()) { ser.append_pair(&f.key, &f.value); }
+            Some(ser.finish().into_bytes())
         }
         BodyConfig::Multipart { fields } => {
             let (ct, bytes) = build_multipart_body(fields)?;
-            if let Ok(val) = HeaderValue::from_str(&ct) {
-                headers.insert(CONTENT_TYPE, val);
-            }
+            if let Ok(val) = HeaderValue::from_str(&ct) { headers.insert(CONTENT_TYPE, val); }
             Some(bytes)
         }
         BodyConfig::Graphql { query, variables } => {
-            if !headers.contains_key(CONTENT_TYPE) {
-                headers.insert(CONTENT_TYPE, HeaderValue::from_static("application/json"));
-            }
-            let vars_val: serde_json::Value = if variables.trim().is_empty() {
-                serde_json::json!({})
-            } else {
-                serde_json::from_str(variables).map_err(|e| {
-                    ApiForgeError::InvalidInput(format!("invalid GraphQL variables JSON: {e}"))
-                })?
+            if !headers.contains_key(CONTENT_TYPE) { headers.insert(CONTENT_TYPE, HeaderValue::from_static("application/json")); }
+            let vars_val: serde_json::Value = if variables.trim().is_empty() { serde_json::json!({}) } else {
+                serde_json::from_str(variables).map_err(|e| ApiForgeError::InvalidInput(format!("invalid GraphQL variables JSON: {e}")))?
             };
-            let payload = serde_json::json!({ "query": query, "variables": vars_val });
-            Some(payload.to_string().into_bytes())
+            Some(serde_json::json!({ "query": query, "variables": vars_val }).to_string().into_bytes())
         }
     };
 
@@ -236,6 +228,7 @@ pub async fn execute_http_request_with_client(
     max_body_bytes: usize,
 ) -> Result<HttpResponseData, ApiForgeError> {
     let resolved = interpolate_request(spec, env_vars);
+    let auth_for_challenge = resolved.auth.clone();
     let use_cookie_jar = resolved.use_cookie_jar;
     let mut prepared = if matches!(resolved.body, BodyConfig::Multipart { .. }) {
         tokio::task::spawn_blocking(move || prepare_request(&resolved))
@@ -248,20 +241,39 @@ pub async fn execute_http_request_with_client(
     if use_cookie_jar && !prepared.headers.contains_key(COOKIE) {
         if let Some(jar) = cookie_jar {
             if let Some(cookie_hdr) = jar.cookie_header_for_url(&prepared.url, now_ms()) {
-                if let Ok(val) = HeaderValue::from_str(&cookie_hdr) {
-                    prepared.headers.insert(COOKIE, val);
-                }
+                if let Ok(val) = HeaderValue::from_str(&cookie_hdr) { prepared.headers.insert(COOKIE, val); }
             }
         }
     }
 
     let sent_method = prepared.method.as_str().to_string();
     let request_url_str = prepared.url.to_string();
-    let sent_headers = redact_header_map(&prepared.headers);
-
+    let challenge_mode = matches!(auth_for_challenge, AuthConfig::Digest { .. } | AuthConfig::Ntlm { .. });
     let started = Instant::now();
-    let response = prepared.into_builder(client).send().await
+    let mut response = prepared.to_builder(client).send().await
         .map_err(|e| ApiForgeError::Http(e.to_string()))?;
+    if response.status().as_u16() == 401 && challenge_mode {
+        if let Some(www_auth) = response.headers().get("www-authenticate").and_then(|v| v.to_str().ok()).map(ToOwned::to_owned) {
+            let next_auth = match &auth_for_challenge {
+                AuthConfig::Digest { username, password, .. } => {
+                    let uri = prepared.url.path().to_string() + &prepared.url.query().map(|q| format!("?{q}")).unwrap_or_default();
+                    build_digest_auth_header(&www_auth, &sent_method, &uri, username, password).ok()
+                }
+                AuthConfig::Ntlm { username, password, domain, workstation } => {
+                    let tok = www_auth.split_whitespace().nth(1).unwrap_or("");
+                    build_ntlm_type3_header(tok, username, password, domain, workstation).ok()
+                }
+                _ => None,
+            };
+            if let Some(hdr) = next_auth {
+                if let Ok(val) = HeaderValue::from_str(&hdr) {
+                    prepared.headers.insert(AUTHORIZATION, val);
+                    response = prepared.to_builder(client).send().await.map_err(|e| ApiForgeError::Http(e.to_string()))?;
+                }
+            }
+        }
+    }
+    let sent_headers = redact_header_map(&prepared.headers);
 
     let status_code = response.status();
     let status = status_code.as_u16();
@@ -275,16 +287,10 @@ pub async fn execute_http_request_with_client(
     let mut raw_headers = Vec::with_capacity(response.headers().len());
     let mut redacted_headers = Vec::with_capacity(response.headers().len());
     for (k, v) in response.headers() {
-        let key = k.as_str().to_string();
-        let val = v.to_str().unwrap_or("").to_string();
-        redacted_headers.push(KeyValueItem {
-            value: redact_header_value(&key, &val),
-            key: key.clone(),
-            enabled: true,
-        });
+        let (key, val) = (k.as_str().to_string(), v.to_str().unwrap_or("").to_string());
+        redacted_headers.push(KeyValueItem { value: redact_header_value(&key, &val), key: key.clone(), enabled: true });
         raw_headers.push(KeyValueItem { key, value: val, enabled: true });
     }
-
     let capture_now = now_ms();
     let cookies = if use_cookie_jar {
         match cookie_jar {
@@ -294,25 +300,13 @@ pub async fn execute_http_request_with_client(
     } else {
         parse_response_cookies(&response_url, &raw_headers, capture_now)
     };
-
     let (bytes, truncated) = read_response_body_capped(response, max_body_bytes).await?;
-    let duration_ms = started.elapsed().as_millis() as u64;
-    let size_bytes = bytes.len();
-    let body = String::from_utf8(bytes)
-        .unwrap_or_else(|e| String::from_utf8_lossy(e.as_bytes()).into_owned());
-
-    let needs_json = assertions_need_json(&spec.assertions)
-        || spec.extractors.iter().any(|e| {
-            e.enabled && e.source == ExtractorSource::JsonPath && !e.expression.trim().is_empty()
-        });
-    let parsed_json: Option<serde_json::Value> =
-        needs_json.then(|| serde_json::from_str(&body).ok()).flatten();
-    let assertions = evaluate_assertions_with_json(
-        &spec.assertions, status, duration_ms, &raw_headers, &body, parsed_json.as_ref(),
-    );
-    let extracted_vars = evaluate_extractors_with_json(
-        &spec.extractors, &raw_headers, &body, parsed_json.as_ref(),
-    );
+    let (duration_ms, size_bytes) = (started.elapsed().as_millis() as u64, bytes.len());
+    let body = String::from_utf8(bytes).unwrap_or_else(|e| String::from_utf8_lossy(e.as_bytes()).into_owned());
+    let needs_json = assertions_need_json(&spec.assertions) || spec.extractors.iter().any(|e| e.enabled && e.source == ExtractorSource::JsonPath && !e.expression.trim().is_empty());
+    let parsed_json: Option<serde_json::Value> = needs_json.then(|| serde_json::from_str(&body).ok()).flatten();
+    let assertions = evaluate_assertions_with_json(&spec.assertions, status, duration_ms, &raw_headers, &body, parsed_json.as_ref());
+    let extracted_vars = evaluate_extractors_with_json(&spec.extractors, &raw_headers, &body, parsed_json.as_ref());
 
     Ok(HttpResponseData {
         status, status_text, duration_ms, size_bytes, headers: redacted_headers, body,

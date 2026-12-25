@@ -1,6 +1,7 @@
 mod dispatch;
 mod dispatch_mcp;
 mod dispatch_pro;
+mod dispatch_protocols;
 mod dispatch_workspace;
 
 use std::collections::{HashMap, VecDeque};
@@ -17,8 +18,10 @@ use crate::state::AppState;
 pub const MAX_CONTROL_QUEUE: usize = 4096;
 pub const RUNNER_PROGRESS_EVENT: &str = "apiforge://runner-progress";
 pub const STREAM_FRAME_EVENT: &str = "apiforge://stream-frame";
+pub const SOCKET_FRAME_EVENT: &str = "apiforge://socket-frame";
 pub const PROXY_ENTRY_EVENT: &str = "apiforge://proxy-entry";
 pub const PROXY_BREAKPOINT_EVENT: &str = "apiforge://proxy-breakpoint";
+pub const PROXY_SCRIPT_EVAL_EVENT: &str = "apiforge://proxy-script-eval";
 pub const MOCK_HIT_EVENT: &str = "apiforge://mock-hit";
 pub const BENCHMARK_PROGRESS_EVENT: &str = "apiforge://benchmark-progress";
 pub const MCP_AUDIT_EVENT: &str = "apiforge://mcp-audit";

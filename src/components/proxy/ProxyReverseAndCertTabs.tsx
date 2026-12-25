@@ -2,8 +2,9 @@ import { Copy, Download, Plus, RefreshCw, Save, ShieldCheck, Smartphone, Trash2 
 import { useMemo } from "react";
 import { fmt, type I18nDict } from "../../i18n";
 import { copyTextToClipboard, extractErrorMessage, saveTextWithDialog } from "../../services/tauriBridge";
-import type { CaCertInfo, ReverseProxyRule, ReverseProxyRuntimeStatus } from "../../types/api";
+import type { CaCertInfo, ReverseProxyRule, ReverseProxyRuntimeStatus, UpstreamProxyConfig } from "../../types/api";
 import { generateQrSvg } from "../../utils/qrCode";
+import { ProxyUpstreamSection } from "./ProxyUpstreamSection";
 
 export function ProxyReverseTab({
   dict,
@@ -125,6 +126,10 @@ export function ProxyCertAndMobileTab({
   caInfo,
   proxyPort,
   lanEnabled,
+  upstreamProxy,
+  onUpstreamChange,
+  onSaveUpstream,
+  onInstallCa,
   onRegenerate,
   onNotify,
 }: {
@@ -132,6 +137,10 @@ export function ProxyCertAndMobileTab({
   caInfo: CaCertInfo | null;
   proxyPort: number;
   lanEnabled: boolean;
+  upstreamProxy: UpstreamProxyConfig;
+  onUpstreamChange: (next: UpstreamProxyConfig) => void;
+  onSaveUpstream: () => void;
+  onInstallCa: () => Promise<void>;
   onRegenerate: () => Promise<void>;
   onNotify: (msg: string) => void;
 }) {
@@ -160,14 +169,23 @@ export function ProxyCertAndMobileTab({
   const linuxCmd = `sudo cp "${caInfo.certPath}" /usr/local/share/ca-certificates/apiforge-ca.crt && sudo update-ca-certificates`;
 
   return (
-    <div className="flex-1 overflow-y-auto p-4 grid grid-cols-1 lg:grid-cols-2 gap-4 text-xs">
+    <div className="flex-1 overflow-y-auto p-4 space-y-4 text-xs">
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
       <div className="p-4 rounded-xl border border-slate-800 bg-slate-900/60 space-y-3">
-        <div className="flex items-center justify-between gap-2">
+        <div className="flex items-center justify-between gap-2 flex-wrap">
           <div className="flex items-center gap-2 font-semibold text-slate-100">
             <ShieldCheck className="w-4 h-4 text-emerald-400" />
             <span>{dict.proxyCertTitle}</span>
           </div>
-          <div className="flex items-center gap-1.5">
+          <div className="flex items-center gap-1.5 flex-wrap">
+            <button
+              type="button"
+              onClick={() => void onInstallCa()}
+              className="px-2.5 py-1 rounded-md bg-emerald-600 hover:bg-emerald-500 text-white font-semibold inline-flex items-center gap-1 cursor-pointer"
+            >
+              <ShieldCheck className="w-3.5 h-3.5" />
+              <span>{dict.proxyCertInstallBtn}</span>
+            </button>
             <button
               type="button"
               onClick={() => void handleExportPem()}
@@ -253,6 +271,8 @@ export function ProxyCertAndMobileTab({
           </div>
         </div>
       </div>
+      </div>
+      <ProxyUpstreamSection dict={dict} config={upstreamProxy} onChange={onUpstreamChange} onSave={onSaveUpstream} />
     </div>
   );
 }

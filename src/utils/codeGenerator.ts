@@ -155,6 +155,12 @@ function prepareRequest(req: HttpRequestSpec, vars: EnvVariable[], maskSecrets: 
   } else if (resolved.auth.type === "jwt_bearer" && resolved.auth.in_location !== "query") {
     const pfx = resolved.auth.header_prefix.trim() || "Bearer";
     headers.push({ key: "Authorization", value: `${pfx} <JWT_SIGNED_AT_RUNTIME>`, enabled: true });
+  } else if (resolved.auth.type === "digest") {
+    headers.push({ key: "Authorization", value: `Digest username="${resolved.auth.username}", response="<DIGEST_CHALLENGE>"`, enabled: true });
+  } else if (resolved.auth.type === "hawk") {
+    headers.push({ key: "Authorization", value: `Hawk id="${resolved.auth.id}", mac="<HAWK_SIGNED_AT_RUNTIME>"`, enabled: true });
+  } else if (resolved.auth.type === "ntlm") {
+    headers.push({ key: "Authorization", value: `NTLM <NEGOTIATE_FOR_${resolved.auth.username || "USER"}>`, enabled: true });
   }
 
   let bodyText = "";

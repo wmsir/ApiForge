@@ -200,6 +200,18 @@ pub fn interpolate_request(req: &HttpRequestSpec, vars: &[EnvVariable]) -> HttpR
             in_location: in_location.clone(),
             query_param: interpolate_text(query_param, vars),
         },
+        AuthConfig::Digest { username, password, realm, algorithm } => AuthConfig::Digest {
+            username: interpolate_text(username, vars), password: interpolate_text(password, vars),
+            realm: interpolate_text(realm, vars), algorithm: algorithm.clone(),
+        },
+        AuthConfig::Hawk { id, key, algorithm, ext } => AuthConfig::Hawk {
+            id: interpolate_text(id, vars), key: interpolate_text(key, vars),
+            algorithm: algorithm.clone(), ext: interpolate_text(ext, vars),
+        },
+        AuthConfig::Ntlm { username, password, domain, workstation } => AuthConfig::Ntlm {
+            username: interpolate_text(username, vars), password: interpolate_text(password, vars),
+            domain: interpolate_text(domain, vars), workstation: interpolate_text(workstation, vars),
+        },
     };
 
     let body = match &req.body {
@@ -236,25 +248,13 @@ pub fn interpolate_request(req: &HttpRequestSpec, vars: &[EnvVariable]) -> HttpR
     };
 
     HttpRequestSpec {
-        id: req.id.clone(),
-        name: req.name.clone(),
-        method: req.method.clone(),
-        url: interpolate_text(&req.url, vars),
-        path_params: interpolate_kv(&req.path_params, vars),
-        params: interpolate_kv(&req.params, vars),
-        headers: interpolate_kv(&req.headers, vars),
-        auth,
-        body,
-        assertions: req.assertions.clone(),
-        extractors: req.extractors.clone(),
-        examples: req.examples.clone(),
-        timeout_ms: req.timeout_ms,
-        follow_redirects: req.follow_redirects,
-        verify_tls: req.verify_tls,
-        use_cookie_jar: req.use_cookie_jar,
-        description: req.description.clone(),
-        pre_request_script: req.pre_request_script.clone(),
-        post_response_script: req.post_response_script.clone(),
+        id: req.id.clone(), name: req.name.clone(), method: req.method.clone(),
+        url: interpolate_text(&req.url, vars), path_params: interpolate_kv(&req.path_params, vars),
+        params: interpolate_kv(&req.params, vars), headers: interpolate_kv(&req.headers, vars),
+        auth, body, assertions: req.assertions.clone(), extractors: req.extractors.clone(),
+        examples: req.examples.clone(), timeout_ms: req.timeout_ms, follow_redirects: req.follow_redirects,
+        verify_tls: req.verify_tls, use_cookie_jar: req.use_cookie_jar, description: req.description.clone(),
+        pre_request_script: req.pre_request_script.clone(), post_response_script: req.post_response_script.clone(),
         status_tag: req.status_tag.clone(),
     }
 }
@@ -302,6 +302,15 @@ pub fn request_has_dynamic_vars(req: &HttpRequestSpec) -> bool {
         }
         AuthConfig::JwtBearer { secret, payload, query_param, .. } => {
             text_has_dynamic_var(secret) || text_has_dynamic_var(payload) || text_has_dynamic_var(query_param)
+        }
+        AuthConfig::Digest { username, password, realm, .. } => {
+            text_has_dynamic_var(username) || text_has_dynamic_var(password) || text_has_dynamic_var(realm)
+        }
+        AuthConfig::Hawk { id, key, ext, .. } => {
+            text_has_dynamic_var(id) || text_has_dynamic_var(key) || text_has_dynamic_var(ext)
+        }
+        AuthConfig::Ntlm { username, password, domain, workstation } => {
+            text_has_dynamic_var(username) || text_has_dynamic_var(password) || text_has_dynamic_var(domain) || text_has_dynamic_var(workstation)
         }
     };
     if auth_dyn {

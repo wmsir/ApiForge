@@ -7,6 +7,7 @@ import {
   filterLines, formatMs, MAX_AUTO_FORMAT_CHARS, parseAndFormatJson,
 } from "../../utils/format";
 import { evaluateJsonPath, suggestVarNameFromPath } from "../../utils/jsonPath";
+import { SchemaLibraryModal, loadSavedSchemas } from "../modals/SchemaLibraryModal";
 import { JsonTreeView } from "./JsonTreeView";
 import { ResponseBodyView } from "./ResponseBodyView";
 import { ResponseConsoleView } from "./ResponseConsoleView";
@@ -17,6 +18,7 @@ import {
 } from "./ResponseMetaTabs";
 import { ResponsePreviewView } from "./ResponsePreviewView";
 import { ResponseToolbar, type RespTab } from "./ResponseToolbar";
+import { SchemaValidateTab } from "./SchemaValidateTab";
 
 interface ResponsePanelProps {
   dict: I18nDict;
@@ -59,7 +61,11 @@ export function ResponsePanel({
   const [showFullBody, setShowFullBody] = useState(false);
   const [copiedBody, setCopiedBody] = useState(false);
   const [elapsedMs, setElapsedMs] = useState(0);
+  const [showSchemaLib, setShowSchemaLib] = useState(false);
+  const [schemaId, setSchemaId] = useState("");
+  const [schemasVer, setSchemasVer] = useState(0);
   const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const savedSchemas = useMemo(() => loadSavedSchemas(), [schemasVer]);
 
   const deferredSearch = useDeferredValue(search);
   const deferredJsonPath = useDeferredValue(jsonPath);
@@ -295,47 +301,32 @@ export function ResponsePanel({
       {activeTab === "headers" && <ResponseHeadersView dict={dict} headers={response.headers} />}
       {activeTab === "cookies" && <ResponseCookiesView dict={dict} cookies={cookies} />}
       {activeTab === "assertions" && (
-        <ResponseAssertionsView
-          dict={dict}
-          assertions={response.assertions}
-          scriptTests={response.scriptTests}
-          scriptLogs={response.scriptLogs}
+        <ResponseAssertionsView dict={dict} assertions={response.assertions} scriptTests={response.scriptTests} scriptLogs={response.scriptLogs} />
+      )}
+      {activeTab === "schema" && (
+        <SchemaValidateTab
+          dict={dict} responseBody={response.body} schemas={savedSchemas}
+          selectedSchemaId={schemaId} onSelectSchemaId={setSchemaId}
+          onOpenSchemaLibrary={() => setShowSchemaLib(true)} onNotify={onNotify}
         />
       )}
       {activeTab === "console" && <ResponseConsoleView dict={dict} locale={locale} response={response} />}
       {activeTab === "examples" && (
-        <ResponseExamplesView
-          dict={dict}
-          examples={examples}
-          onPinBaseline={onPinBaseline}
-          onCreateMockFromExample={onCreateMockFromExample}
-          onDeleteExample={onDeleteExample}
-          onNotify={onNotify}
-        />
+        <ResponseExamplesView dict={dict} examples={examples} onPinBaseline={onPinBaseline} onCreateMockFromExample={onCreateMockFromExample} onDeleteExample={onDeleteExample} onNotify={onNotify} />
       )}
-
       {activeTab === "diff" && (
-        <ResponseDiffView
-          dict={dict}
-          locale={locale}
-          baseline={baseline}
-          currentFormatted={jsonInfo.formatted}
-          currentStatus={response.status}
-          currentEnvName={currentEnvName}
-          onPinBaseline={() => onPinBaseline(jsonInfo.formatted)}
-          onClearBaseline={onClearBaseline}
-        />
+        <ResponseDiffView dict={dict} locale={locale} baseline={baseline} currentFormatted={jsonInfo.formatted} currentStatus={response.status} currentEnvName={currentEnvName} onPinBaseline={() => onPinBaseline(jsonInfo.formatted)} onClearBaseline={onClearBaseline} />
       )}
-
       {activeTab === "raw" && (
-        <ResponseBodyView
+        <ResponseBodyView dict={dict} locale={locale} text={response.body} showFull={showFullBody} onShowFull={() => setShowFullBody(true)} backendTruncated={Boolean(response.truncated)} textClassName="text-slate-300" />
+      )}
+      {showSchemaLib && (
+        <SchemaLibraryModal
           dict={dict}
-          locale={locale}
-          text={response.body}
-          showFull={showFullBody}
-          onShowFull={() => setShowFullBody(true)}
-          backendTruncated={Boolean(response.truncated)}
-          textClassName="text-slate-300"
+          activeSchemaId={schemaId}
+          onBindToRequest={(s) => { setSchemaId(s.id); setSchemasVer((v) => v + 1); setShowSchemaLib(false); }}
+          onClose={() => { setSchemasVer((v) => v + 1); setShowSchemaLib(false); }}
+          onNotify={onNotify}
         />
       )}
     </div>

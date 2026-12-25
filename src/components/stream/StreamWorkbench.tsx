@@ -9,6 +9,7 @@ import { type BatchQueue, createBatchQueue, prependBounded } from "../../utils/b
 import { interpolateTemplate } from "../../utils/interpolation";
 import type { StreamPreset, WsPingIntervalSec } from "../../utils/streamPresets";
 import { KeyValueEditor } from "../KeyValueEditor";
+import { GrpcWorkbenchView, SocketWorkbenchView } from "./GrpcSocketTabs";
 import { StreamFrameInspector } from "./StreamFrameInspector";
 import { StreamFrameList } from "./StreamFrameList";
 import { StreamInputBar } from "./StreamInputBar";
@@ -34,7 +35,7 @@ function disconnectSession(session: ActiveStreamSession): void {
 }
 
 export function StreamWorkbench({ dict, locale, envVariables, onNotify }: StreamWorkbenchProps) {
-  const [protocol, setProtocol] = useState<"ws" | "sse">("ws");
+  const [protocol, setProtocol] = useState<"ws" | "sse" | "grpc" | "socket">("ws");
   const [url, setUrl] = useState("ws://127.0.0.1:8765/ws");
   const [sseMethod, setSseMethod] = useState("GET");
   const [sseBody, setSseBody] = useState('{\n  "model": "gpt-4o-mini",\n  "stream": true,\n  "messages": [{ "role": "user", "content": "Hello" }]\n}');
@@ -112,7 +113,7 @@ export function StreamWorkbench({ dict, locale, envVariables, onNotify }: Stream
 
     connectingRef.current = true;
     setConnecting(true);
-    const currentProto = protocol;
+    const currentProto: "ws" | "sse" = protocol === "sse" ? "sse" : "ws";
     const resolvedUrl = interpolateTemplate(url, envVariables);
     const resolvedHeaders = headers.map((h) => ({
       ...h,
@@ -163,10 +164,11 @@ export function StreamWorkbench({ dict, locale, envVariables, onNotify }: Stream
     }
   };
 
-  const switchProtocol = (next: "ws" | "sse") => {
+  const switchProtocol = (next: "ws" | "sse" | "grpc" | "socket") => {
     if (sessionId || connectingRef.current) return;
     setProtocol(next);
-    setUrl(next === "ws" ? "ws://127.0.0.1:8765/ws" : "http://127.0.0.1:9099/api/events");
+    if (next === "ws") setUrl("ws://127.0.0.1:8765/ws");
+    else if (next === "sse") setUrl("http://127.0.0.1:9099/api/events");
   };
 
   const beautifySseBody = () => {
@@ -189,21 +191,27 @@ export function StreamWorkbench({ dict, locale, envVariables, onNotify }: Stream
       <div className="p-3 border-b border-slate-800 bg-slate-900/70 space-y-2.5">
         <div className="flex items-center justify-between gap-2 flex-wrap">
           <div className="flex items-center gap-1 bg-slate-950 p-0.5 rounded-lg border border-slate-800">
-            {(["ws", "sse"] as const).map((p) => (
+            {([
+              { id: "ws", label: dict.wsTab },
+              { id: "sse", label: dict.sseTab },
+              { id: "grpc", label: dict.grpcTab },
+              { id: "socket", label: dict.socketTab },
+            ] as const).map((p) => (
               <button
-                key={p}
+                key={p.id}
                 type="button"
                 disabled={Boolean(sessionId) || connecting}
-                onClick={() => switchProtocol(p)}
+                onClick={() => switchProtocol(p.id)}
                 className={`px-3 py-1 text-xs font-medium rounded-md disabled:opacity-60 cursor-pointer ${
-                  protocol === p ? "bg-indigo-500 text-white" : "text-slate-400 hover:text-slate-100"
+                  protocol === p.id ? "bg-indigo-500 text-white" : "text-slate-400 hover:text-slate-100"
                 }`}
               >
-                {p === "ws" ? dict.wsTab : dict.sseTab}
+                {p.label}
               </button>
             ))}
           </div>
 
+          {(protocol === "ws" || protocol === "sse") && (
           <div className="flex items-center gap-2 text-xs flex-wrap">
             <div className="flex items-center gap-1.5 px-2 py-1 rounded border border-slate-700 bg-slate-950">
               <Search className="w-3.5 h-3.5 text-slate-500" />
@@ -233,8 +241,11 @@ export function StreamWorkbench({ dict, locale, envVariables, onNotify }: Stream
               {sessionId ? dict.connected : connecting ? dict.connecting : dict.disconnected}
             </span>
           </div>
+          )}
         </div>
 
+        {(protocol === "ws" || protocol === "sse") && (
+        <>
         <div className="flex items-center gap-2">
           {protocol === "sse" && (
             <select
@@ -298,37 +309,25 @@ export function StreamWorkbench({ dict, locale, envVariables, onNotify }: Stream
         )}
 
         <StreamInputBar
-          dict={dict}
-          protocol={protocol}
-          sseMethod={sseMethod}
-          sseBody={sseBody}
-          onSseBodyChange={setSseBody}
-          onBeautifySseBody={beautifySseBody}
-          outgoing={outgoing}
-          onOutgoingChange={setOutgoing}
-          onSendWs={() => void handleSendWs()}
-          connected={Boolean(sessionId)}
-          connecting={connecting}
+          dict={dict} protocol={protocol} sseMethod={sseMethod} sseBody={sseBody}
+          onSseBodyChange={setSseBody} onBeautifySseBody={beautifySseBody}
+          outgoing={outgoing} onOutgoingChange={setOutgoing}
+          onSendWs={() => void handleSendWs()} connected={Boolean(sessionId)} connecting={connecting}
         />
+        </>
+        )}
       </div>
 
-      <div className="flex-1 grid grid-cols-1 lg:grid-cols-[1.2fr_1fr] min-h-0 divide-y lg:divide-y-0 lg:divide-x divide-slate-800">
-        <StreamFrameList
-          dict={dict}
-          locale={locale}
-          frames={filteredFrames}
-          selectedFrameId={selectedFrame?.id ?? null}
-          onSelectFrame={setSelectedFrameId}
-        />
-
-        <StreamFrameInspector
-          dict={dict}
-          locale={locale}
-          protocol={protocol}
-          frames={frames}
-          selectedFrame={selectedFrame}
-        />
-      </div>
+      {protocol === "grpc" ? (
+        <GrpcWorkbenchView dict={dict} envVariables={envVariables} onNotify={onNotify} />
+      ) : protocol === "socket" ? (
+        <SocketWorkbenchView dict={dict} locale={locale} envVariables={envVariables} onNotify={onNotify} />
+      ) : (
+        <div className="flex-1 grid grid-cols-1 lg:grid-cols-[1.2fr_1fr] min-h-0 divide-y lg:divide-y-0 lg:divide-x divide-slate-800">
+          <StreamFrameList dict={dict} locale={locale} frames={filteredFrames} selectedFrameId={selectedFrame?.id ?? null} onSelectFrame={setSelectedFrameId} />
+          <StreamFrameInspector dict={dict} locale={locale} protocol={protocol} frames={frames} selectedFrame={selectedFrame} />
+        </div>
+      )}
     </div>
   );
 }
