@@ -106,7 +106,7 @@ fn decode_bson_doc(buf: &[u8], pos: &mut usize, depth: u8) -> Result<Value, ApiF
             }
             0x06 | 0x0A => Value::Null,
             0x07 if *pos + 12 <= end => hex_slice(buf, pos, 12),
-            0x08 if *pos + 1 <= end => { let b = buf[*pos] != 0; *pos += 1; Value::Bool(b) }
+            0x08 if *pos < end => { let b = buf[*pos] != 0; *pos += 1; Value::Bool(b) }
             0x09 | 0x11 | 0x12 if *pos + 8 <= end => { let v = i64::from_le_bytes(buf[*pos..*pos + 8].try_into().unwrap_or([0; 8])); *pos += 8; Value::from(v) }
             0x0B => { let (p, o) = (read_cstr(buf, pos)?, read_cstr(buf, pos)?); Value::String(format!("/{p}/{o}")) }
             0x10 if *pos + 4 <= end => { let v = i32::from_le_bytes(buf[*pos..*pos + 4].try_into().unwrap_or([0; 4])); *pos += 4; Value::from(v) }
