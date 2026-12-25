@@ -162,9 +162,9 @@ pub(crate) async fn handle_ws_or_wss_upgrade<S>(
     let Ok(parsed) = url::Url::parse(&full_url) else {
         write_simple_response(stream, 400, "Bad Request", "Invalid WebSocket URL").await; return;
     };
-    let connect_host = parsed.host_str().unwrap_or(&req_host).trim_start_matches('[').trim_end_matches(']');
+    let connect_host = parsed.host_str().unwrap_or(&req_host).trim_start_matches('[').trim_end_matches(']').to_string();
     let port = parsed.port().unwrap_or(if use_tls { 443 } else { 80 });
-    let Ok(Ok(tcp)) = tokio::time::timeout(WS_CONNECT_TIMEOUT, TcpStream::connect((connect_host, port))).await else {
+    let Ok(Ok(tcp)) = tokio::time::timeout(WS_CONNECT_TIMEOUT, TcpStream::connect((connect_host.as_str(), port))).await else {
         write_simple_response(stream, 502, "Bad Gateway", "WebSocket upstream connect failed").await; return;
     };
     let wire = build_upgrade_wire(&req, &parsed, &req_host, use_tls);
@@ -173,7 +173,7 @@ pub(crate) async fn handle_ws_or_wss_upgrade<S>(
         full_url, req_host, process_name, excluded, started, use_tls,
     };
     if !use_tls { run_ws_upgrade_over(stream, tcp, &wire, meta, ctx).await; return; }
-    let (Ok(tls_cfg), Ok(sni)) = (build_wss_tls_config(), ServerName::try_from(connect_host.to_string())) else {
+    let (Ok(tls_cfg), Ok(sni)) = (build_wss_tls_config(), ServerName::try_from(connect_host)) else {
         write_simple_response(stream, 502, "Bad Gateway", "WSS TLS configuration failed").await; return;
     };
     let Ok(Ok(tls_stream)) = tokio::time::timeout(WS_CONNECT_TIMEOUT, TlsConnector::from(tls_cfg).connect(sni, tcp)).await else {
