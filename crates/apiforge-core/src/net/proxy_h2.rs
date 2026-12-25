@@ -25,6 +25,7 @@ use crate::net::redact::{sanitize_header_name, sanitize_header_value};
 const MAX_H2_RESPONSE_CAPTURE_BYTES: usize = 20 * 1024 * 1024;
 
 /// Builds a TLS `ServerConfig` advertising ALPN `h2` and `http/1.1` for HTTPS MITM inspection.
+#[allow(dead_code)]
 pub fn build_mitm_server_config_alpn(
     cert_der: CertificateDer<'static>,
     key_der: PrivateKeyDer<'static>,

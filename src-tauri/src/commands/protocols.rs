@@ -5,8 +5,8 @@ use crate::error::ApiForgeError;
 use crate::models::OAuth2TokenResponse;
 use crate::net::db_client::{execute_db_query, DbQueryRequest, DbQueryResponse};
 use crate::net::grpc_advanced::{
-    grpc_reflect_services, invoke_grpc_stream, GrpcReflectRequest, GrpcStreamFrame,
-    GrpcStreamRequest,
+    grpc_reflect_services as reflect_grpc_services, invoke_grpc_stream, GrpcReflectRequest,
+    GrpcStreamFrame, GrpcStreamRequest,
 };
 use crate::net::grpc_client::{
     invoke_grpc_unary, parse_proto, GrpcInvokeRequest, GrpcInvokeResponse,
@@ -86,7 +86,7 @@ pub async fn db_execute_query(
 pub async fn grpc_reflect_services(
     request: GrpcReflectRequest,
 ) -> Result<ProtoSchema, ApiForgeError> {
-    grpc_reflect_services(request).await
+    reflect_grpc_services(request).await
 }
 
 #[tauri::command]
