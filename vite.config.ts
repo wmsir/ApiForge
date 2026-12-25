@@ -8,7 +8,7 @@ const pkgJson = JSON.parse(
   fs.readFileSync(path.resolve(__dirname, "package.json"), "utf-8")
 ) as { version?: string };
 
-const APP_VERSION = pkgJson.version ?? "0.2.5";
+const APP_VERSION = pkgJson.version ?? "0.2.6";
 const host = process.env.TAURI_DEV_HOST;
 
 export default defineConfig({

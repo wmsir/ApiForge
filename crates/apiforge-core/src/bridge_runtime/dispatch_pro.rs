@@ -4,7 +4,10 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 
 use crate::error::ApiForgeError;
-use crate::models::{BenchmarkConfig, MockRule};
+use crate::models::{
+    BenchmarkConfig, BreakpointDecision, MockRule, ProxyRulesBundle, ProxyStartOptions,
+    ReverseProxyRule,
+};
 use crate::net::http_exec::apply_runtime_http_settings;
 use crate::net::mock_server::generate_rules_from_collection;
 use crate::state::AppState;
@@ -12,13 +15,45 @@ use crate::workspace::yaml_store;
 
 use super::dispatch::{parse_args, to_val};
 use super::{
-    push_control_to_clients, ClientMap, BENCHMARK_PROGRESS_EVENT, MOCK_HIT_EVENT, PROXY_ENTRY_EVENT,
+    push_control_to_clients, ClientMap, BENCHMARK_PROGRESS_EVENT, MOCK_HIT_EVENT,
+    PROXY_BREAKPOINT_EVENT, PROXY_ENTRY_EVENT,
 };
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct PortArgs {
     port: u16,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct ProxyStartExArgs {
+    options: ProxyStartOptions,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct ProxyRulesArgs {
+    bundle: ProxyRulesBundle,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct SystemProxyArgs {
+    enabled: bool,
+    port: u16,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct BreakpointResolveArgs {
+    decision: BreakpointDecision,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct ReverseRulesArgs {
+    rules: Vec<ReverseProxyRule>,
 }
 
 #[derive(Deserialize)]
@@ -58,18 +93,14 @@ pub(crate) async fn dispatch_pro_command(
         "proxy_start" => Some(
             async {
                 let a: PortArgs = parse_args(args.clone())?;
-                state.license.require_pro(&["proxy_start"])?;
-                state
-                    .proxy
-                    .set_exclude_hosts(state.settings.get().proxy_exclude_hosts);
-                let c_emit = Arc::clone(&clients);
-                let status = state
-                    .proxy
-                    .start(a.port, move |entry| {
-                        push_control_to_clients(&c_emit, None, PROXY_ENTRY_EVENT, json!(entry));
-                    })
-                    .await?;
-                to_val(status)
+                start_proxy_inner(&state, &clients, ProxyStartOptions { port: a.port, ..Default::default() }).await
+            }
+            .await,
+        ),
+        "proxy_start_ex" => Some(
+            async {
+                let a: ProxyStartExArgs = parse_args(args.clone())?;
+                start_proxy_inner(&state, &clients, a.options).await
             }
             .await,
         ),
@@ -83,6 +114,50 @@ pub(crate) async fn dispatch_pro_command(
             state.proxy.clear_entries();
             Some(to_val(state.proxy.status()))
         }
+        "proxy_get_rules" => Some(to_val(state.proxy.get_rules())),
+        "proxy_save_rules" => Some((|| {
+            let a: ProxyRulesArgs = parse_args(args.clone())?;
+            state.license.require_pro(&["proxy_save_rules"])?;
+            to_val(state.proxy.save_rules(a.bundle))
+        })()),
+        "proxy_get_ca_info" => Some(state.proxy.ca_info().and_then(to_val)),
+        "proxy_regenerate_ca" => Some((|| {
+            state.license.require_pro(&["proxy_regenerate_ca"])?;
+            state.proxy.regenerate_ca().and_then(to_val)
+        })()),
+        "proxy_toggle_system_proxy" => Some((|| {
+            let a: SystemProxyArgs = parse_args(args.clone())?;
+            state.license.require_pro(&["proxy_toggle_system_proxy"])?;
+            state.proxy.toggle_system_proxy(a.enabled, a.port).and_then(to_val)
+        })()),
+        "proxy_list_breakpoints" => Some(to_val(state.proxy.list_breakpoints())),
+        "proxy_resolve_breakpoint" => Some((|| {
+            let a: BreakpointResolveArgs = parse_args(args.clone())?;
+            to_val(state.proxy.resolve_breakpoint(a.decision))
+        })()),
+        "proxy_reverse_statuses" => Some(to_val(state.proxy.reverse_statuses())),
+        "proxy_sync_reverse_proxies" => Some(
+            async {
+                let a: ReverseRulesArgs = parse_args(args.clone())?;
+                state.license.require_pro(&["proxy_sync_reverse_proxies"])?;
+                let c_bp = Arc::clone(&clients);
+                state.proxy.set_breakpoint_callback(move |evt| {
+                    push_control_to_clients(&c_bp, None, PROXY_BREAKPOINT_EVENT, json!(evt));
+                });
+                let c_emit = Arc::clone(&clients);
+                let statuses = state
+                    .proxy
+                    .sync_reverse_proxies(
+                        a.rules,
+                        Some(Arc::new(move |entry| {
+                            push_control_to_clients(&c_emit, None, PROXY_ENTRY_EVENT, json!(entry));
+                        })),
+                    )
+                    .await?;
+                to_val(statuses)
+            }
+            .await,
+        ),
         "mock_start" => Some(
             async {
                 let a: PortArgs = parse_args(args.clone())?;
@@ -114,9 +189,7 @@ pub(crate) async fn dispatch_pro_command(
         })()),
         "mock_generate_from_collection" => Some((|| {
             let a: MockGenerateArgs = parse_args(args.clone())?;
-            state
-                .license
-                .require_pro(&["mock_generate_from_collection"])?;
+            state.license.require_pro(&["mock_generate_from_collection"])?;
             let root = state.workspace_root();
             yaml_store::ensure_workspace_dir(&root)?;
             let cols = yaml_store::list_collections(&root)?;
@@ -159,4 +232,25 @@ pub(crate) async fn dispatch_pro_command(
         })()),
         _ => None,
     }
+}
+
+async fn start_proxy_inner(
+    state: &Arc<AppState>,
+    clients: &ClientMap,
+    options: ProxyStartOptions,
+) -> Result<Value, ApiForgeError> {
+    state.license.require_pro(&["proxy_start"])?;
+    state.proxy.set_exclude_hosts(state.settings.get().proxy_exclude_hosts);
+    let c_bp = Arc::clone(clients);
+    state.proxy.set_breakpoint_callback(move |evt| {
+        push_control_to_clients(&c_bp, None, PROXY_BREAKPOINT_EVENT, json!(evt));
+    });
+    let c_emit = Arc::clone(clients);
+    let status = state
+        .proxy
+        .start_with_options(options, move |entry| {
+            push_control_to_clients(&c_emit, None, PROXY_ENTRY_EVENT, json!(entry));
+        })
+        .await?;
+    to_val(status)
 }

@@ -1,52 +1,76 @@
 use std::collections::VecDeque;
+use std::path::PathBuf;
 use std::sync::{Arc, Mutex, RwLock};
-use std::time::{Duration, Instant};
 
-use reqwest::header::{HeaderMap, HeaderName, HeaderValue};
-use tokio::io::AsyncWriteExt;
 use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::{watch, Semaphore};
 
 use crate::error::ApiForgeError;
-use crate::models::{KeyValueItem, ProxyStatus, ProxyTrafficEntry};
+use crate::models::{ProxyStatus, ProxyTrafficEntry};
+use crate::models_proxy::{
+    BreakpointDecision, BreakpointPauseEvent, CaCertInfo, ProxyRulesBundle, ProxyStartOptions,
+    ReverseProxyRule, ReverseProxyRuntimeStatus,
+};
 use crate::net::http_client::shared_no_proxy_client;
-use crate::net::proxy_http::{
-    extract_request_host, read_http_request, ParsedHttpRequest, ReadHttpOutcome,
-};
-use crate::net::proxy_tunnel::{
-    handle_connect_tunnel, stream_upstream_response, write_simple_response, ProxyContext,
-    MAX_PREVIEW_BYTES,
-};
-use crate::net::redact::{
-    now_ms, redact_header_value, redact_url_query, sanitize_header_name, sanitize_header_value,
-};
+use crate::net::proxy_breakpoint::BreakpointManager;
+use crate::net::proxy_ca::{detect_lan_ip, ProxyCaManager};
+use crate::net::proxy_http::{read_http_request, ReadHttpOutcome};
+use crate::net::proxy_mitm::{handle_connect_with_mitm, try_serve_ca_download};
+use crate::net::proxy_pipeline::execute_http_pipeline;
+use crate::net::proxy_rules::{load_proxy_rules, save_proxy_rules};
+use crate::net::proxy_tunnel::{write_simple_response, ProxyContext};
+use crate::net::redact::sanitize_header_value;
+use crate::net::reverse_proxy::ReverseProxyManager;
+use crate::net::sys_proxy::SystemProxyGuard;
 use crate::settings::default_proxy_exclude_hosts;
 
-const PROXY_UPSTREAM_TIMEOUT: Duration = Duration::from_secs(30);
 const MAX_PROXY_CONNS: usize = 64;
 
 struct RunningProxy {
     port: u16,
+    mitm_enabled: bool,
+    lan_enabled: bool,
     shutdown_tx: watch::Sender<bool>,
 }
 
+type EntryCallback = Arc<dyn Fn(ProxyTrafficEntry) + Send + Sync>;
+
 pub struct ProxyService {
+    config_dir: Option<PathBuf>,
     running: Mutex<Option<RunningProxy>>,
     entries: Arc<Mutex<VecDeque<ProxyTrafficEntry>>>,
     exclude_hosts: Arc<RwLock<Vec<String>>>,
+    rules: Arc<RwLock<ProxyRulesBundle>>,
+    ca: Arc<ProxyCaManager>,
+    breakpoints: Arc<BreakpointManager>,
+    reverse_proxy: Arc<ReverseProxyManager>,
+    sys_proxy: SystemProxyGuard,
+    last_entry_cb: Mutex<Option<EntryCallback>>,
 }
 
 impl Default for ProxyService {
     fn default() -> Self {
-        Self {
-            running: Mutex::new(None),
-            entries: Arc::new(Mutex::new(VecDeque::new())),
-            exclude_hosts: Arc::new(RwLock::new(default_proxy_exclude_hosts())),
-        }
+        Self::new(None)
     }
 }
 
 impl ProxyService {
+    pub fn new(config_dir: Option<PathBuf>) -> Self {
+        let loaded_rules = load_proxy_rules(config_dir.as_deref());
+        Self {
+            ca: Arc::new(ProxyCaManager::new(config_dir.clone())),
+            config_dir,
+            running: Mutex::new(None),
+            entries: Arc::new(Mutex::new(VecDeque::new())),
+            exclude_hosts: Arc::new(RwLock::new(default_proxy_exclude_hosts())),
+            rules: Arc::new(RwLock::new(loaded_rules)),
+            breakpoints: Arc::new(BreakpointManager::default()),
+            reverse_proxy: Arc::new(ReverseProxyManager::default()),
+            sys_proxy: SystemProxyGuard::default(),
+            last_entry_cb: Mutex::new(None),
+        }
+    }
+
     pub fn set_exclude_hosts(&self, hosts: Vec<String>) {
         if let Ok(mut guard) = self.exclude_hosts.write() {
             *guard = hosts;
@@ -54,35 +78,110 @@ impl ProxyService {
     }
 
     pub fn exclude_hosts(&self) -> Vec<String> {
-        self.exclude_hosts
-            .read()
-            .map(|g| g.clone())
-            .unwrap_or_default()
+        self.exclude_hosts.read().map(|g| g.clone()).unwrap_or_default()
+    }
+
+    pub fn get_rules(&self) -> ProxyRulesBundle {
+        self.rules.read().map(|g| g.clone()).unwrap_or_default()
+    }
+
+    pub fn save_rules(&self, bundle: ProxyRulesBundle) -> ProxyRulesBundle {
+        save_proxy_rules(self.config_dir.as_deref(), &bundle);
+        if let Ok(mut guard) = self.rules.write() {
+            *guard = bundle.clone();
+        }
+        bundle
+    }
+
+    pub fn ca_info(&self) -> Result<CaCertInfo, ApiForgeError> {
+        let port = self.running.lock().ok().and_then(|g| g.as_ref().map(|r| r.port)).unwrap_or(8899);
+        self.ca.ca_info(port)
+    }
+
+    pub fn regenerate_ca(&self) -> Result<CaCertInfo, ApiForgeError> {
+        let port = self.running.lock().ok().and_then(|g| g.as_ref().map(|r| r.port)).unwrap_or(8899);
+        self.ca.regenerate(port)
+    }
+
+    pub fn toggle_system_proxy(&self, enabled: bool, port: u16) -> Result<ProxyStatus, ApiForgeError> {
+        let active_port = if port > 0 {
+            port
+        } else {
+            self.running.lock().ok().and_then(|g| g.as_ref().map(|r| r.port)).unwrap_or(8899)
+        };
+        self.sys_proxy.set_enabled(enabled, active_port)?;
+        Ok(self.status())
+    }
+
+    pub fn set_breakpoint_callback<F>(&self, cb: F)
+    where
+        F: Fn(BreakpointPauseEvent) + Send + Sync + 'static,
+    {
+        self.breakpoints.set_callback(Arc::new(cb));
+    }
+
+    pub fn list_breakpoints(&self) -> Vec<BreakpointPauseEvent> {
+        self.breakpoints.list_pending()
+    }
+
+    pub fn resolve_breakpoint(&self, decision: BreakpointDecision) -> bool {
+        self.breakpoints.resolve(decision)
+    }
+
+    pub fn reverse_statuses(&self) -> Vec<ReverseProxyRuntimeStatus> {
+        self.reverse_proxy.statuses()
+    }
+
+    pub async fn sync_reverse_proxies(
+        &self,
+        rules: Vec<ReverseProxyRule>,
+        on_entry: Option<EntryCallback>,
+    ) -> Result<Vec<ReverseProxyRuntimeStatus>, ApiForgeError> {
+        let mut bundle = self.get_rules();
+        bundle.reverse_proxies = rules.clone();
+        self.save_rules(bundle);
+
+        let cb = on_entry
+            .or_else(|| self.last_entry_cb.lock().ok().and_then(|g| g.clone()))
+            .unwrap_or_else(|| Arc::new(|_| {}));
+        let client = shared_no_proxy_client()?.clone();
+        let ctx = Arc::new(ProxyContext {
+            client,
+            entries: Arc::clone(&self.entries),
+            exclude_hosts: Arc::clone(&self.exclude_hosts),
+            rules: Arc::clone(&self.rules),
+            ca: Arc::clone(&self.ca),
+            breakpoints: Arc::clone(&self.breakpoints),
+            mitm_enabled: false,
+            callback: cb,
+        });
+        Ok(self.reverse_proxy.sync_rules(rules, ctx).await)
     }
 
     pub fn status(&self) -> ProxyStatus {
-        let count = self.entries.lock().map(|q| q.len()).unwrap_or(0);
-        if let Ok(guard) = self.running.lock() {
-            if let Some(r) = guard.as_ref() {
-                return ProxyStatus {
-                    running: true,
-                    port: r.port,
-                    captured_count: count,
-                };
-            }
-        }
+        let captured_count = self.entries.lock().map(|q| q.len()).unwrap_or(0);
+        let rules_snap = self.get_rules();
+        let active_rules_count = rules_snap.active_count();
+        let throttle_profile = if rules_snap.throttle.enabled { rules_snap.throttle.profile } else { "off".to_string() };
+        let reverse_proxy_count = self.reverse_proxy.active_count();
+        let pending_breakpoints = self.breakpoints.pending_count();
+        let system_proxy_enabled = self.sys_proxy.is_enabled();
+        let lan_ip = detect_lan_ip();
+        let (running, port, mitm_enabled, lan_enabled) = self
+            .running
+            .lock()
+            .ok()
+            .and_then(|g| g.as_ref().map(|r| (true, r.port, r.mitm_enabled, r.lan_enabled)))
+            .unwrap_or((false, 8899, true, false));
         ProxyStatus {
-            running: false,
-            port: 8899,
-            captured_count: count,
+            running, port, captured_count, mitm_enabled, lan_enabled, lan_ip,
+            system_proxy_enabled, active_rules_count, reverse_proxy_count,
+            pending_breakpoints, throttle_profile,
         }
     }
 
     pub fn list_entries(&self) -> Vec<ProxyTrafficEntry> {
-        self.entries
-            .lock()
-            .map(|q| q.iter().cloned().collect())
-            .unwrap_or_default()
+        self.entries.lock().map(|q| q.iter().cloned().collect()).unwrap_or_default()
     }
 
     pub fn clear_entries(&self) {
@@ -92,6 +191,9 @@ impl ProxyService {
     }
 
     pub fn stop(&self) {
+        self.sys_proxy.cleanup_if_active();
+        self.breakpoints.release_all();
+        self.reverse_proxy.stop_all();
         if let Ok(mut guard) = self.running.lock() {
             if let Some(r) = guard.take() {
                 let _ = r.shutdown_tx.send(true);
@@ -103,31 +205,67 @@ impl ProxyService {
     where
         F: Fn(ProxyTrafficEntry) + Send + Sync + 'static,
     {
+        self.start_with_options(
+            ProxyStartOptions {
+                port,
+                mitm_enabled: true,
+                lan_enabled: false,
+                system_proxy: false,
+            },
+            on_entry,
+        )
+        .await
+    }
+
+    pub async fn start_with_options<F>(
+        &self,
+        opts: ProxyStartOptions,
+        on_entry: F,
+    ) -> Result<ProxyStatus, ApiForgeError>
+    where
+        F: Fn(ProxyTrafficEntry) + Send + Sync + 'static,
+    {
         self.stop();
-        let listener = TcpListener::bind(("127.0.0.1", port))
+        let bind_host = if opts.lan_enabled { "0.0.0.0" } else { "127.0.0.1" };
+        let listener = TcpListener::bind((bind_host, opts.port))
             .await
-            .map_err(|e| ApiForgeError::Server(format!("proxy bind 127.0.0.1:{port} failed: {e}")))?;
-        let actual_port = listener.local_addr().map(|a| a.port()).unwrap_or(port);
+            .map_err(|e| ApiForgeError::Server(format!("proxy bind {bind_host}:{} failed: {e}", opts.port)))?;
+        let actual_port = listener.local_addr().map(|a| a.port()).unwrap_or(opts.port);
+
+        if opts.mitm_enabled {
+            let _ = self.ca.ca_info(actual_port);
+        }
 
         let client = shared_no_proxy_client()?.clone();
+        let cb: EntryCallback = Arc::new(on_entry);
+        if let Ok(mut guard) = self.last_entry_cb.lock() {
+            *guard = Some(Arc::clone(&cb));
+        }
 
         let (shutdown_tx, mut shutdown_rx) = watch::channel(false);
         let ctx = Arc::new(ProxyContext {
             client,
             entries: Arc::clone(&self.entries),
             exclude_hosts: Arc::clone(&self.exclude_hosts),
-            callback: Arc::new(on_entry),
+            rules: Arc::clone(&self.rules),
+            ca: Arc::clone(&self.ca),
+            breakpoints: Arc::clone(&self.breakpoints),
+            mitm_enabled: opts.mitm_enabled,
+            callback: Arc::clone(&cb),
         });
 
-        let conn_limit = Arc::new(Semaphore::new(MAX_PROXY_CONNS));
+        // Auto-start enabled Reverse Proxy listeners too
+        let rev_rules = self.get_rules().reverse_proxies;
+        if rev_rules.iter().any(|r| r.enabled) {
+            let _ = self.reverse_proxy.sync_rules(rev_rules, Arc::clone(&ctx)).await;
+        }
 
+        let conn_limit = Arc::new(Semaphore::new(MAX_PROXY_CONNS));
         tokio::spawn(async move {
             loop {
                 tokio::select! {
                     _ = shutdown_rx.changed() => {
-                        if *shutdown_rx.borrow() {
-                            break;
-                        }
+                        if *shutdown_rx.borrow() { break; }
                     }
                     accepted = listener.accept() => {
                         match accepted {
@@ -152,27 +290,23 @@ impl ProxyService {
         if let Ok(mut guard) = self.running.lock() {
             *guard = Some(RunningProxy {
                 port: actual_port,
+                mitm_enabled: opts.mitm_enabled,
+                lan_enabled: opts.lan_enabled,
                 shutdown_tx,
             });
+        }
+        if opts.system_proxy {
+            let _ = self.sys_proxy.set_enabled(true, actual_port);
         }
         Ok(self.status())
     }
 }
 
-async fn handle_proxy_conn(
-    mut stream: TcpStream,
-    ctx: Arc<ProxyContext>,
-) -> Result<(), ApiForgeError> {
+async fn handle_proxy_conn(mut stream: TcpStream, ctx: Arc<ProxyContext>) -> Result<(), ApiForgeError> {
     let req = match read_http_request(&mut stream).await {
         ReadHttpOutcome::Eof => return Ok(()),
         ReadHttpOutcome::PayloadTooLarge => {
-            write_simple_response(
-                &mut stream,
-                413,
-                "Payload Too Large",
-                "Request payload exceeds ApiForge 4 MiB proxy limit.",
-            )
-            .await;
+            write_simple_response(&mut stream, 413, "Payload Too Large", "Request payload exceeds ApiForge 4 MiB proxy limit.").await;
             return Ok(());
         }
         ReadHttpOutcome::BadRequest(msg) => {
@@ -183,19 +317,14 @@ async fn handle_proxy_conn(
     };
 
     if req.method.eq_ignore_ascii_case("CONNECT") {
-        handle_connect_tunnel(stream, req, ctx).await;
+        handle_connect_with_mitm(stream, req, ctx).await;
         return Ok(());
     }
 
-    handle_http_forward(stream, req, ctx).await;
-    Ok(())
-}
+    if try_serve_ca_download(&mut stream, &req, &ctx).await {
+        return Ok(());
+    }
 
-async fn handle_http_forward(
-    mut stream: TcpStream,
-    req: ParsedHttpRequest,
-    ctx: Arc<ProxyContext>,
-) {
     let full_url = if req.target.starts_with("http://") || req.target.starts_with("https://") {
         req.target.clone()
     } else {
@@ -208,87 +337,6 @@ async fn handle_http_forward(
         format!("http://{host}{}", req.target)
     };
 
-    let req_host = extract_request_host(&full_url, &req.headers);
-    let excluded = ctx.is_excluded(&req_host);
-
-    let method = reqwest::Method::from_bytes(req.method.as_bytes()).unwrap_or(reqwest::Method::GET);
-    let mut forward_headers = HeaderMap::new();
-    let mut redacted_req_headers = Vec::new();
-    for (raw_k, raw_v) in &req.headers {
-        let k = sanitize_header_name(raw_k);
-        let v = sanitize_header_value(raw_v);
-        if k.is_empty() {
-            continue;
-        }
-        redacted_req_headers.push(KeyValueItem {
-            key: k.clone(),
-            value: redact_header_value(&k, &v),
-            enabled: true,
-        });
-        let lower = k.to_ascii_lowercase();
-        if matches!(
-            lower.as_str(),
-            "host" | "proxy-connection" | "connection" | "content-length" | "transfer-encoding"
-        ) {
-            continue;
-        }
-        if let (Ok(name), Ok(val)) = (HeaderName::from_bytes(k.as_bytes()), HeaderValue::from_str(&v)) {
-            forward_headers.append(name, val);
-        }
-    }
-
-    let req_body_preview = preview_bytes(&req.body);
-    let started = Instant::now();
-    let upstream = ctx
-        .client
-        .request(method, &full_url)
-        .timeout(PROXY_UPSTREAM_TIMEOUT)
-        .headers(forward_headers)
-        .body(req.body)
-        .send()
-        .await;
-
-    let (status_code, redacted_resp_headers, preview_bytes_buf, size_bytes) = match upstream {
-        Ok(res) => stream_upstream_response(&mut stream, &req.method, res).await,
-        Err(err) => {
-            let msg = format!("ApiForge Proxy Upstream Error: {err}").into_bytes();
-            let hdrs = vec![KeyValueItem {
-                key: "content-type".into(),
-                value: "text/plain".into(),
-                enabled: true,
-            }];
-            let wire = format!(
-                "HTTP/1.1 502 Bad Gateway\r\ncontent-type: text/plain\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
-                msg.len()
-            );
-            let _ = stream.write_all(wire.as_bytes()).await;
-            let _ = stream.write_all(&msg).await;
-            let _ = stream.flush().await;
-            let len = msg.len();
-            (502, hdrs, msg, len)
-        }
-    };
-
-    let duration_ms = started.elapsed().as_millis() as u64;
-
-    if !excluded {
-        ctx.record(ProxyTrafficEntry {
-            id: uuid::Uuid::new_v4().to_string(),
-            timestamp_ms: now_ms(),
-            method: req.method,
-            url: redact_url_query(&full_url),
-            status: status_code,
-            duration_ms,
-            request_headers: redacted_req_headers,
-            response_headers: redacted_resp_headers,
-            request_body_preview: req_body_preview,
-            response_body_preview: preview_bytes(&preview_bytes_buf),
-            size_bytes,
-        });
-    }
-}
-
-fn preview_bytes(bytes: &[u8]) -> String {
-    let slice = &bytes[..bytes.len().min(MAX_PREVIEW_BYTES)];
-    String::from_utf8_lossy(slice).to_string()
+    execute_http_pipeline(&mut stream, req, full_url, "http", false, ctx).await;
+    Ok(())
 }

@@ -1,35 +1,72 @@
-import { BookmarkPlus, Check, Copy, RotateCcw } from "lucide-react";
+import {
+  ArrowLeftRight,
+  BookmarkPlus,
+  Check,
+  Code2,
+  Copy,
+  GitFork,
+  OctagonAlert,
+  Pencil,
+  RotateCcw,
+  ShieldBan,
+  Sparkles,
+} from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { I18nDict, Locale } from "../../i18n";
 import { copyTextToClipboard } from "../../services/tauriBridge";
-import type { ProxyTrafficEntry } from "../../types/api";
+import type { HttpRequestSpec, HttpResponseData, ProxyTrafficEntry } from "../../types/api";
+import { formatHexDump } from "../../utils/cryptoTools";
 import { buildCurlClient } from "../../utils/curl";
 import { formatBytes, formatMs, parseAndFormatJson } from "../../utils/format";
+import { CodeSnippetModal } from "../http/CodeSnippetModal";
 
 interface ProxyDetailInspectorProps {
   dict: I18nDict;
   locale: Locale;
   entry: ProxyTrafficEntry | null;
+  diffPinnedId?: string | null;
   onReplay: (entry: ProxyTrafficEntry) => void;
   onSaveToCollection?: (entry: ProxyTrafficEntry) => void;
+  onSaveAsMock?: (req: HttpRequestSpec, resp: HttpResponseData) => void;
+  onPinForDiff?: (entry: ProxyTrafficEntry) => void;
+  onQuickRule?: (kind: "rewrite" | "breakpoint" | "mirror" | "block", entry: ProxyTrafficEntry) => void;
+}
+
+function entryToRequestSpec(entry: ProxyTrafficEntry): HttpRequestSpec {
+  return {
+    id: entry.id,
+    name: `${entry.method} ${entry.host || entry.url}`,
+    method: entry.method,
+    url: entry.url,
+    params: [],
+    headers: entry.requestHeaders,
+    auth: { type: "none" },
+    body: entry.requestBodyPreview
+      ? { mode: "raw", content: entry.requestBodyPreview, content_type: "application/json" }
+      : { mode: "none" },
+    assertions: [],
+    timeoutMs: 15000,
+    followRedirects: true,
+  };
 }
 
 export function ProxyDetailInspector({
   dict,
   locale,
   entry,
+  diffPinnedId,
   onReplay,
   onSaveToCollection,
+  onSaveAsMock,
+  onPinForDiff,
+  onQuickRule,
 }: ProxyDetailInspectorProps) {
-  const [tab, setTab] = useState<"response" | "request">("response");
+  const [tab, setTab] = useState<"response" | "request" | "hex" | "overview">("response");
   const [copiedCurl, setCopiedCurl] = useState(false);
+  const [showCode, setShowCode] = useState(false);
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  useEffect(() => {
-    return () => {
-      if (timerRef.current) clearTimeout(timerRef.current);
-    };
-  }, []);
+  useEffect(() => () => { if (timerRef.current) clearTimeout(timerRef.current); }, []);
 
   const formattedReqBody = useMemo(
     () => (entry?.requestBodyPreview ? parseAndFormatJson(entry.requestBodyPreview).formatted : ""),
@@ -39,6 +76,12 @@ export function ProxyDetailInspector({
     () => (entry?.responseBodyPreview ? parseAndFormatJson(entry.responseBodyPreview).formatted : ""),
     [entry?.responseBodyPreview]
   );
+  const hexOutput = useMemo(() => {
+    if (!entry || tab !== "hex") return "";
+    const reqHex = entry.requestBodyPreview ? `# Request\n${formatHexDump(entry.requestBodyPreview)}\n\n` : "";
+    const respHex = entry.responseBodyPreview ? `# Response\n${formatHexDump(entry.responseBodyPreview)}` : "";
+    return `${reqHex}${respHex}` || dict.emptyValue;
+  }, [entry, tab, dict.emptyValue]);
 
   if (!entry) {
     return (
@@ -48,44 +91,60 @@ export function ProxyDetailInspector({
     );
   }
 
+  const reqSpec = entryToRequestSpec(entry);
   const handleCopyCurl = async () => {
-    const cmd = buildCurlClient(
-      {
-        id: entry.id,
-        name: entry.method,
-        method: entry.method,
-        url: entry.url,
-        params: [],
-        headers: entry.requestHeaders,
-        auth: { type: "none" },
-        body: entry.requestBodyPreview
-          ? { mode: "raw", content: entry.requestBodyPreview, content_type: "application/json" }
-          : { mode: "none" },
-        assertions: [],
-        timeoutMs: 15000,
-        followRedirects: true,
-      },
-      [],
-      true
-    );
-    await copyTextToClipboard(cmd).catch(() => undefined);
+    await copyTextToClipboard(buildCurlClient(reqSpec, [], true)).catch(() => undefined);
     setCopiedCurl(true);
     if (timerRef.current) clearTimeout(timerRef.current);
     timerRef.current = setTimeout(() => setCopiedCurl(false), 1500);
   };
 
+  const handleSaveMock = () => {
+    if (!onSaveAsMock) return;
+    onSaveAsMock(reqSpec, {
+      status: entry.status,
+      statusText: "OK",
+      durationMs: entry.durationMs,
+      sizeBytes: entry.sizeBytes,
+      contentType: entry.contentType || "application/json",
+      finalUrl: entry.url,
+      headers: entry.responseHeaders,
+      body: entry.responseBodyPreview,
+      assertions: [],
+      extractedVars: [],
+    });
+  };
+
   return (
     <div className="overflow-y-auto p-3 bg-slate-900/40 space-y-3">
-      <div className="flex items-start justify-between gap-2 flex-wrap">
-        <div className="min-w-0 flex-1">
+      <div className="space-y-2">
+        <div className="min-w-0">
           <div className="text-xs font-mono font-semibold text-slate-100 break-all">
             {entry.method} {entry.url}
           </div>
-          <div className="text-[11px] font-mono text-slate-400 mt-0.5">
-            HTTP {entry.status} · {formatMs(entry.durationMs, locale)} · {formatBytes(entry.sizeBytes, locale)}
+          <div className="text-[11px] font-mono text-slate-400 mt-0.5 flex items-center gap-2 flex-wrap">
+            <span>HTTP {entry.status}</span>
+            <span>· {formatMs(entry.durationMs, locale)}</span>
+            <span>· {formatBytes(entry.sizeBytes, locale)}</span>
+            {entry.protocol && <span className="text-indigo-400">· {entry.protocol}</span>}
           </div>
         </div>
-        <div className="flex items-center gap-1.5 shrink-0 flex-wrap">
+
+        <div className="flex items-center gap-1.5 flex-wrap">
+          <button
+            type="button"
+            onClick={() => onReplay(entry)}
+            className="px-2.5 py-1 rounded-md bg-indigo-500 hover:bg-indigo-600 text-white text-xs font-semibold inline-flex items-center gap-1 cursor-pointer"
+          >
+            <RotateCcw className="w-3 h-3" /><span>{dict.proxyReplay}</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setShowCode(true)}
+            className="px-2 py-1 rounded-md border border-slate-700 bg-slate-950 text-slate-300 hover:border-indigo-500/60 text-xs inline-flex items-center gap-1 cursor-pointer"
+          >
+            <Code2 className="w-3 h-3 text-indigo-400" /><span>{dict.generateCode}</span>
+          </button>
           <button
             type="button"
             onClick={() => void handleCopyCurl()}
@@ -98,96 +157,135 @@ export function ProxyDetailInspector({
             <button
               type="button"
               onClick={() => onSaveToCollection(entry)}
-              className="px-2 py-1 rounded-md border border-slate-700 bg-slate-950 text-slate-300 hover:border-indigo-500/60 hover:text-indigo-300 text-xs inline-flex items-center gap-1 cursor-pointer"
+              className="px-2 py-1 rounded-md border border-slate-700 bg-slate-950 text-slate-300 hover:border-indigo-500/60 text-xs inline-flex items-center gap-1 cursor-pointer"
             >
-              <BookmarkPlus className="w-3 h-3 text-indigo-400" />
-              <span>{dict.saveToCollection}</span>
+              <BookmarkPlus className="w-3 h-3 text-indigo-400" /><span>{dict.saveToCollection}</span>
             </button>
           )}
-          <button
-            type="button"
-            onClick={() => onReplay(entry)}
-            className="px-2.5 py-1 rounded-md bg-indigo-500 hover:bg-indigo-600 text-white text-xs font-semibold inline-flex items-center gap-1 cursor-pointer"
-          >
-            <RotateCcw className="w-3.5 h-3.5" />
-            <span>{dict.proxyReplay}</span>
-          </button>
+          {onSaveAsMock && (
+            <button
+              type="button"
+              onClick={handleSaveMock}
+              className="px-2 py-1 rounded-md border border-slate-700 bg-slate-950 text-slate-300 hover:border-emerald-500/60 text-xs inline-flex items-center gap-1 cursor-pointer"
+            >
+              <Sparkles className="w-3 h-3 text-emerald-400" /><span>{dict.saveAsMock}</span>
+            </button>
+          )}
+          {onPinForDiff && (
+            <button
+              type="button"
+              onClick={() => onPinForDiff(entry)}
+              className={`px-2 py-1 rounded-md border text-xs inline-flex items-center gap-1 cursor-pointer ${
+                diffPinnedId === entry.id
+                  ? "border-amber-500 bg-amber-950/60 text-amber-300"
+                  : "border-slate-700 bg-slate-950 text-slate-300 hover:border-indigo-500/60"
+              }`}
+            >
+              <ArrowLeftRight className="w-3 h-3" />
+              <span>{diffPinnedId ? dict.proxyCompareWithPinned : dict.proxyPinForDiff}</span>
+            </button>
+          )}
         </div>
+
+        {onQuickRule && (
+          <div className="flex items-center gap-1.5 flex-wrap pt-1 border-t border-slate-800/70">
+            <button type="button" onClick={() => onQuickRule("rewrite", entry)} className="px-2 py-0.5 rounded bg-slate-950 border border-slate-800 text-[11px] text-indigo-300 hover:border-indigo-500/60 inline-flex items-center gap-1 cursor-pointer">
+              <Pencil className="w-3 h-3" /><span>+ {dict.proxyTabRewrite}</span>
+            </button>
+            <button type="button" onClick={() => onQuickRule("breakpoint", entry)} className="px-2 py-0.5 rounded bg-slate-950 border border-slate-800 text-[11px] text-amber-300 hover:border-amber-500/60 inline-flex items-center gap-1 cursor-pointer">
+              <OctagonAlert className="w-3 h-3" /><span>+ {dict.proxyTabBreakpoint}</span>
+            </button>
+            <button type="button" onClick={() => onQuickRule("mirror", entry)} className="px-2 py-0.5 rounded bg-slate-950 border border-slate-800 text-[11px] text-emerald-300 hover:border-emerald-500/60 inline-flex items-center gap-1 cursor-pointer">
+              <GitFork className="w-3 h-3" /><span>+ {dict.proxyTabMirror}</span>
+            </button>
+            <button type="button" onClick={() => onQuickRule("block", entry)} className="px-2 py-0.5 rounded bg-slate-950 border border-slate-800 text-[11px] text-rose-300 hover:border-rose-500/60 inline-flex items-center gap-1 cursor-pointer">
+              <ShieldBan className="w-3 h-3" /><span>+ {dict.proxyGwBlock}</span>
+            </button>
+          </div>
+        )}
       </div>
 
       <div className="flex items-center gap-1 border-b border-slate-800 pb-1.5">
-        <button
-          type="button"
-          onClick={() => setTab("response")}
-          className={`px-2.5 py-1 rounded text-xs font-medium cursor-pointer ${
-            tab === "response"
-              ? "bg-indigo-950 text-indigo-400 border border-indigo-500/40"
-              : "text-slate-400 hover:text-slate-100"
-          }`}
-        >
-          {dict.proxyTabResponse} ({entry.responseHeaders.length})
-        </button>
-        <button
-          type="button"
-          onClick={() => setTab("request")}
-          className={`px-2.5 py-1 rounded text-xs font-medium cursor-pointer ${
-            tab === "request"
-              ? "bg-indigo-950 text-indigo-400 border border-indigo-500/40"
-              : "text-slate-400 hover:text-slate-100"
-          }`}
-        >
-          {dict.proxyTabRequest} ({entry.requestHeaders.length})
-        </button>
+        {([
+          { id: "response", label: `${dict.proxyTabResponse} (${entry.responseHeaders.length})` },
+          { id: "request", label: `${dict.proxyTabRequest} (${entry.requestHeaders.length})` },
+          { id: "hex", label: dict.proxyHexView },
+          { id: "overview", label: dict.proxyOverviewTab },
+        ] as const).map((t) => (
+          <button
+            key={t.id}
+            type="button"
+            onClick={() => setTab(t.id)}
+            className={`px-2.5 py-1 rounded text-xs font-medium cursor-pointer ${
+              tab === t.id
+                ? "bg-indigo-950 text-indigo-400 border border-indigo-500/40"
+                : "text-slate-400 hover:text-slate-100"
+            }`}
+          >
+            {t.label}
+          </button>
+        ))}
       </div>
 
-      {tab === "request" ? (
+      {tab === "request" && (
         <div className="space-y-3">
           <div className="space-y-1">
             <div className="text-[11px] font-semibold text-slate-400">{dict.proxyRequestHeaders}</div>
             <div className="p-2 rounded border border-slate-800 bg-slate-950 font-mono text-[11px] space-y-0.5 max-h-40 overflow-auto">
-              {entry.requestHeaders.length === 0 ? (
-                <span className="text-slate-500">{dict.emptyValue}</span>
-              ) : (
-                entry.requestHeaders.map((h, i) => (
-                  <div key={i}>
-                    <span className="text-indigo-400">{h.key}:</span>{" "}
-                    <span className="text-slate-300 break-all">{h.value}</span>
-                  </div>
-                ))
-              )}
+              {entry.requestHeaders.length === 0 ? <span className="text-slate-500">{dict.emptyValue}</span> : entry.requestHeaders.map((h, i) => (
+                <div key={i}><span className="text-indigo-400">{h.key}:</span> <span className="text-slate-300 break-all">{h.value}</span></div>
+              ))}
             </div>
           </div>
           <div className="space-y-1">
             <div className="text-[11px] font-semibold text-slate-400">{dict.proxyRequestBody}</div>
-            <pre className="p-2 rounded border border-slate-800 bg-slate-950 font-mono text-[11px] text-slate-200 whitespace-pre-wrap break-all max-h-60 overflow-auto">
+            <pre className="p-2 rounded border border-slate-800 bg-slate-950 font-mono text-[11px] text-slate-200 whitespace-pre-wrap break-all max-h-64 overflow-auto">
               {formattedReqBody || dict.emptyValue}
             </pre>
           </div>
         </div>
-      ) : (
+      )}
+
+      {tab === "response" && (
         <div className="space-y-3">
           <div className="space-y-1">
             <div className="text-[11px] font-semibold text-slate-400">{dict.proxyResponseHeaders}</div>
             <div className="p-2 rounded border border-slate-800 bg-slate-950 font-mono text-[11px] space-y-0.5 max-h-40 overflow-auto">
-              {entry.responseHeaders.length === 0 ? (
-                <span className="text-slate-500">{dict.emptyValue}</span>
-              ) : (
-                entry.responseHeaders.map((h, i) => (
-                  <div key={i}>
-                    <span className="text-indigo-400">{h.key}:</span>{" "}
-                    <span className="text-slate-300 break-all">{h.value}</span>
-                  </div>
-                ))
-              )}
+              {entry.responseHeaders.length === 0 ? <span className="text-slate-500">{dict.emptyValue}</span> : entry.responseHeaders.map((h, i) => (
+                <div key={i}><span className="text-indigo-400">{h.key}:</span> <span className="text-slate-300 break-all">{h.value}</span></div>
+              ))}
             </div>
           </div>
           <div className="space-y-1">
             <div className="text-[11px] font-semibold text-slate-400">{dict.proxyResponsePreview}</div>
-            <pre className="p-2 rounded border border-slate-800 bg-slate-950 font-mono text-[11px] text-slate-200 whitespace-pre-wrap break-all max-h-60 overflow-auto">
+            <pre className="p-2 rounded border border-slate-800 bg-slate-950 font-mono text-[11px] text-slate-200 whitespace-pre-wrap break-all max-h-64 overflow-auto">
               {formattedRespBody || dict.emptyValue}
             </pre>
           </div>
         </div>
+      )}
+
+      {tab === "hex" && (
+        <pre className="p-2.5 rounded border border-slate-800 bg-slate-950 font-mono text-[11px] text-emerald-300 overflow-auto max-h-96 whitespace-pre">
+          {hexOutput}
+        </pre>
+      )}
+
+      {tab === "overview" && (
+        <div className="p-3 rounded-lg border border-slate-800 bg-slate-950 font-mono text-[11px] space-y-1.5 text-slate-300">
+          <div><span className="text-slate-500">URL:</span> <span className="break-all">{entry.url}</span></div>
+          <div><span className="text-slate-500">Host:</span> {entry.host || "-"}</div>
+          <div><span className="text-slate-500">Protocol:</span> {entry.protocol || "http"}</div>
+          <div><span className="text-slate-500">Status:</span> HTTP {entry.status}</div>
+          <div><span className="text-slate-500">Content-Type:</span> {entry.contentType || "-"}</div>
+          <div><span className="text-slate-500">Duration:</span> {formatMs(entry.durationMs, locale)}</div>
+          <div><span className="text-slate-500">Size:</span> {formatBytes(entry.sizeBytes, locale)}</div>
+          <div><span className="text-slate-500">Tags:</span> {(entry.tags ?? []).join(", ") || "-"}</div>
+        </div>
+      )}
+
+      {showCode && (
+        <CodeSnippetModal dict={dict} request={reqSpec} envVariables={[]} onClose={() => setShowCode(false)} />
       )}
     </div>
   );

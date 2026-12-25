@@ -1,4 +1,4 @@
-import { Check, Clock, Code2, Copy, Download, KeyRound, Wrench, X } from "lucide-react";
+import { Check, Clock, Code2, Copy, Download, Hash, KeyRound, Regex, Wrench, X } from "lucide-react";
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { fmt, type I18nDict } from "../../i18n";
 import { copyTextToClipboard, extractErrorMessage, saveTextWithDialog } from "../../services/tauriBridge";
@@ -11,8 +11,10 @@ import {
   parseTimestampInput,
 } from "../../utils/devTools";
 import { generateTypesFromJson, TYPE_GEN_TARGETS, type TypeGenTarget } from "../../utils/typeGenerator";
+import { DevToolsCryptoTab } from "./DevToolsCryptoTab";
+import { DevToolsRegexDiffTab } from "./DevToolsRegexDiffTab";
 
-export type DevToolsTab = "jwt" | "types" | "codec";
+export type DevToolsTab = "jwt" | "types" | "codec" | "crypto" | "regex_diff";
 
 interface DevToolsModalProps {
   dict: I18nDict;
@@ -125,6 +127,8 @@ export function DevToolsModal({
             { id: "jwt", label: dict.devToolsJwtTab, icon: KeyRound },
             { id: "types", label: dict.devToolsTypesTab, icon: Code2 },
             { id: "codec", label: dict.devToolsCodecTab, icon: Clock },
+            { id: "crypto", label: dict.devToolsCryptoTab, icon: Hash },
+            { id: "regex_diff", label: dict.devToolsRegexDiffTab, icon: Regex },
           ] as const).map((t) => {
             const Icon = t.icon;
             return (
@@ -280,6 +284,8 @@ export function DevToolsModal({
               </div>
             </div>
           )}
+          {tab === "crypto" && <DevToolsCryptoTab dict={dict} onNotify={onNotify} />}
+          {tab === "regex_diff" && <DevToolsRegexDiffTab dict={dict} />}
         </div>
       </div>
     </div>

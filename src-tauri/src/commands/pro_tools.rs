@@ -1,15 +1,19 @@
+use std::sync::Arc;
+
 use serde::Serialize;
 use tauri::ipc::Channel;
 use tauri::{AppHandle, Emitter, State};
 
 use crate::error::ApiForgeError;
 use crate::models::{
-    BenchmarkConfig, BenchmarkProgress, BenchmarkReport, MockRule, MockServerStatus, ProxyStatus,
-    ProxyTrafficEntry,
+    BenchmarkConfig, BenchmarkProgress, BenchmarkReport, BreakpointDecision, BreakpointPauseEvent,
+    CaCertInfo, MockRule, MockServerStatus, ProxyRulesBundle, ProxyStartOptions, ProxyStatus,
+    ProxyTrafficEntry, ReverseProxyRule, ReverseProxyRuntimeStatus,
 };
 use crate::state::AppState;
 
 pub const PROXY_ENTRY_EVENT: &str = "apiforge://proxy-entry";
+pub const PROXY_BREAKPOINT_EVENT: &str = "apiforge://proxy-breakpoint";
 pub const MOCK_HIT_EVENT: &str = "apiforge://mock-hit";
 
 #[derive(Debug, Clone, Serialize)]
@@ -25,12 +29,35 @@ pub async fn proxy_start(
     state: State<'_, AppState>,
     port: u16,
 ) -> Result<ProxyStatus, ApiForgeError> {
+    proxy_start_ex(
+        app,
+        state,
+        ProxyStartOptions {
+            port,
+            mitm_enabled: true,
+            lan_enabled: false,
+            system_proxy: false,
+        },
+    )
+    .await
+}
+
+#[tauri::command]
+pub async fn proxy_start_ex(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    options: ProxyStartOptions,
+) -> Result<ProxyStatus, ApiForgeError> {
     state.license.require_pro(&["proxy_start"])?;
     state.proxy.set_exclude_hosts(state.settings.get().proxy_exclude_hosts);
+    let bp_handle = app.clone();
+    state.proxy.set_breakpoint_callback(move |evt| {
+        let _ = bp_handle.emit(PROXY_BREAKPOINT_EVENT, evt);
+    });
     let handle = app.clone();
     state
         .proxy
-        .start(port, move |entry| {
+        .start_with_options(options, move |entry| {
             let _ = handle.emit(PROXY_ENTRY_EVENT, entry);
         })
         .await
@@ -56,6 +83,82 @@ pub fn proxy_list_entries(state: State<'_, AppState>) -> Vec<ProxyTrafficEntry> 
 pub fn proxy_clear_entries(state: State<'_, AppState>) -> ProxyStatus {
     state.proxy.clear_entries();
     state.proxy.status()
+}
+
+#[tauri::command]
+pub fn proxy_get_rules(state: State<'_, AppState>) -> ProxyRulesBundle {
+    state.proxy.get_rules()
+}
+
+#[tauri::command]
+pub fn proxy_save_rules(
+    state: State<'_, AppState>,
+    bundle: ProxyRulesBundle,
+) -> Result<ProxyRulesBundle, ApiForgeError> {
+    state.license.require_pro(&["proxy_save_rules"])?;
+    Ok(state.proxy.save_rules(bundle))
+}
+
+#[tauri::command]
+pub fn proxy_get_ca_info(state: State<'_, AppState>) -> Result<CaCertInfo, ApiForgeError> {
+    state.proxy.ca_info()
+}
+
+#[tauri::command]
+pub fn proxy_regenerate_ca(state: State<'_, AppState>) -> Result<CaCertInfo, ApiForgeError> {
+    state.license.require_pro(&["proxy_regenerate_ca"])?;
+    state.proxy.regenerate_ca()
+}
+
+#[tauri::command]
+pub fn proxy_toggle_system_proxy(
+    state: State<'_, AppState>,
+    enabled: bool,
+    port: u16,
+) -> Result<ProxyStatus, ApiForgeError> {
+    state.license.require_pro(&["proxy_toggle_system_proxy"])?;
+    state.proxy.toggle_system_proxy(enabled, port)
+}
+
+#[tauri::command]
+pub fn proxy_list_breakpoints(state: State<'_, AppState>) -> Vec<BreakpointPauseEvent> {
+    state.proxy.list_breakpoints()
+}
+
+#[tauri::command]
+pub fn proxy_resolve_breakpoint(
+    state: State<'_, AppState>,
+    decision: BreakpointDecision,
+) -> bool {
+    state.proxy.resolve_breakpoint(decision)
+}
+
+#[tauri::command]
+pub fn proxy_reverse_statuses(state: State<'_, AppState>) -> Vec<ReverseProxyRuntimeStatus> {
+    state.proxy.reverse_statuses()
+}
+
+#[tauri::command]
+pub async fn proxy_sync_reverse_proxies(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    rules: Vec<ReverseProxyRule>,
+) -> Result<Vec<ReverseProxyRuntimeStatus>, ApiForgeError> {
+    state.license.require_pro(&["proxy_sync_reverse_proxies"])?;
+    let bp_handle = app.clone();
+    state.proxy.set_breakpoint_callback(move |evt| {
+        let _ = bp_handle.emit(PROXY_BREAKPOINT_EVENT, evt);
+    });
+    let handle = app.clone();
+    state
+        .proxy
+        .sync_reverse_proxies(
+            rules,
+            Some(Arc::new(move |entry| {
+                let _ = handle.emit(PROXY_ENTRY_EVENT, entry);
+            })),
+        )
+        .await
 }
 
 #[tauri::command]
@@ -86,10 +189,7 @@ pub fn mock_status(state: State<'_, AppState>) -> MockServerStatus {
 }
 
 #[tauri::command]
-pub fn mock_update_rules(
-    state: State<'_, AppState>,
-    rules: Vec<MockRule>,
-) -> MockServerStatus {
+pub fn mock_update_rules(state: State<'_, AppState>, rules: Vec<MockRule>) -> MockServerStatus {
     state.mock.update_rules(rules)
 }
 

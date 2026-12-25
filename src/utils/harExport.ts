@@ -13,7 +13,7 @@ function parseQueryString(rawUrl: string): { name: string; value: string }[] {
 
 export function exportProxyEntriesToHar(
   entries: ProxyTrafficEntry[],
-  appVersion = "0.2.5"
+  appVersion = "0.2.6"
 ): string {
   const harEntries = entries.map((e) => {
     const reqCt =

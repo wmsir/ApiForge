@@ -1,6 +1,7 @@
 pub mod commands;
 pub use apiforge_core::{
-    error, license, mcp, models, models_ext, models_mcp, net, settings, state, workspace,
+    error, license, mcp, models, models_ext, models_mcp, models_proxy, net, settings, state,
+    workspace,
 };
 
 use tauri::Manager;
@@ -123,10 +124,20 @@ pub fn run() {
             commands::stream::sse_connect,
             commands::stream::sse_disconnect,
             commands::pro_tools::proxy_start,
+            commands::pro_tools::proxy_start_ex,
             commands::pro_tools::proxy_stop,
             commands::pro_tools::proxy_status,
             commands::pro_tools::proxy_list_entries,
             commands::pro_tools::proxy_clear_entries,
+            commands::pro_tools::proxy_get_rules,
+            commands::pro_tools::proxy_save_rules,
+            commands::pro_tools::proxy_get_ca_info,
+            commands::pro_tools::proxy_regenerate_ca,
+            commands::pro_tools::proxy_toggle_system_proxy,
+            commands::pro_tools::proxy_list_breakpoints,
+            commands::pro_tools::proxy_resolve_breakpoint,
+            commands::pro_tools::proxy_reverse_statuses,
+            commands::pro_tools::proxy_sync_reverse_proxies,
             commands::pro_tools::mock_start,
             commands::pro_tools::mock_stop,
             commands::pro_tools::mock_status,

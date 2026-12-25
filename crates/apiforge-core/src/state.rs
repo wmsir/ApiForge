@@ -199,7 +199,7 @@ impl AppState {
                 migrate_legacy_workspace_if_needed(&default_workspace, legacy);
             }
         }
-        let proxy = ProxyService::default();
+        let proxy = ProxyService::new(config_dir.clone());
         proxy.set_exclude_hosts(settings.get().proxy_exclude_hosts);
         let initial_history = load_history(config_dir.as_deref());
         let history_dir = config_dir.clone();

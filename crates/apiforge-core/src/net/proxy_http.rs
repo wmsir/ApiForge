@@ -1,7 +1,6 @@
 use std::time::Duration;
 
-use tokio::io::AsyncReadExt;
-use tokio::net::TcpStream;
+use tokio::io::{AsyncRead, AsyncReadExt};
 use tokio::time::Instant;
 
 pub const MAX_REQ_BYTES: usize = 4 * 1024 * 1024;
@@ -25,8 +24,8 @@ pub enum ReadHttpOutcome {
     BadRequest(&'static str),
 }
 
-async fn read_with_deadline(
-    stream: &mut TcpStream,
+async fn read_with_deadline<S: AsyncRead + Unpin>(
+    stream: &mut S,
     buf: &mut [u8],
     deadline: Instant,
 ) -> Result<usize, ()> {
@@ -40,7 +39,7 @@ async fn read_with_deadline(
     }
 }
 
-pub async fn read_http_request(stream: &mut TcpStream) -> ReadHttpOutcome {
+pub async fn read_http_request<S: AsyncRead + Unpin>(stream: &mut S) -> ReadHttpOutcome {
     let deadline = Instant::now() + TOTAL_READ_TIMEOUT;
     let mut raw = Vec::with_capacity(4096);
     let mut chunk = [0u8; 4096];
@@ -161,8 +160,8 @@ pub async fn read_http_request(stream: &mut TcpStream) -> ReadHttpOutcome {
     })
 }
 
-async fn read_chunked_body(
-    stream: &mut TcpStream,
+async fn read_chunked_body<S: AsyncRead + Unpin>(
+    stream: &mut S,
     mut buf: Vec<u8>,
     deadline: Instant,
 ) -> Result<Vec<u8>, ReadHttpOutcome> {
@@ -226,8 +225,8 @@ async fn read_chunked_body(
     }
 }
 
-async fn consume_chunk_trailers(
-    stream: &mut TcpStream,
+async fn consume_chunk_trailers<S: AsyncRead + Unpin>(
+    stream: &mut S,
     buf: &mut Vec<u8>,
     deadline: Instant,
 ) -> Result<(), ReadHttpOutcome> {

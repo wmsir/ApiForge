@@ -16,8 +16,12 @@
    - 响应区支持 **自动换页/行号开关**、**JSON 数组自动表格预览 + 一键导出 CSV**、JSON 树一键写入环境变量、11 种断言 + 一键自动断言、实际发包报文追踪、保存响应示例、双响应 Diff 与 **13 语言脱敏代码生成**。
 5. **全能导入导出（含 URL 远程拉取、Insomnia v4 与 `.http` 文件）**：支持从剪贴板、本地文件或远程 URL 导入 **cURL / Postman v2.1（含脚本与 JWT）/ Insomnia v4 / OpenAPI 3.0 / Swagger 2.0 / HAR 1.2 / `.http`/`.rest`**；支持脱敏导出 **Markdown / Postman v2.1 / OpenAPI 3.0.3 / `.http`**。
 6. **数据驱动集合巡检器与内置开发工具箱**：支持 **CSV / JSON 数据集导入与 1–50 轮迭代**、链式提取与前置/后置脚本执行、导出 **Markdown / JUnit XML** 报告；内置离线 **JWT 解析器**、**JSON → TypeScript / Go / Rust / JSON Schema** 代码生成及 Base64/URL/时间戳工具。
-7. **AI MCP Studio、WebSocket/AI SSE 流式观测、本地抓包代理、智能 Mock 与多线程压测（Pro）**：本地防 SSRF/DNS 重绑定 MCP Server & Client；WebSocket 自动 Ping 心跳与 OpenAI/DeepSeek/Anthropic/Ollama AI SSE 流式聚合；本地 HTTP/HTTPS `CONNECT` 抓包代理（HAR 1.2 导出）、智能 Mock 服务与 1–64 并发 P50/P95/P99 压测工坊。
-8. **17 国语言与三套主题**：完整支持 17 种语言（558 条词条，含阿拉伯语 RTL）与明亮 / 护眼 / 深色三套配色。
+7. **Reqable 全功能级 MITM 抓包代理、流量改写、断点、镜像、网关、弱网与反向代理（Pro）**：
+   - **纯 Rust HTTPS MITM 解密 & 根证书管理**：自动生成并持久化本地 Root CA 根证书、动态签发单域名证书、一键复制 Win/Mac/Linux 安装命令、**LAN 局域网模式 + 移动端扫码下载证书二维码**，以及 **系统代理一键开关（退出自动清理）**；
+   - **全套流量控制与改写引擎**：5 模式**重写（重定向 / 替换请求 / 替换响应 / 修改请求 / 修改响应）**、**实时断点（请求/响应传输中暂停篡改或中止）**、**镜像（域名整体映射）**、**网关（屏蔽/挂起/放行）**、**弱网限速（2G/3G/4G/丢包预设与自定义带宽延迟）**，以及**免 CA 证书本地透明反向代理**；
+   - **高级流量分析**：方法/状态码/类型/星标多维筛选、**域名树/列表切换**、**双抓包报文 Diff 对比**、**Hex 十六进制视图**、**HAR 1.2 双向导入导出**、任意抓包一键生成 13 语言代码或一键创建重写/断点/镜像/屏蔽/Mock 规则。
+8. **AI MCP Studio、WebSocket/AI SSE 流式观测、智能 Mock、多线程压测与全能工具箱**：本地防 SSRF MCP Server & Client；WebSocket 自动 Ping 心跳与 AI SSE 流式聚合；智能 Mock 服务与 1–64 并发 P50/P95/P99 压测；内置 **JWT / JSON 生成类型 / MD5·SHA·HMAC / UUID / 二维码 / 实时正则 / 文本 Diff 工具箱**。
+9. **17 国语言与三套主题**：完整支持 17 种语言（624 条词条，含阿拉伯语 RTL）与明亮 / 护眼 / 深色三套配色。
 
 ## 本地开发与校验
 

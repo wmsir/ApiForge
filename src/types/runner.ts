@@ -146,12 +146,24 @@ export interface ProxyTrafficEntry {
   requestBodyPreview: string;
   responseBodyPreview: string;
   sizeBytes: number;
+  protocol?: string;
+  host?: string;
+  contentType?: string;
+  tags?: string[];
 }
 
 export interface ProxyStatus {
   running: boolean;
   port: number;
   capturedCount: number;
+  mitmEnabled?: boolean;
+  lanEnabled?: boolean;
+  lanIp?: string;
+  systemProxyEnabled?: boolean;
+  activeRulesCount?: number;
+  reverseProxyCount?: number;
+  pendingBreakpoints?: number;
+  throttleProfile?: string;
 }
 
 export interface MockRule {

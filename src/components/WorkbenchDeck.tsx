@@ -146,6 +146,7 @@ export function WorkbenchDeck({
             onEntriesChange={wb.setProxyEntries}
             onReplay={wb.replayProxyEntry}
             onSaveToCollection={wb.saveProxyEntryToCollection}
+            onSaveAsMock={(req, resp) => void wb.saveResponseAsMock(req, resp)}
             onUnlockPro={onUnlockPro}
             onNotify={wb.notify}
           />

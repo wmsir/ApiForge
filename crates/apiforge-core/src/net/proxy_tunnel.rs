@@ -2,10 +2,13 @@ use std::collections::VecDeque;
 use std::sync::{Arc, Mutex, RwLock};
 use std::time::{Duration, Instant};
 
-use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::io::{AsyncReadExt, AsyncWrite, AsyncWriteExt};
 use tokio::net::TcpStream;
 
 use crate::models::{KeyValueItem, ProxyTrafficEntry};
+use crate::models_proxy::ProxyRulesBundle;
+use crate::net::proxy_breakpoint::BreakpointManager;
+use crate::net::proxy_ca::ProxyCaManager;
 use crate::net::proxy_http::{is_host_excluded, validate_connect_target, ParsedHttpRequest};
 use crate::net::redact::{now_ms, redact_header_value, sanitize_header_name, sanitize_header_value};
 
@@ -19,6 +22,10 @@ pub(crate) struct ProxyContext {
     pub client: reqwest::Client,
     pub entries: Arc<Mutex<VecDeque<ProxyTrafficEntry>>>,
     pub exclude_hosts: Arc<RwLock<Vec<String>>>,
+    pub rules: Arc<RwLock<ProxyRulesBundle>>,
+    pub ca: Arc<ProxyCaManager>,
+    pub breakpoints: Arc<BreakpointManager>,
+    pub mitm_enabled: bool,
     pub callback: Arc<dyn Fn(ProxyTrafficEntry) + Send + Sync>,
 }
 
@@ -28,6 +35,10 @@ impl ProxyContext {
             .read()
             .map(|patterns| is_host_excluded(host, &patterns))
             .unwrap_or(false)
+    }
+
+    pub fn snapshot_rules(&self) -> ProxyRulesBundle {
+        self.rules.read().map(|g| g.clone()).unwrap_or_default()
     }
 
     pub fn record(&self, entry: ProxyTrafficEntry) {
@@ -41,8 +52,8 @@ impl ProxyContext {
     }
 }
 
-pub(crate) async fn write_simple_response(
-    stream: &mut TcpStream,
+pub(crate) async fn write_simple_response<S: AsyncWrite + Unpin>(
+    stream: &mut S,
     status: u16,
     reason: &str,
     body: &str,
@@ -56,19 +67,41 @@ pub(crate) async fn write_simple_response(
     let _ = stream.flush().await;
 }
 
+pub(crate) async fn write_custom_response<S: AsyncWrite + Unpin>(
+    stream: &mut S,
+    status: u16,
+    headers: &[(String, String)],
+    body: &[u8],
+) {
+    let reason = reqwest::StatusCode::from_u16(status)
+        .ok()
+        .and_then(|s| s.canonical_reason())
+        .unwrap_or("OK");
+    let mut wire = format!("HTTP/1.1 {status} {reason}\r\n");
+    for (raw_k, raw_v) in headers {
+        let k = sanitize_header_name(raw_k);
+        let v = sanitize_header_value(raw_v);
+        if k.is_empty() { continue; }
+        let lower = k.to_ascii_lowercase();
+        if matches!(lower.as_str(), "transfer-encoding" | "connection" | "content-length" | "content-encoding") {
+            continue;
+        }
+        wire.push_str(&format!("{k}: {v}\r\n"));
+    }
+    wire.push_str(&format!("Content-Length: {}\r\nConnection: close\r\n\r\n", body.len()));
+    let _ = stream.write_all(wire.as_bytes()).await;
+    if !body.is_empty() { let _ = stream.write_all(body).await; }
+    let _ = stream.flush().await;
+}
+
 pub(crate) async fn handle_connect_tunnel(
     mut stream: TcpStream,
     req: ParsedHttpRequest,
     ctx: Arc<ProxyContext>,
 ) {
     let Some((host, _port)) = validate_connect_target(&req.target) else {
-        write_simple_response(
-            &mut stream,
-            400,
-            "Bad Request",
-            "Invalid CONNECT host:port target.",
-        )
-        .await;
+        write_simple_response(&mut stream, 400, "Bad Request", "Invalid CONNECT host:port target.")
+            .await;
         return;
     };
 
@@ -92,7 +125,7 @@ pub(crate) async fn handle_connect_tunnel(
             let msg = format!("ApiForge CONNECT Upstream Error: {err}");
             write_simple_response(&mut stream, 502, "Bad Gateway", &msg).await;
             if !excluded {
-                record_connect_error(&ctx, req.target, 502, started, redacted_req_headers, msg);
+                record_connect_error(&ctx, req.target, host, 502, started, redacted_req_headers, msg);
             }
             return;
         }
@@ -100,7 +133,7 @@ pub(crate) async fn handle_connect_tunnel(
             let msg = "ApiForge CONNECT Upstream Timeout (10s).".to_string();
             write_simple_response(&mut stream, 504, "Gateway Timeout", &msg).await;
             if !excluded {
-                record_connect_error(&ctx, req.target, 504, started, redacted_req_headers, msg);
+                record_connect_error(&ctx, req.target, host, 504, started, redacted_req_headers, msg);
             }
             return;
         }
@@ -146,6 +179,10 @@ pub(crate) async fn handle_connect_tunnel(
                 req.target, total_tx, rx
             ),
             size_bytes: total_bytes,
+            protocol: "https-tunnel".to_string(),
+            host,
+            content_type: "tunnel".to_string(),
+            tags: vec![],
         });
     }
 }
@@ -153,6 +190,7 @@ pub(crate) async fn handle_connect_tunnel(
 fn record_connect_error(
     ctx: &ProxyContext,
     target: String,
+    host: String,
     status: u16,
     started: Instant,
     request_headers: Vec<KeyValueItem>,
@@ -170,11 +208,15 @@ fn record_connect_error(
         request_body_preview: String::new(),
         response_body_preview: message,
         size_bytes: 0,
+        protocol: "https-tunnel".to_string(),
+        host,
+        content_type: "text/plain".to_string(),
+        tags: vec![],
     });
 }
 
-pub(crate) async fn stream_upstream_response(
-    stream: &mut TcpStream,
+pub(crate) async fn stream_upstream_response<S: AsyncWrite + Unpin>(
+    stream: &mut S,
     req_method: &str,
     mut res: reqwest::Response,
 ) -> (u16, Vec<KeyValueItem>, Vec<u8>, usize) {
@@ -279,10 +321,7 @@ where
         if n == 0 {
             break;
         }
-        if tokio::time::timeout(idle, writer.write_all(&buf[..n]))
-            .await
-            .is_err()
-        {
+        if tokio::time::timeout(idle, writer.write_all(&buf[..n])).await.is_err() {
             break;
         }
         total = total.saturating_add(n as u64);

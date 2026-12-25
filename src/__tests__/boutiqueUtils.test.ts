@@ -144,8 +144,8 @@ describe("boutique workbench utilities", () => {
     expect(formatBenchmarkJson(req, report, env)).not.toContain("TOP_SECRET_999");
 
     const diag = buildSanitizedDiagnosticsReport({
-      appInfo: { name: "ApiForge", version: "0.2.5", identifier: "cn.fwpt.apiforge", workspacePath: "/secret/user/path" },
-      runtimeInfo: { os: "windows", arch: "x86_64", version: "0.2.5", channel: "desktop", telemetryOptOut: false },
+      appInfo: { name: "ApiForge", version: "0.2.6", identifier: "cn.fwpt.apiforge", workspacePath: "/secret/user/path" },
+      runtimeInfo: { os: "windows", arch: "x86_64", version: "0.2.6", channel: "desktop", telemetryOptOut: false },
       settings: DEFAULT_SETTINGS,
       license: { state: "free", edition: null, licenseId: null, issuedAt: null, expiresAt: null, seats: null, devKeyBuild: false },
       collections: [],

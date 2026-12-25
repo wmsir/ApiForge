@@ -278,29 +278,12 @@ pub struct StreamFrame {
     pub timestamp_ms: u64,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct ProxyTrafficEntry {
-    pub id: String,
-    pub timestamp_ms: u64,
-    pub method: String,
-    pub url: String,
-    pub status: u16,
-    pub duration_ms: u64,
-    pub request_headers: Vec<KeyValueItem>,
-    pub response_headers: Vec<KeyValueItem>,
-    pub request_body_preview: String,
-    pub response_body_preview: String,
-    pub size_bytes: usize,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct ProxyStatus {
-    pub running: bool,
-    pub port: u16,
-    pub captured_count: usize,
-}
+pub use crate::models_proxy::{
+    BreakpointDecision, BreakpointPauseEvent, BreakpointPhase, BreakpointRule, CaCertInfo,
+    GatewayAction, GatewayRule, MirrorRule, ProxyRulesBundle, ProxyStartOptions, ProxyStatus,
+    ProxyTrafficEntry, ReverseProxyRule, ReverseProxyRuntimeStatus, RewriteMode, RewriteRule,
+    ThrottleConfig,
+};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]

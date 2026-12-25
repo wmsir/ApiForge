@@ -4,6 +4,26 @@ All notable changes to **ApiForge (棱镜接口)** will be documented in this fi
 
 ## [Unreleased]
 
+## [0.2.6] - 2026-12-25
+
+### Added — Full Reqable MITM Proxy, Traffic Control & Debugging Suite Parity
+- **Zero-OpenSSL Pure-Rust HTTPS MITM TLS Decryption & Root CA Manager (`proxy_ca.rs`, `proxy_mitm.rs`)**:
+  - Automatically generates and persists an **ApiForge Local MITM Root CA** (`apiforge-root-ca.pem` + `0600` private key) with dynamic per-host leaf certificate signing & in-memory LRU cache (`rcgen` + `tokio-rustls` + `ring`, 100% cross-platform including HarmonyOS arm64).
+  - Toggleable **HTTPS MITM Decrypt**, **LAN Mobile Bind (`0.0.0.0`)**, built-in CA certificate download endpoint (`http://<LAN-IP>:<port>/apiforge-ca.crt` & `http://apiforge.ca/cert`), 1-click OS install commands (Windows / macOS / Linux), and a crisp scannable **Mobile Setup SVG QR Code** in the **Cert & QR** tab.
+- **Full Reqable Rewrite Engine (All 5 Modes — `proxy_rules.rs`, `ProxyRewriteTab.tsx`)**: Hot-reloaded URL wildcard/`/regex/` + Method rules supporting **Redirect (Map Remote)**, **Replace Request**, **Replace Response (Map Local / Mock)**, **Modify Request** (query/headers/body find-replace), and **Modify Response** (status/headers/body find-replace).
+- **Real-Time Interactive Breakpoint Engine (`proxy_breakpoint.rs`, `ProxyBreakpointModal.tsx`)**: Suspend live matching HTTP/HTTPS requests and/or responses mid-flight (`Request` / `Response` / `Both`), edit Method/URL/Status/Headers/Body in real time, then **Execute & Resume**, **Skip (Pass-Through)**, or **Abort (502)**.
+- **Domain Mirror, Gateway Traffic Control & Network Throttling (`proxy_rules.rs`, `ProxyRulesTabs.tsx`)**:
+  - **Mirror**: Transparent domain-to-domain mapping (e.g. `api.prod.example.com` → `http://127.0.0.1:8080`).
+  - **Gateway**: Fine-grained **Block** (custom status/body), **Suspend** (artificial delay ms), and **Allow** rules across both HTTP and HTTPS CONNECT/MITM traffic.
+  - **Throttle**: Built-in **4G / Fast 3G / Slow 3G / 2G / Lossy Wi-Fi** presets plus custom Latency (ms), Upload/Download bandwidth caps (KB/s), and random Packet Drop simulation (%).
+- **Zero-CA Local Reverse Proxy & 1-Click System Proxy (`reverse_proxy.rs`, `sys_proxy.rs`)**:
+  - Spin up multiple local transparent Reverse Proxy listeners (`127.0.0.1:<port>` → `https://target.api.com`, Host rewrite + optional auto-CORS) routed through the full capture/Rewrite/Breakpoint/Throttle pipeline with zero CA installation.
+  - Safe cross-platform **1-Click System Proxy** toggle (Windows / macOS / Linux) with automatic cleanup on proxy stop or app exit.
+- **Reqable Traffic Inspector Upgrades & Expanded Toolbox**:
+  - Multi-facet filters (Method / Status 2xx–5xx / Content-Type / Star Bookmarks), **Domain Tree ↔ Flat List** view, **HAR 1.2 Import & Export**, **Captured Traffic Side-by-Side Diff (Pin A → Compare B)**, **16-byte Hex + ASCII View**, **13-language CodeGen from any captured packet**, and 1-click `+ Rewrite` / `+ Breakpoint` / `+ Mirror` / `+ Block` / `Save as Mock` actions.
+  - Expanded Dev Toolkit with **MD5 / SHA-1 / SHA-256 / SHA-512 / HMAC-SHA256 Hash Lab**, **Batch UUID v4**, **QR Code Generator**, **Live Regex Tester**, and **Text/JSON Diff Scratchpad**.
+- **17-Locale Parity**: Synchronized all 66 new UI keys (624 total keys) natively across all 17 supported locales.
+
 ## [0.2.5] - 2026-12-25
 
 ### Added — Full Apifox & Postman Feature Parity + Ergonomic Workbench Layout

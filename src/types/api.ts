@@ -8,6 +8,7 @@ import type {
 } from "./runner";
 
 export * from "./runner";
+export * from "./proxy";
 export type { Locale };
 
 export type ThemeMode = "light" | "eyecare" | "dark";

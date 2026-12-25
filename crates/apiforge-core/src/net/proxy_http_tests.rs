@@ -1,6 +1,6 @@
 use super::*;
 use tokio::io::AsyncWriteExt;
-use tokio::net::TcpListener;
+use tokio::net::{TcpListener, TcpStream};
 
 #[test]
 fn validates_connect_authority_targets() {
