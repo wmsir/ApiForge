@@ -228,8 +228,9 @@ mod tests {
         assert!(ok && v["tnsPacketType"] == json!("Accept") && v["tnsVersion"] == json!(314));
 
         let msg = b"(DESCRIPTION=(ERR=12514))";
-        let mut rfs = vec![0u8; 12 + msg.len()];
-        rfs[0..2].copy_from_slice(&(rfs.len() as u16).to_be_bytes()); rfs[4] = 0x04;
+        let rfs_len = (12 + msg.len()) as u16;
+        let mut rfs = vec![0u8; usize::from(rfs_len)];
+        rfs[0..2].copy_from_slice(&rfs_len.to_be_bytes()); rfs[4] = 0x04;
         rfs[10..12].copy_from_slice(&(msg.len() as u16).to_be_bytes()); rfs[12..].copy_from_slice(msg);
         let (rv, rok) = parse_tns_packet(&rfs, "BAD").expect("refuse");
         assert!(!rok && rv["tnsPacketType"] == json!("Refuse") && rv["detail"].as_str().expect("d").contains("12514"));
