@@ -29,6 +29,7 @@ export interface ProxyScriptRule {
   urlPattern: string;
   method: string;
   phase: ProxyScriptPhase;
+  language?: "javascript" | "python";
   code: string;
 }
 

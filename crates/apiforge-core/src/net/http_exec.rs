@@ -5,8 +5,12 @@ use crate::models::{
     AuthConfig, CollectionRunProgress, CollectionRunReport, CollectionRunRequest, EnvVariable,
     HistoryEntry, HttpRequestSpec, HttpResponseData, KeyValueItem,
 };
-use crate::net::http_client::{execute_http_request_with_cookies, MAX_RESPONSE_BODY_BYTES};
+use crate::net::http_client::{
+    execute_http_request_with_client, execute_http_request_with_cookies, MAX_RESPONSE_BODY_BYTES,
+};
 use crate::net::redact::{now_ms, redact_request_for_history, redact_url_query};
+use crate::net::tls_certs::{build_mtls_client, match_client_cert};
+use crate::workspace::env::interpolate_template;
 use crate::settings::AppSettings;
 use crate::state::AppState;
 use crate::workspace::env::redact_secrets_in_text;
@@ -63,13 +67,30 @@ pub async fn execute_and_record_history(
     let mut effective_request = request.clone();
     apply_runtime_http_settings(&mut effective_request, &settings);
 
-    let response = execute_http_request_with_cookies(
-        &effective_request,
-        &env_variables,
-        Some(&state.cookie_jar),
-        MAX_RESPONSE_BODY_BYTES,
-    )
-    .await?;
+    let matched_cert = url::Url::parse(interpolate_template(effective_request.url.trim(), &env_variables).trim())
+        .ok()
+        .and_then(|u| u.host_str().map(|h| (h.to_string(), u.port_or_known_default())))
+        .and_then(|(h, p)| match_client_cert(&settings.client_certs, &h, p).cloned());
+
+    let response = if let Some(cert) = matched_cert {
+        let client = build_mtls_client(&cert, effective_request.follow_redirects, effective_request.verify_tls)?;
+        execute_http_request_with_client(
+            &client,
+            &effective_request,
+            &env_variables,
+            Some(&state.cookie_jar),
+            MAX_RESPONSE_BODY_BYTES,
+        )
+        .await?
+    } else {
+        execute_http_request_with_cookies(
+            &effective_request,
+            &env_variables,
+            Some(&state.cookie_jar),
+            MAX_RESPONSE_BODY_BYTES,
+        )
+        .await?
+    };
     let safe_url = redact_url_query(&redact_secrets_in_text(&response.final_url, &env_variables));
     let safe_request = redact_request_for_history(&effective_request, &env_variables);
 

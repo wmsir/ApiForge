@@ -8,8 +8,8 @@ import type {
   HttpRequestSpec,
   KeyValueItem,
 } from "../types/api";
+import { runPostResponseScriptAsync, runPreRequestScriptAsync } from "./asyncScriptRunner";
 import { interpolateTemplate, redactSecrets } from "./interpolation";
-import { runRequestScript } from "./scriptRunner";
 
 function applyUpdatesToVars(
   vars: EnvVariable[],
@@ -56,13 +56,12 @@ export async function runScriptedCollection(params: {
   for (let i = 0; i < selected.length; i++) {
     if (params.isCancelled()) break;
     const rawSpec = selected[i]!;
-    const pre = runRequestScript({
-      phase: "pre",
-      script: rawSpec.preRequestScript ?? "",
-      request: rawSpec,
-      envVars: runVars,
-      globalVars: globVars,
-    });
+    const pre = await runPreRequestScriptAsync(
+      rawSpec.preRequestScript ?? "",
+      rawSpec,
+      runVars,
+      globVars
+    );
     runVars = applyUpdatesToVars(runVars, pre.envUpdates);
     globVars = applyUpdatesToVars(globVars, pre.globalUpdates);
 
@@ -79,14 +78,13 @@ export async function runScriptedCollection(params: {
           runVars = applyUpdatesToVars(runVars, [{ key: ext.targetVar.trim(), value: ext.value }]);
         }
       }
-      const post = runRequestScript({
-        phase: "post",
-        script: rawSpec.postResponseScript ?? "",
-        request: pre.request,
-        response: resp,
-        envVars: runVars,
-        globalVars: globVars,
-      });
+      const post = await runPostResponseScriptAsync(
+        rawSpec.postResponseScript ?? "",
+        pre.request,
+        resp,
+        runVars,
+        globVars
+      );
       runVars = applyUpdatesToVars(runVars, post.envUpdates);
       globVars = applyUpdatesToVars(globVars, post.globalUpdates);
 

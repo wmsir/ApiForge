@@ -103,6 +103,10 @@ pub(crate) async fn handle_socks_connection(
     ctx: Arc<ProxyContext>,
 ) {
     let Ok(target) = handshake_socks(&mut stream, None).await else { return; };
+    if target.protocol == "socks5-udp" {
+        crate::net::proxy_socks_udp::handle_socks5_udp_associate(stream, process_name, ctx).await;
+        return;
+    }
     let rules = ctx.snapshot_rules();
     let dest = format!("{}:{}", target.host, target.port);
     let url_hint = format!("{}://{dest}", target.protocol);
@@ -158,6 +162,10 @@ async fn run_mitm_tls_session(
 ) {
     let acceptor = TlsAcceptor::from(server_cfg);
     let Ok(mut tls_stream) = acceptor.accept(stream).await else { return; };
+    if tls_stream.get_ref().1.alpn_protocol() == Some(b"h2") {
+        crate::net::proxy_h2::serve_mitm_h2_stream(tls_stream, host, port, process_name, ctx).await;
+        return;
+    }
     let inner_req = match read_http_request(&mut tls_stream).await {
         ReadHttpOutcome::Eof => return,
         ReadHttpOutcome::PayloadTooLarge => {

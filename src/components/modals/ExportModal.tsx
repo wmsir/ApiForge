@@ -1,8 +1,10 @@
-import { Check, Copy, Download, FileOutput, ShieldCheck, X } from "lucide-react";
+import { Check, Copy, Download, FileOutput, GitCompare, ShieldCheck, X } from "lucide-react";
 import { useEffect, useId, useRef, useState } from "react";
 import type { I18nDict } from "../../i18n";
 import * as api from "../../services/tauriBridge";
 import type { CollectionFile, ExportFormat, ExportSpecResult } from "../../types/api";
+import { generateInteractiveHtmlDoc } from "../../utils/htmlDocExport";
+import { SpecDiffView } from "./SpecDiffView";
 
 interface ExportModalProps {
   dict: I18nDict;
@@ -23,7 +25,8 @@ export function ExportModal({
   const [collectionId, setCollectionId] = useState(
     initialCollectionId || collections[0]?.id || ""
   );
-  const [format, setFormat] = useState<ExportFormat>("markdown");
+  const [modalTab, setModalTab] = useState<"export" | "diff">("export");
+  const [format, setFormat] = useState<ExportFormat | "html_doc">("markdown");
   const [maskSecrets, setMaskSecrets] = useState(true);
   const [result, setResult] = useState<ExportSpecResult | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -40,10 +43,19 @@ export function ExportModal({
   const selectedCol = collections.find((c) => c.id === collectionId) ?? collections[0];
 
   useEffect(() => {
-    if (!collectionId) return;
+    if (!collectionId || modalTab !== "export") return;
     let active = true;
     setLoading(true);
     setError(null);
+    if (format === "html_doc") {
+      if (selectedCol) {
+        const html = generateInteractiveHtmlDoc(selectedCol, [], maskSecrets);
+        const stem = selectedCol.name.toLowerCase().replace(/[^a-z0-9]+/g, "-") || "api-docs";
+        setResult({ format: "markdown", suggestedFilename: `${stem}-docs.html`, mimeType: "text/html", content: html });
+      }
+      setLoading(false);
+      return;
+    }
     void api
       .exportCollectionSpec(collectionId, format, maskSecrets, selectedCol)
       .then((res) => {
@@ -58,7 +70,7 @@ export function ExportModal({
     return () => {
       active = false;
     };
-  }, [collectionId, format, maskSecrets, selectedCol]);
+  }, [collectionId, format, maskSecrets, selectedCol, modalTab]);
 
   const handleCopy = async () => {
     if (!result) return;
@@ -85,8 +97,9 @@ export function ExportModal({
     }
   };
 
-  const formats: { id: ExportFormat; label: string }[] = [
+  const formats: { id: ExportFormat | "html_doc"; label: string }[] = [
     { id: "markdown", label: dict.exportFormatMarkdown },
+    { id: "html_doc", label: dict.exportFormatHtmlDoc },
     { id: "postman_v21", label: dict.exportFormatPostman },
     { id: "open_api30", label: dict.exportFormatOpenApi },
     { id: "http_file", label: dict.exportFormatHttpFile },
@@ -106,12 +119,22 @@ export function ExportModal({
         aria-labelledby={titleId}
         className="w-full max-w-3xl rounded-xl border border-slate-700 bg-slate-900 shadow-2xl overflow-hidden flex flex-col max-h-[85vh]"
       >
-        <div className="px-4 py-3 border-b border-slate-800 flex items-center justify-between">
-          <div className="flex items-center gap-2">
-            <FileOutput className="w-4 h-4 text-indigo-400" />
-            <h3 id={titleId} className="text-sm font-semibold text-slate-100">
-              {dict.exportTitle}
-            </h3>
+        <div className="px-4 py-3 border-b border-slate-800 flex items-center justify-between gap-2">
+          <div className="flex items-center gap-3">
+            <div className="flex items-center gap-2">
+              <FileOutput className="w-4 h-4 text-indigo-400" />
+              <h3 id={titleId} className="text-sm font-semibold text-slate-100">
+                {dict.exportTitle}
+              </h3>
+            </div>
+            <div className="flex items-center gap-1 bg-slate-950 p-0.5 rounded-md border border-slate-800 text-xs">
+              <button type="button" onClick={() => setModalTab("export")} className={`px-2 py-0.5 rounded cursor-pointer ${modalTab === "export" ? "bg-indigo-500 text-white font-semibold" : "text-slate-400 hover:text-slate-100"}`}>
+                {dict.exportTabExport}
+              </button>
+              <button type="button" onClick={() => setModalTab("diff")} className={`px-2 py-0.5 rounded inline-flex items-center gap-1 cursor-pointer ${modalTab === "diff" ? "bg-indigo-500 text-white font-semibold" : "text-slate-400 hover:text-slate-100"}`}>
+                <GitCompare className="w-3 h-3" /><span>{dict.exportTabSpecDiff}</span>
+              </button>
+            </div>
           </div>
           <button
             type="button"
@@ -123,6 +146,12 @@ export function ExportModal({
           </button>
         </div>
 
+        {modalTab === "diff" && selectedCol ? (
+          <div className="flex-1 overflow-y-auto p-4">
+            <SpecDiffView dict={dict} collection={selectedCol} onNotify={onNotify} />
+          </div>
+        ) : (
+        <>
         <div className="px-4 py-3 border-b border-slate-800 space-y-2.5">
           <div className="flex items-center justify-between gap-2 flex-wrap">
             <select
@@ -215,6 +244,8 @@ export function ExportModal({
             <span>{dict.exportSaveFile}</span>
           </button>
         </div>
+        </>
+        )}
       </div>
     </div>
   );

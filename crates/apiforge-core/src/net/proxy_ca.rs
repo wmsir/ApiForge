@@ -142,7 +142,7 @@ impl ProxyCaManager {
                 PrivateKeyDer::Pkcs8(PrivatePkcs8KeyDer::from(material.key_der)),
             )
             .map_err(|e| ApiForgeError::Server(format!("TLS cert config error: {e}")))?;
-        cfg.alpn_protocols = vec![b"http/1.1".to_vec()];
+        cfg.alpn_protocols = vec![b"h2".to_vec(), b"http/1.1".to_vec()];
         let arc_cfg = Arc::new(cfg);
 
         if let Ok(mut cache) = self.leaf_cache.lock() {

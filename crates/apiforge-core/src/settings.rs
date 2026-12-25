@@ -5,6 +5,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::error::ApiForgeError;
 use crate::license::write_atomic;
+use crate::net::tls_certs::ClientCertConfig;
 use crate::state::legacy_temp_workspace_dir;
 
 const SETTINGS_FILE: &str = "settings.json";
@@ -33,6 +34,8 @@ pub struct AppSettings {
     pub auto_check_updates: bool,
     #[serde(default = "default_true")]
     pub telemetry_enabled: bool,
+    #[serde(default)]
+    pub client_certs: Vec<ClientCertConfig>,
 }
 
 impl Default for AppSettings {
@@ -48,6 +51,7 @@ impl Default for AppSettings {
             proxy_exclude_hosts: default_proxy_exclude_hosts(),
             auto_check_updates: true,
             telemetry_enabled: true,
+            client_certs: Vec::new(),
         }
     }
 }

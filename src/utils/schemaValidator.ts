@@ -42,15 +42,41 @@ function matchesSchemaType(value: unknown, expected: string): boolean {
   return true;
 }
 
+function resolveExternalModel(ref: string): JsonObj | null {
+  const m = /^#\/schemas\/(.+)$/.exec(ref);
+  if (!m) return null;
+  const target = decodeURIComponent(m[1]!).trim().toLowerCase();
+  try {
+    const raw = typeof localStorage !== "undefined" ? localStorage.getItem("apiforge.schemas.v1") : null;
+    if (!raw) return null;
+    const list: unknown = JSON.parse(raw);
+    if (!Array.isArray(list)) return null;
+    for (const item of list) {
+      if (item && typeof item === "object") {
+        const rec = item as Record<string, unknown>;
+        const name = typeof rec.name === "string" ? rec.name.trim().toLowerCase() : "";
+        const id = typeof rec.id === "string" ? rec.id.trim().toLowerCase() : "";
+        if ((name === target || id === target) && typeof rec.schema === "string") {
+          const parsed: unknown = JSON.parse(rec.schema);
+          if (isPlainObject(parsed)) return parsed;
+        }
+      }
+    }
+  } catch { /* ignore */ }
+  return null;
+}
+
 function resolveRef(root: JsonObj, ref: string): JsonObj | null {
   if (!ref.startsWith("#/")) return null;
   let cur: unknown = root;
+  let found = true;
   for (const rawPart of ref.slice(2).split("/")) {
     const part = rawPart.replace(/~1/g, "/").replace(/~0/g, "~");
-    if (!isPlainObject(cur) || !(part in cur)) return null;
+    if (!isPlainObject(cur) || !(part in cur)) { found = false; break; }
     cur = cur[part];
   }
-  return isPlainObject(cur) ? cur : null;
+  if (found && isPlainObject(cur)) return cur;
+  return resolveExternalModel(ref);
 }
 
 function validateNode(

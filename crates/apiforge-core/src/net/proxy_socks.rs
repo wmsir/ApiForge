@@ -74,37 +74,19 @@ async fn handshake_socks5(
     if ver != 0x05 {
         return Err(ApiForgeError::InvalidInput("invalid SOCKS5 request version".into()));
     }
+    if cmd == 0x03 {
+        // Consume DST.ADDR + DST.PORT per RFC 1928; UDP ASSOCIATE reply is sent by handle_socks5_udp_associate.
+        let _ = read_socks5_addr(stream, atyp).await?;
+        let mut pbuf = [0u8; 2];
+        stream.read_exact(&mut pbuf).await?;
+        return Ok(SocksTarget { host: String::new(), port: u16::from_be_bytes(pbuf), protocol: "socks5-udp" });
+    }
     if cmd != 0x01 {
         send_socks5_reply(stream, 0x07).await;
         return Err(ApiForgeError::InvalidInput(format!("unsupported SOCKS5 command: 0x{cmd:02x}")));
     }
 
-    let host = match atyp {
-        0x01 => {
-            let mut ip = [0u8; 4];
-            stream.read_exact(&mut ip).await?;
-            Ipv4Addr::from(ip).to_string()
-        }
-        0x03 => {
-            let domain_len = stream.read_u8().await?;
-            if domain_len == 0 {
-                send_socks5_reply(stream, 0x04).await;
-                return Err(ApiForgeError::InvalidInput("empty SOCKS5 domain target".into()));
-            }
-            let mut domain_buf = vec![0u8; usize::from(domain_len)];
-            stream.read_exact(&mut domain_buf).await?;
-            validate_domain(&domain_buf)?
-        }
-        0x04 => {
-            let mut ip = [0u8; 16];
-            stream.read_exact(&mut ip).await?;
-            Ipv6Addr::from(ip).to_string()
-        }
-        _ => {
-            send_socks5_reply(stream, 0x08).await;
-            return Err(ApiForgeError::InvalidInput(format!("unsupported SOCKS5 address type: 0x{atyp:02x}")));
-        }
-    };
+    let host = read_socks5_addr(stream, atyp).await?;
 
     let mut port_buf = [0u8; 2];
     stream.read_exact(&mut port_buf).await?;
@@ -116,6 +98,21 @@ async fn handshake_socks5(
 
     send_socks5_reply(stream, 0x00).await;
     Ok(SocksTarget { host, port, protocol: "socks5" })
+}
+
+async fn read_socks5_addr(stream: &mut TcpStream, atyp: u8) -> Result<String, ApiForgeError> {
+    match atyp {
+        0x01 => { let mut ip = [0u8; 4]; stream.read_exact(&mut ip).await?; Ok(Ipv4Addr::from(ip).to_string()) }
+        0x03 => {
+            let n = stream.read_u8().await?;
+            if n == 0 { send_socks5_reply(stream, 0x04).await; return Err(ApiForgeError::InvalidInput("empty SOCKS5 domain target".into())); }
+            let mut buf = vec![0u8; usize::from(n)];
+            stream.read_exact(&mut buf).await?;
+            validate_domain(&buf)
+        }
+        0x04 => { let mut ip = [0u8; 16]; stream.read_exact(&mut ip).await?; Ok(Ipv6Addr::from(ip).to_string()) }
+        _ => { send_socks5_reply(stream, 0x08).await; Err(ApiForgeError::InvalidInput(format!("unsupported SOCKS5 address type: 0x{atyp:02x}"))) }
+    }
 }
 
 async fn verify_socks5_userpass(

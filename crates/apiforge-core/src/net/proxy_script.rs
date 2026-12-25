@@ -20,6 +20,10 @@ fn default_phase() -> String {
     "both".to_string()
 }
 
+fn default_language() -> String {
+    "javascript".to_string()
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct ProxyScriptRule {
@@ -32,6 +36,8 @@ pub struct ProxyScriptRule {
     pub method: String,
     #[serde(default = "default_phase")]
     pub phase: String,
+    #[serde(default = "default_language")]
+    pub language: String,
     #[serde(default)]
     pub code: String,
 }

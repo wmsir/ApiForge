@@ -167,74 +167,6 @@ async fn execute_redis(req: &DbQueryRequest, port: u16, timeout: Duration, start
     })
 }
 
-async fn probe_mysql(host: &str, port: u16, timeout: Duration, started: Instant) -> Result<DbQueryResponse, ApiForgeError> {
-    let mut stream = tokio::time::timeout(timeout, TcpStream::connect((host, port))).await
-        .map_err(|_| ApiForgeError::Stream("MySQL TCP connect timed out".into()))?
-        .map_err(|e| ApiForgeError::Stream(format!("MySQL connect failed: {e}")))?;
-    let mut buf = [0u8; 512];
-    let n = tokio::time::timeout(timeout, stream.read(&mut buf)).await
-        .map_err(|_| ApiForgeError::Stream("MySQL greeting read timed out".into()))?
-        .map_err(|e| ApiForgeError::Stream(format!("MySQL greeting read failed: {e}")))?;
-    let (proto_ver, server_ver, conn_id) = if n >= 6 {
-        let rest = &buf[5..n];
-        let nul = rest.iter().position(|&b| b == 0).unwrap_or(rest.len());
-        let cid = if nul + 5 <= rest.len() { u32::from_le_bytes([rest[nul + 1], rest[nul + 2], rest[nul + 3], rest[nul + 4]]) } else { 0 };
-        (buf[4], String::from_utf8_lossy(&rest[..nul]).into_owned(), cid)
-    } else { (0, "unknown".into(), 0) };
-    let result = json!({
-        "reachable": true, "host": host, "port": port, "protocolVersion": proto_ver,
-        "serverVersion": server_ver, "connectionId": conn_id,
-        "guidance": "TCP handshake and MySQL server greeting verified. Use an HTTP API gateway or dedicated SQL console for full SQL queries."
-    });
-    let raw_text = serde_json::to_string_pretty(&result).unwrap_or_default();
-    Ok(DbQueryResponse {
-        ok: true, engine: "mysql".into(), duration_ms: started.elapsed().as_millis() as u64,
-        banner: format!("MySQL v{proto_ver} — {server_ver}"), result, raw_text, error: None,
-    })
-}
-
-async fn probe_postgres(host: &str, port: u16, user: &str, db: &str, timeout: Duration, started: Instant) -> Result<DbQueryResponse, ApiForgeError> {
-    let mut stream = tokio::time::timeout(timeout, TcpStream::connect((host, port))).await
-        .map_err(|_| ApiForgeError::Stream("PostgreSQL TCP connect timed out".into()))?
-        .map_err(|e| ApiForgeError::Stream(format!("PostgreSQL connect failed: {e}")))?;
-    tokio::time::timeout(timeout, stream.write_all(&[0, 0, 0, 8, 0x04, 0xd2, 0x16, 0x2f])).await
-        .map_err(|_| ApiForgeError::Stream("PostgreSQL probe write timed out".into()))?
-        .map_err(|e| ApiForgeError::Stream(format!("PostgreSQL probe write failed: {e}")))?;
-    let mut reply = [0u8; 1];
-    let n = tokio::time::timeout(timeout, stream.read(&mut reply)).await
-        .map_err(|_| ApiForgeError::Stream("PostgreSQL probe read timed out".into()))?
-        .map_err(|e| ApiForgeError::Stream(format!("PostgreSQL probe read failed: {e}")))?;
-    let ssl_status = match (n, reply[0]) { (1, b'S') => "supported", (1, b'N') => "disabled", _ => "unknown" };
-    let mut startup_tag = String::new();
-    if ssl_status == "disabled" {
-        let u = if user.trim().is_empty() { "postgres" } else { user.trim() };
-        let d = if db.trim().is_empty() { u } else { db.trim() };
-        let mut pkt = vec![0u8; 4];
-        pkt.extend_from_slice(&196_608u32.to_be_bytes());
-        for (k, v) in [("user", u), ("database", d)] {
-            pkt.extend_from_slice(k.as_bytes()); pkt.push(0); pkt.extend_from_slice(v.as_bytes()); pkt.push(0);
-        }
-        pkt.push(0);
-        let len = (pkt.len() as u32).to_be_bytes();
-        pkt[..4].copy_from_slice(&len);
-        if stream.write_all(&pkt).await.is_ok() {
-            let mut hdr = [0u8; 5];
-            if let Ok(Ok(5)) = tokio::time::timeout(Duration::from_secs(2), stream.read_exact(&mut hdr)).await {
-                startup_tag = format!("wire-tag '{}'", hdr[0] as char);
-            }
-        }
-    }
-    let result = json!({
-        "reachable": true, "host": host, "port": port, "ssl": ssl_status, "startupProbe": startup_tag,
-        "guidance": "TCP connectivity and PostgreSQL protocol negotiation verified. Use an HTTP API gateway or dedicated SQL client for full SQL execution."
-    });
-    let raw_text = serde_json::to_string_pretty(&result).unwrap_or_default();
-    Ok(DbQueryResponse {
-        ok: true, engine: "postgres".into(), duration_ms: started.elapsed().as_millis() as u64,
-        banner: format!("PostgreSQL ({host}:{port}) — SSL {ssl_status}"), result, raw_text, error: None,
-    })
-}
-
 pub async fn execute_db_query(req: DbQueryRequest) -> Result<DbQueryResponse, ApiForgeError> {
     let engine = req.engine.trim().to_ascii_lowercase();
     let host = req.host.trim();
@@ -243,8 +175,8 @@ pub async fn execute_db_query(req: DbQueryRequest) -> Result<DbQueryResponse, Ap
     let started = Instant::now();
     match engine.as_str() {
         "redis" => execute_redis(&req, if req.port == 0 { 6379 } else { req.port }, timeout, started).await,
-        "mysql" => probe_mysql(host, if req.port == 0 { 3306 } else { req.port }, timeout, started).await,
-        "postgres" | "postgresql" => probe_postgres(host, if req.port == 0 { 5432 } else { req.port }, &req.username, &req.database, timeout, started).await,
+        "mysql" => crate::net::db_mysql::execute_mysql_query(&req, if req.port == 0 { 3306 } else { req.port }, timeout, started).await,
+        "postgres" | "postgresql" => crate::net::db_postgres::execute_postgres_query(&req, if req.port == 0 { 5432 } else { req.port }, timeout, started).await,
         _ => Err(ApiForgeError::InvalidInput(format!("unsupported database engine: {engine}"))),
     }
 }
@@ -280,20 +212,5 @@ mod tests {
             password: "secret".into(), database: String::new(), command: "HGETALL app".into(), timeout_ms: 3000,
         }).await.expect("redis");
         assert!(resp.ok && resp.result == json!(["name", "ApiForge"]));
-
-        let m_srv = TcpListener::bind("127.0.0.1:0").await.expect("bind mysql");
-        let m_port = m_srv.local_addr().expect("addr").port();
-        tokio::spawn(async move {
-            if let Ok((mut s, _)) = m_srv.accept().await {
-                let mut pkt = vec![0x10, 0x00, 0x00, 0x00, 0x0a];
-                pkt.extend_from_slice(b"8.0.36\0"); pkt.extend_from_slice(&99u32.to_le_bytes());
-                let _ = s.write_all(&pkt).await;
-            }
-        });
-        let m = execute_db_query(DbQueryRequest {
-            engine: "mysql".into(), host: "127.0.0.1".into(), port: m_port, username: String::new(),
-            password: String::new(), database: String::new(), command: String::new(), timeout_ms: 3000,
-        }).await.expect("mysql");
-        assert!(m.ok && m.banner.contains("8.0.36"));
     }
 }

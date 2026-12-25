@@ -97,30 +97,30 @@ pub(crate) async fn execute_http_pipeline<S>(
         return;
     }
 
-    // Automated Request Proxy Scripts (onRequest)
-    if ctx.scripts.has_listener() {
-        for rule in ProxyScriptManager::find_matching_rules(&rules.script_rules, "request", &cur_method, &cur_url) {
-            let evt = ProxyScriptEvalEvent {
-                id: uuid::Uuid::new_v4().to_string(), rule_id: rule.id.clone(), phase: "request".into(),
-                code: rule.code.clone(), method: cur_method.clone(), url: cur_url.clone(), status: None,
-                headers: cur_headers.iter().map(|(k, v)| KeyValueItem { key: k.clone(), value: v.clone(), enabled: true }).collect(),
-                body: String::from_utf8_lossy(&cur_body).to_string(),
-            };
-            let res = ctx.scripts.eval_and_wait(evt).await;
-            if res.abort {
-                let msg = "Aborted by ApiForge Proxy Script";
-                tags.push("scripted".into());
-                write_simple_response(stream, 403, "Forbidden", msg).await;
-                if !excluded { record_entry(&ctx, protocol, cur_method, cur_url, req_host, process_name, 403, started, redact_headers(&cur_headers), vec![], preview_bytes(&cur_body), msg.into(), msg.len(), tags, vec![]); }
-                return;
-            }
-            if res.modified {
-                if !tags.iter().any(|t| t == "scripted") { tags.push("scripted".into()); }
-                if let Some(m) = res.method { cur_method = m; }
-                if let Some(u) = res.url { cur_url = u; }
-                if let Some(h) = res.headers { cur_headers = h.into_iter().filter(|i| i.enabled && !i.key.trim().is_empty()).map(|i| (i.key, i.value)).collect(); }
-                if let Some(b) = res.body { cur_body = b.into_bytes(); }
-            }
+    // Automated Request Proxy Scripts (onRequest — supports JavaScript + local Python)
+    for rule in ProxyScriptManager::find_matching_rules(&rules.script_rules, "request", &cur_method, &cur_url) {
+        let is_py = rule.language.eq_ignore_ascii_case("python");
+        if !is_py && !ctx.scripts.has_listener() { continue; }
+        let evt = ProxyScriptEvalEvent {
+            id: uuid::Uuid::new_v4().to_string(), rule_id: rule.id.clone(), phase: "request".into(),
+            code: rule.code.clone(), method: cur_method.clone(), url: cur_url.clone(), status: None,
+            headers: cur_headers.iter().map(|(k, v)| KeyValueItem { key: k.clone(), value: v.clone(), enabled: true }).collect(),
+            body: String::from_utf8_lossy(&cur_body).to_string(),
+        };
+        let res = if is_py { crate::net::proxy_python::execute_python_proxy_script(&evt).await } else { ctx.scripts.eval_and_wait(evt).await };
+        if res.abort {
+            let msg = "Aborted by ApiForge Proxy Script";
+            tags.push("scripted".into());
+            write_simple_response(stream, 403, "Forbidden", msg).await;
+            if !excluded { record_entry(&ctx, protocol, cur_method, cur_url, req_host, process_name, 403, started, redact_headers(&cur_headers), vec![], preview_bytes(&cur_body), msg.into(), msg.len(), tags, vec![]); }
+            return;
+        }
+        if res.modified {
+            if !tags.iter().any(|t| t == "scripted") { tags.push("scripted".into()); }
+            if let Some(m) = res.method { cur_method = m; }
+            if let Some(u) = res.url { cur_url = u; }
+            if let Some(h) = res.headers { cur_headers = h.into_iter().filter(|i| i.enabled && !i.key.trim().is_empty()).map(|i| (i.key, i.value)).collect(); }
+            if let Some(b) = res.body { cur_body = b.into_bytes(); }
         }
     }
 
@@ -157,9 +157,10 @@ pub(crate) async fn execute_http_pipeline<S>(
     }
 
     let req_body_preview = preview_bytes(&cur_body);
-    let resp_scripts = if ctx.scripts.has_listener() {
-        ProxyScriptManager::find_matching_rules(&rules.script_rules, "response", &cur_method, &cur_url)
-    } else { vec![] };
+    let resp_scripts: Vec<_> = ProxyScriptManager::find_matching_rules(&rules.script_rules, "response", &cur_method, &cur_url)
+        .into_iter()
+        .filter(|r| r.language.eq_ignore_ascii_case("python") || ctx.scripts.has_listener())
+        .collect();
     let need_resp_buffer = rules.rewrite_rules.iter().any(|r| r.enabled && r.mode == crate::models_proxy::RewriteMode::ModifyResponse)
         || !resp_scripts.is_empty()
         || (BreakpointManager::matches_rule(&rules.breakpoint_rules, "response", &cur_method, &cur_url) && ctx.breakpoints.has_listener())
@@ -188,7 +189,11 @@ pub(crate) async fn execute_http_pipeline<S>(
                     headers: raw_hdrs.iter().map(|(k, v)| KeyValueItem { key: k.clone(), value: v.clone(), enabled: true }).collect(),
                     body: String::from_utf8_lossy(&body_bytes).to_string(),
                 };
-                let res = ctx.scripts.eval_and_wait(evt).await;
+                let res = if rule.language.eq_ignore_ascii_case("python") {
+                    crate::net::proxy_python::execute_python_proxy_script(&evt).await
+                } else {
+                    ctx.scripts.eval_and_wait(evt).await
+                };
                 if res.modified {
                     if !tags.iter().any(|t| t == "scripted") { tags.push("scripted".into()); }
                     if let Some(s) = res.status { st = s; }

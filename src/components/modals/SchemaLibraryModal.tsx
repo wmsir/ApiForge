@@ -4,6 +4,7 @@ import {
 import { useEffect, useId, useMemo, useState } from "react";
 import type { I18nDict } from "../../i18n";
 import { copyTextToClipboard, extractErrorMessage } from "../../services/tauriBridge";
+import { deleteWorkspaceAsset, listWorkspaceAssets, saveWorkspaceAsset } from "../../services/v028Bridge";
 import type { JsonSchemaModel } from "../../types/protocols";
 import { generateMockFromSchema, inferSchemaFromJson } from "../../utils/schemaValidator";
 
@@ -110,10 +111,26 @@ export function SchemaLibraryModal({
 
   useEffect(() => { if (externalSchemas) setModels(externalSchemas); }, [externalSchemas]);
 
-  const commitModels = (next: JsonSchemaModel[]) => {
+  useEffect(() => {
+    if (externalSchemas) return;
+    let alive = true;
+    void listWorkspaceAssets<JsonSchemaModel>("schemas")
+      .then((ws) => {
+        if (!alive || !Array.isArray(ws) || ws.length === 0) return;
+        setModels(ws);
+        saveSavedSchemas(ws);
+        setSelectedId((prev) => (ws.some((m) => m.id === prev) ? prev : ws[0]?.id ?? ""));
+      })
+      .catch(() => undefined);
+    return () => { alive = false; };
+  }, [externalSchemas]);
+
+  const commitModels = (next: JsonSchemaModel[], changed?: JsonSchemaModel, deletedId?: string) => {
     setModels(next);
     saveSavedSchemas(next);
     onSchemasChange?.(next);
+    if (changed) void saveWorkspaceAsset("schemas", changed.id, changed).catch(() => undefined);
+    if (deletedId) void deleteWorkspaceAsset("schemas", deletedId).catch(() => undefined);
   };
 
   const filtered = useMemo(() => {
@@ -136,7 +153,8 @@ export function SchemaLibraryModal({
 
   const updateSelected = (patch: Partial<JsonSchemaModel>) => {
     if (!selected) return;
-    commitModels(models.map((m) => (m.id === selected.id ? { ...m, ...patch, updatedAt: Date.now() } : m)));
+    const updated = { ...selected, ...patch, updatedAt: Date.now() };
+    commitModels(models.map((m) => (m.id === selected.id ? updated : m)), updated);
   };
 
   const handleCreate = () => {
@@ -147,14 +165,14 @@ export function SchemaLibraryModal({
       schema: JSON.stringify({ type: "object", properties: { id: { type: "string" } } }, null, 2),
       updatedAt: Date.now(),
     };
-    commitModels([item, ...models]);
+    commitModels([item, ...models], item);
     setSelectedId(item.id);
     setMockPreview(null);
   };
 
   const handleDelete = (id: string) => {
     const next = models.filter((m) => m.id !== id);
-    commitModels(next);
+    commitModels(next, undefined, id);
     if (selectedId === id) setSelectedId(next[0]?.id ?? "");
   };
 

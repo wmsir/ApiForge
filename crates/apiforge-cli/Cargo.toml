@@ -1,0 +1,12 @@
+[package]
+name = "apiforge-cli"
+version = "0.2.8"
+edition = "2021"
+description = "Headless CLI runner, validator, exporter, and mock server for ApiForge collections."
+authors = ["fwpt.cn <admin@fwpt.cn>"]
+
+[dependencies]
+apiforge-core = { path = "../apiforge-core" }
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "signal"] }
+serde_json = "1"
+serde_yaml = "0.9"

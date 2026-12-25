@@ -1,3 +1,4 @@
+pub mod assets_store;
 pub mod curl;
 pub mod defaults;
 pub mod env;

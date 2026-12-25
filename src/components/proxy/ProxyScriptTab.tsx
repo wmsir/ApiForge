@@ -21,6 +21,16 @@ const DEFAULT_STARTER_CODE = [
   "}",
 ].join("\n");
 
+const PYTHON_STARTER_CODE = [
+  "def onRequest(context, request):",
+  "    request.headers['X-ApiForge-Py'] = 'active'",
+  "    return request",
+  "",
+  "def onResponse(context, request, response):",
+  "    response.headers['X-Intercepted-By'] = 'ApiForge-Python'",
+  "    return response",
+].join("\n");
+
 const HTTP_METHODS = ["", "GET", "POST", "PUT", "PATCH", "DELETE"] as const;
 
 function tr(dict: I18nDict, key: string, fallback: string): string {
@@ -45,6 +55,7 @@ export function ProxyScriptTab({
       urlPattern: "*api.example.com*",
       method: "",
       phase: "both",
+      language: "javascript",
       code: DEFAULT_STARTER_CODE,
     };
     onChange([next, ...rules]);
@@ -154,6 +165,25 @@ export function ProxyScriptTab({
                   <option value="both" className="bg-slate-900 text-slate-100">
                     {dict.proxyBpBoth}
                   </option>
+                </select>
+                <select
+                  aria-label={tr(dict, "proxyScriptLang", "Script Language")}
+                  value={r.language === "python" ? "python" : "javascript"}
+                  onChange={(e) => {
+                    const lang = e.target.value === "python" ? "python" : "javascript";
+                    const trimmed = r.code.trim();
+                    const nextCode =
+                      lang === "python" && (!trimmed || trimmed === DEFAULT_STARTER_CODE.trim())
+                        ? PYTHON_STARTER_CODE
+                        : lang === "javascript" && (!trimmed || trimmed === PYTHON_STARTER_CODE.trim())
+                          ? DEFAULT_STARTER_CODE
+                          : r.code;
+                    updateRule(r.id, { language: lang, code: nextCode });
+                  }}
+                  className="px-2 py-1 font-mono rounded border border-slate-700 bg-slate-950 text-amber-300 outline-none focus:border-indigo-500"
+                >
+                  <option value="javascript" className="bg-slate-900">JavaScript</option>
+                  <option value="python" className="bg-slate-900">Python</option>
                 </select>
                 <select
                   value={r.method}

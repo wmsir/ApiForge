@@ -119,7 +119,7 @@ export function DevToolsDbTab({ dict, onNotify }: DevToolsDbTabProps) {
         <span className="text-[11px] text-slate-400">
           {engine === "redis"
             ? tr(dict, "dbRedisHint", "Run Redis RESP2 commands directly over local/remote TCP")
-            : tr(dict, "dbProbeHint", "Verifies TCP reachability, server handshake banner, and latency")}
+            : tr(dict, "dbSqlHint", "Execute live SQL queries directly over TCP and inspect result tables")}
         </span>
       </div>
 
@@ -257,9 +257,42 @@ export function DevToolsDbTab({ dict, onNotify }: DevToolsDbTabProps) {
               <span>{copied ? dict.copied : dict.copyCode}</span>
             </button>
           </div>
-          <pre className="p-3 text-[11px] font-mono text-emerald-300 overflow-auto max-h-64 whitespace-pre-wrap break-all">
-            {formattedOutput || dict.emptyValue}
-          </pre>
+          {(() => {
+            const resObj =
+              response.result && typeof response.result === "object" && !Array.isArray(response.result)
+                ? (response.result as Record<string, unknown>)
+                : null;
+            const cols = Array.isArray(resObj?.columns) ? (resObj.columns as string[]) : [];
+            const rows = Array.isArray(resObj?.rows) ? (resObj.rows as Record<string, unknown>[]) : [];
+            if (cols.length > 0) {
+              return (
+                <div className="overflow-auto max-h-64">
+                  <table className="w-full text-left border-collapse text-[11px] font-mono">
+                    <thead>
+                      <tr className="bg-slate-900 border-b border-slate-800 text-indigo-300">
+                        {cols.map((c) => <th key={c} className="px-2.5 py-1.5 font-semibold whitespace-nowrap">{c}</th>)}
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {rows.map((row, idx) => (
+                        <tr key={idx} className="border-b border-slate-800/60 hover:bg-slate-900/60 text-slate-200">
+                          {cols.map((c) => {
+                            const v = Array.isArray(row) ? row[cols.indexOf(c)] : row?.[c];
+                            return <td key={c} className="px-2.5 py-1 whitespace-nowrap max-w-64 truncate">{v === null || v === undefined ? "NULL" : typeof v === "object" ? JSON.stringify(v) : String(v)}</td>;
+                          })}
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              );
+            }
+            return (
+              <pre className="p-3 text-[11px] font-mono text-emerald-300 overflow-auto max-h-64 whitespace-pre-wrap break-all">
+                {formattedOutput || dict.emptyValue}
+              </pre>
+            );
+          })()}
         </div>
       )}
     </div>

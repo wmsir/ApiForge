@@ -11,8 +11,8 @@ import type {
   HttpRequestSpec,
   HttpResponseData,
 } from "../types/api";
+import { runPostResponseScriptAsync, runPreRequestScriptAsync } from "../utils/asyncScriptRunner";
 import { mergeGlobalsWithProfileVars, redactSecrets } from "../utils/interpolation";
-import { runRequestScript } from "../utils/scriptRunner";
 
 interface HttpExecutionParams {
   dictRef: MutableRefObject<I18nDict>;
@@ -76,13 +76,13 @@ export function useHttpExecution(p: HttpExecutionParams) {
     p.setTabResult(targetTabId, p.response, null);
 
     const startedAt = Date.now();
-    const preOutcome = runRequestScript({
-      phase: "pre",
-      script: req.preRequestScript ?? "",
-      request: req,
-      envVars: p.profileEnvVars,
-      globalVars: p.globalVars,
-    });
+    const preOutcome = await runPreRequestScriptAsync(
+      req.preRequestScript ?? "",
+      req,
+      p.profileEnvVars,
+      p.globalVars
+    );
+    if (sendSeqRef.current[targetTabId] !== seq) return;
     if (preOutcome.envUpdates.length > 0 || preOutcome.globalUpdates.length > 0) {
       await p.applyScriptMutations(preOutcome.envUpdates, preOutcome.globalUpdates);
     }
@@ -121,14 +121,14 @@ export function useHttpExecution(p: HttpExecutionParams) {
       );
       if (sendSeqRef.current[targetTabId] !== seq) return;
 
-      const postOutcome = runRequestScript({
-        phase: "post",
-        script: req.postResponseScript ?? "",
-        request: effectiveReq,
-        response: res,
-        envVars: updatedProfile,
-        globalVars: updatedGlobals,
-      });
+      const postOutcome = await runPostResponseScriptAsync(
+        req.postResponseScript ?? "",
+        effectiveReq,
+        res,
+        updatedProfile,
+        updatedGlobals
+      );
+      if (sendSeqRef.current[targetTabId] !== seq) return;
       if (postOutcome.envUpdates.length > 0 || postOutcome.globalUpdates.length > 0) {
         await p.applyScriptMutations(postOutcome.envUpdates, postOutcome.globalUpdates);
       }

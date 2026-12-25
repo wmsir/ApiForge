@@ -1,6 +1,6 @@
 [package]
 name = "apiforge"
-version = "0.2.7"
+version = "0.2.8"
 description = "ApiForge (棱镜接口) — Local-first, Git-friendly multi-protocol API workbench with HTTP/GraphQL, WebSocket/SSE, local HTTP capture proxy, mock server, and load benchmarking."
 authors = ["fwpt.cn <admin@fwpt.cn>"]
 edition = "2021"

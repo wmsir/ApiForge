@@ -85,7 +85,8 @@ pub fn decode_grpc_frame(raw: &[u8]) -> Result<(Vec<u8>, Vec<KeyValueItem>), Api
                 }
             }
         } else if (flag & 0x01) != 0 {
-            return Err(ApiForgeError::Http("compressed gRPC response frame is not supported".into()));
+            let decompressed = crate::net::grpc_advanced::decompress_grpc_frame(flag, slice)?;
+            payload.extend_from_slice(&decompressed);
         } else {
             payload.extend_from_slice(slice);
         }

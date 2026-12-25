@@ -19,6 +19,7 @@ pub const MAX_CONTROL_QUEUE: usize = 4096;
 pub const RUNNER_PROGRESS_EVENT: &str = "apiforge://runner-progress";
 pub const STREAM_FRAME_EVENT: &str = "apiforge://stream-frame";
 pub const SOCKET_FRAME_EVENT: &str = "apiforge://socket-frame";
+pub const GRPC_STREAM_FRAME_EVENT: &str = "apiforge://grpc-stream-frame";
 pub const PROXY_ENTRY_EVENT: &str = "apiforge://proxy-entry";
 pub const PROXY_BREAKPOINT_EVENT: &str = "apiforge://proxy-breakpoint";
 pub const PROXY_SCRIPT_EVAL_EVENT: &str = "apiforge://proxy-script-eval";

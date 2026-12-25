@@ -22,7 +22,7 @@ export function buildSanitizedDiagnosticsReport(input: DiagnosticsInput): string
     generatedAt: new Date().toISOString(),
     app: {
       name: input.appInfo?.name ?? "ApiForge",
-      version: input.appInfo?.version ?? "0.2.7",
+      version: input.appInfo?.version ?? "0.2.8",
       identifier: input.appInfo?.identifier ?? "cn.fwpt.apiforge",
     },
     runtime: input.runtimeInfo

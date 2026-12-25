@@ -29,6 +29,7 @@ import {
   ProxyBreakpointTab, ProxyGatewayTab, ProxyMirrorTab, ProxyThrottleTab,
 } from "./ProxyRulesTabs";
 import { ProxyScriptTab } from "./ProxyScriptTab";
+import { ProxySessionsBar } from "./ProxySessionsBar";
 import { ProxyTrafficList } from "./ProxyTrafficList";
 
 type ProxyTab = "traffic" | "rewrite" | "script" | "breakpoint" | "mirror" | "gateway" | "throttle" | "reverse" | "cert";
@@ -63,7 +64,10 @@ export function ProxyWorkbench(p: ProxyWorkbenchProps) {
   const [caInfo, setCaInfo] = useState<CaCertInfo | null>(null);
   const [revStatuses, setRevStatuses] = useState<ReverseProxyRuntimeStatus[]>([]);
   const [bpQueue, setBpQueue] = useState<BreakpointPauseEvent[]>([]);
+  const [activeSessionName, setActiveSessionName] = useState<string | null>(null);
+  const [sessionEntries, setSessionEntries] = useState<ProxyTrafficEntry[] | null>(null);
   const harInputRef = useRef<HTMLInputElement>(null);
+  const visibleEntries = sessionEntries ?? entries;
 
   useEffect(() => {
     if (!status.running && status.port) setPort(status.port);
@@ -87,15 +91,15 @@ export function ProxyWorkbench(p: ProxyWorkbenchProps) {
 
   const searchFiltered = useMemo(() => {
     const q = deferredFilter.trim().toLowerCase();
-    if (!q) return entries;
-    return entries.filter((e) =>
+    if (!q) return visibleEntries;
+    return visibleEntries.filter((e) =>
       e.url.toLowerCase().includes(q) || e.method.toLowerCase().includes(q) || String(e.status).includes(q) || (e.host ?? "").toLowerCase().includes(q)
     );
-  }, [entries, deferredFilter]);
+  }, [visibleEntries, deferredFilter]);
 
   const selected = useMemo(
-    () => entries.find((e) => e.id === selectedId) ?? searchFiltered[0] ?? null,
-    [entries, searchFiltered, selectedId]
+    () => visibleEntries.find((e) => e.id === selectedId) ?? searchFiltered[0] ?? null,
+    [visibleEntries, searchFiltered, selectedId]
   );
 
   const requirePro = (): boolean => {
@@ -263,22 +267,10 @@ export function ProxyWorkbench(p: ProxyWorkbenchProps) {
           const Icon = t.icon;
           const active = tab === t.id;
           return (
-            <button
-              key={t.id}
-              type="button"
-              onClick={() => setTab(t.id)}
-              className={`px-2.5 py-1 rounded-md inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer border ${
-                active
-                  ? "bg-indigo-950 text-indigo-300 border-indigo-500/40 font-semibold"
-                  : "text-slate-400 border-transparent hover:text-slate-100 hover:bg-slate-800/50"
-              }`}
-            >
-              <Icon className="w-3.5 h-3.5" />
-              <span>{t.label}</span>
+            <button key={t.id} type="button" onClick={() => setTab(t.id)} className={`px-2.5 py-1 rounded-md inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer border ${active ? "bg-indigo-950 text-indigo-300 border-indigo-500/40 font-semibold" : "text-slate-400 border-transparent hover:text-slate-100 hover:bg-slate-800/50"}`}>
+              <Icon className="w-3.5 h-3.5" /><span>{t.label}</span>
               {t.badge !== undefined && t.badge !== 0 && (
-                <span className={`px-1.5 py-0.2 rounded-full text-[10px] font-mono ${String(t.badge).startsWith("!") ? "bg-amber-500 text-slate-950 font-bold animate-pulse" : "bg-slate-800 text-slate-300"}`}>
-                  {t.badge}
-                </span>
+                <span className={`px-1.5 py-0.2 rounded-full text-[10px] font-mono ${String(t.badge).startsWith("!") ? "bg-amber-500 text-slate-950 font-bold animate-pulse" : "bg-slate-800 text-slate-300"}`}>{t.badge}</span>
               )}
             </button>
           );
@@ -286,30 +278,16 @@ export function ProxyWorkbench(p: ProxyWorkbenchProps) {
       </div>
 
       {tab === "traffic" && (
-        <div className="flex-1 grid grid-cols-1 lg:grid-cols-[1.1fr_1fr] min-h-0 divide-y lg:divide-y-0 lg:divide-x divide-slate-800">
-          <ProxyTrafficList
-            dict={dict} locale={locale} entries={searchFiltered}
-            selectedId={selected?.id ?? null} bookmarks={bookmarks} onSelect={setSelectedId}
-            onToggleBookmark={(id) => setBookmarks((prev) => { const n = new Set(prev); if (n.has(id)) n.delete(id); else n.add(id); return n; })}
-          />
-          {diffPair && diffPair.right ? (
-            <ProxyDiffView
-              dict={dict} locale={locale} left={diffPair.left} right={diffPair.right}
-              onSwap={() => setDiffPair((prev) => (prev && prev.right ? { left: prev.right, right: prev.left } : prev))}
-              onClose={() => setDiffPair(null)}
-            />
-          ) : (
-            <ProxyDetailInspector
-              dict={dict} locale={locale} entry={selected} diffPinnedId={diffPair?.left.id ?? null}
-              onReplay={p.onReplay} onSaveToCollection={p.onSaveToCollection}
-              onSaveAsMock={p.onSaveAsMock} onQuickRule={handleQuickRule}
-              onPinForDiff={(entry) => {
-                if (!diffPair) { setDiffPair({ left: entry, right: null }); onNotify(dict.proxyPinnedDiffA); }
-                else if (diffPair.left.id === entry.id) setDiffPair(null);
-                else setDiffPair({ left: diffPair.left, right: entry });
-              }}
-            />
-          )}
+        <div className="flex-1 flex flex-col min-h-0">
+          <ProxySessionsBar dict={dict} currentEntries={visibleEntries} activeSessionName={activeSessionName} onLoadSession={(loaded, name) => { setActiveSessionName(name); setSessionEntries(name ? loaded : null); setSelectedId(null); setDiffPair(null); }} onNotify={onNotify} />
+          <div className="flex-1 grid grid-cols-1 lg:grid-cols-[1.1fr_1fr] min-h-0 divide-y lg:divide-y-0 lg:divide-x divide-slate-800">
+            <ProxyTrafficList dict={dict} locale={locale} entries={searchFiltered} selectedId={selected?.id ?? null} bookmarks={bookmarks} onSelect={setSelectedId} onToggleBookmark={(id) => setBookmarks((prev) => { const n = new Set(prev); if (n.has(id)) n.delete(id); else n.add(id); return n; })} />
+            {diffPair && diffPair.right ? (
+              <ProxyDiffView dict={dict} locale={locale} left={diffPair.left} right={diffPair.right} onSwap={() => setDiffPair((prev) => (prev && prev.right ? { left: prev.right, right: prev.left } : prev))} onClose={() => setDiffPair(null)} />
+            ) : (
+              <ProxyDetailInspector dict={dict} locale={locale} entry={selected} diffPinnedId={diffPair?.left.id ?? null} onReplay={p.onReplay} onSaveToCollection={p.onSaveToCollection} onSaveAsMock={p.onSaveAsMock} onQuickRule={handleQuickRule} onPinForDiff={(entry) => { if (!diffPair) { setDiffPair({ left: entry, right: null }); onNotify(dict.proxyPinnedDiffA); } else if (diffPair.left.id === entry.id) setDiffPair(null); else setDiffPair({ left: diffPair.left, right: entry }); }} />
+            )}
+          </div>
         </div>
       )}
 

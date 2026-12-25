@@ -1,4 +1,4 @@
-import { ListChecks, Play, Square } from "lucide-react";
+import { Clock, GitBranch, ListChecks, Play, Square } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { I18nDict, Locale } from "../../i18n";
 import * as api from "../../services/tauriBridge";
@@ -13,9 +13,11 @@ import {
   aggregateIterationReports, mergeRowIntoEnvVars, type RunnerDataset,
 } from "../../utils/runnerDataset";
 import { runScriptedCollection } from "../../utils/scriptedRunner";
+import { MonitorsPanel } from "./MonitorsPanel";
 import { RunnerDatasetBar } from "./RunnerDatasetBar";
 import { RunnerResultsPanel } from "./RunnerResultsPanel";
 import { RunnerStepList } from "./RunnerStepList";
+import { TestFlowBuilder } from "./TestFlowBuilder";
 
 interface RunnerWorkbenchProps {
   dict: I18nDict;
@@ -57,6 +59,7 @@ export function RunnerWorkbench({
   const [progress, setProgress] = useState<CollectionRunProgress | null>(null);
   const [report, setReport] = useState<CollectionRunReport | null>(null);
   const [reportFormat, setReportFormat] = useState<"markdown" | "junit">("markdown");
+  const [runnerMode, setRunnerMode] = useState<"list" | "flow" | "monitors">("list");
   const cancelRequestedRef = useRef(false);
 
   const checkedSet = useMemo(() => new Set(checkedIds), [checkedIds]);
@@ -222,9 +225,22 @@ export function RunnerWorkbench({
   return (
     <div className="flex-1 flex flex-col min-h-0 min-w-0">
       <div className="p-3 border-b border-slate-800 bg-slate-900/70 flex items-center justify-between gap-3 flex-wrap">
-        <div className="flex items-center gap-2">
-          <ListChecks className="w-4 h-4 text-indigo-400" />
-          <h2 className="text-sm font-semibold text-slate-100">{dict.runnerTitle}</h2>
+        <div className="flex items-center gap-3 flex-wrap">
+          <div className="flex items-center gap-2">
+            <ListChecks className="w-4 h-4 text-indigo-400" />
+            <h2 className="text-sm font-semibold text-slate-100">{dict.runnerTitle}</h2>
+          </div>
+          <div className="flex items-center gap-1 bg-slate-950 p-0.5 rounded-lg border border-slate-800 text-xs">
+            <button type="button" onClick={() => setRunnerMode("list")} className={`px-2.5 py-1 rounded-md inline-flex items-center gap-1 cursor-pointer ${runnerMode === "list" ? "bg-indigo-500 text-white font-semibold" : "text-slate-400 hover:text-slate-100"}`}>
+              <ListChecks className="w-3.5 h-3.5" /><span>{dict.runnerModeList}</span>
+            </button>
+            <button type="button" onClick={() => setRunnerMode("flow")} className={`px-2.5 py-1 rounded-md inline-flex items-center gap-1 cursor-pointer ${runnerMode === "flow" ? "bg-indigo-500 text-white font-semibold" : "text-slate-400 hover:text-slate-100"}`}>
+              <GitBranch className="w-3.5 h-3.5" /><span>{dict.runnerModeFlow}</span>
+            </button>
+            <button type="button" onClick={() => setRunnerMode("monitors")} className={`px-2.5 py-1 rounded-md inline-flex items-center gap-1 cursor-pointer ${runnerMode === "monitors" ? "bg-indigo-500 text-white font-semibold" : "text-slate-400 hover:text-slate-100"}`}>
+              <Clock className="w-3.5 h-3.5" /><span>{dict.runnerModeMonitors}</span>
+            </button>
+          </div>
         </div>
 
         <div className="flex items-center gap-2 flex-wrap">
@@ -241,71 +257,47 @@ export function RunnerWorkbench({
             ))}
           </select>
 
-          <label className="flex items-center gap-1.5 text-xs text-slate-300">
-            <span className="text-slate-400">{dict.runnerDelayMs}</span>
-            <input
-              type="number"
-              min={0}
-              max={30000}
-              value={delayMs}
-              onChange={(e) => setDelayMs(Math.max(0, Number(e.target.value) || 0))}
-              className="w-20 h-8 px-2 font-mono text-xs rounded-md border border-slate-700 bg-slate-950 text-slate-100"
-            />
-          </label>
-
-          <label className="flex items-center gap-1.5 text-xs text-slate-300 cursor-pointer">
-            <input type="checkbox" checked={stopOnFailure} onChange={(e) => setStopOnFailure(e.target.checked)} className="accent-indigo-500" />
-            <span>{dict.runnerStopOnFailure}</span>
-          </label>
-          <label className="flex items-center gap-1.5 text-xs text-slate-300 cursor-pointer">
-            <input type="checkbox" checked={persistVars} onChange={(e) => setPersistVars(e.target.checked)} className="accent-indigo-500" />
-            <span>{dict.runnerPersistVars}</span>
-          </label>
-          {running ? (
-            <button type="button" onClick={() => void handleCancel()} className="h-8 px-3.5 rounded-md bg-rose-500 hover:bg-rose-600 text-white text-xs font-semibold flex items-center gap-1.5 cursor-pointer">
-              <Square className="w-3.5 h-3.5" /><span>{dict.runnerCancel}</span>
-            </button>
-          ) : (
-            <button type="button" disabled={!collection || checkedIds.length === 0} onClick={() => void handleRun()} className="h-8 px-3.5 rounded-md bg-indigo-500 hover:bg-indigo-600 disabled:opacity-40 text-white text-xs font-semibold flex items-center gap-1.5 cursor-pointer">
-              <Play className="w-3.5 h-3.5" /><span>{dict.runnerRun}</span>
-            </button>
+          {runnerMode === "list" && (
+            <>
+              <label className="flex items-center gap-1.5 text-xs text-slate-300">
+                <span className="text-slate-400">{dict.runnerDelayMs}</span>
+                <input type="number" min={0} max={30000} value={delayMs} onChange={(e) => setDelayMs(Math.max(0, Number(e.target.value) || 0))} className="w-20 h-8 px-2 font-mono text-xs rounded-md border border-slate-700 bg-slate-950 text-slate-100" />
+              </label>
+              <label className="flex items-center gap-1.5 text-xs text-slate-300 cursor-pointer">
+                <input type="checkbox" checked={stopOnFailure} onChange={(e) => setStopOnFailure(e.target.checked)} className="accent-indigo-500" />
+                <span>{dict.runnerStopOnFailure}</span>
+              </label>
+              <label className="flex items-center gap-1.5 text-xs text-slate-300 cursor-pointer">
+                <input type="checkbox" checked={persistVars} onChange={(e) => setPersistVars(e.target.checked)} className="accent-indigo-500" />
+                <span>{dict.runnerPersistVars}</span>
+              </label>
+              {running ? (
+                <button type="button" onClick={() => void handleCancel()} className="h-8 px-3.5 rounded-md bg-rose-500 hover:bg-rose-600 text-white text-xs font-semibold flex items-center gap-1.5 cursor-pointer">
+                  <Square className="w-3.5 h-3.5" /><span>{dict.runnerCancel}</span>
+                </button>
+              ) : (
+                <button type="button" disabled={!collection || checkedIds.length === 0} onClick={() => void handleRun()} className="h-8 px-3.5 rounded-md bg-indigo-500 hover:bg-indigo-600 disabled:opacity-40 text-white text-xs font-semibold flex items-center gap-1.5 cursor-pointer">
+                  <Play className="w-3.5 h-3.5" /><span>{dict.runnerRun}</span>
+                </button>
+              )}
+            </>
           )}
         </div>
       </div>
 
-      <RunnerDatasetBar
-        dict={dict}
-        iterations={iterations}
-        onIterationsChange={setIterations}
-        dataset={dataset}
-        onDatasetChange={setDataset}
-        disabled={running}
-      />
-
-      <div className="flex-1 grid grid-cols-1 lg:grid-cols-12 min-h-0 divide-y lg:divide-y-0 lg:divide-x divide-slate-800">
-        <RunnerStepList
-          dict={dict}
-          requests={orderedRequests}
-          checkedSet={checkedSet}
-          running={running}
-          onToggleReq={toggleReq}
-          onSelectAll={() => setCheckedIds(collection?.requests.map((r) => r.id) ?? [])}
-          onSelectNone={() => setCheckedIds([])}
-          onMoveStep={moveStep}
-        />
-
-        <RunnerResultsPanel
-          dict={dict}
-          locale={locale}
-          running={running}
-          progress={progress}
-          report={report}
-          reportFormat={reportFormat}
-          onReportFormatChange={setReportFormat}
-          onCopyReport={() => void handleCopyReport()}
-          onSaveReport={() => void handleSaveReport()}
-        />
-      </div>
+      {runnerMode === "flow" ? (
+        <TestFlowBuilder dict={dict} locale={locale} collection={collection} envVariables={envVariables} globalVars={globalVars} onNotify={onNotify} />
+      ) : runnerMode === "monitors" ? (
+        <MonitorsPanel dict={dict} locale={locale} collections={collections} envVariables={envVariables} globalVars={globalVars} onNotify={onNotify} />
+      ) : (
+        <>
+          <RunnerDatasetBar dict={dict} iterations={iterations} onIterationsChange={setIterations} dataset={dataset} onDatasetChange={setDataset} disabled={running} />
+          <div className="flex-1 grid grid-cols-1 lg:grid-cols-12 min-h-0 divide-y lg:divide-y-0 lg:divide-x divide-slate-800">
+            <RunnerStepList dict={dict} requests={orderedRequests} checkedSet={checkedSet} running={running} onToggleReq={toggleReq} onSelectAll={() => setCheckedIds(collection?.requests.map((r) => r.id) ?? [])} onSelectNone={() => setCheckedIds([])} onMoveStep={moveStep} />
+            <RunnerResultsPanel dict={dict} locale={locale} running={running} progress={progress} report={report} reportFormat={reportFormat} onReportFormatChange={setReportFormat} onCopyReport={() => void handleCopyReport()} onSaveReport={() => void handleSaveReport()} />
+          </div>
+        </>
+      )}
     </div>
   );
 }

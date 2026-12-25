@@ -3,6 +3,7 @@ import { useId, useState } from "react";
 import type { I18nDict } from "../../i18n";
 import { extractErrorMessage } from "../../services/tauriBridge";
 import type { AppInfo, AppSettings } from "../../types/api";
+import { ClientCertsSection } from "./ClientCertsSection";
 import { SettingsUpdateCard } from "./SettingsUpdateCard";
 
 interface SettingsModalProps {
@@ -81,7 +82,7 @@ export function SettingsModal({
         role="dialog"
         aria-modal="true"
         aria-labelledby={titleId}
-        className="w-full max-w-md rounded-xl border border-slate-700 bg-slate-900 shadow-2xl overflow-hidden"
+        className="w-full max-w-xl rounded-xl border border-slate-700 bg-slate-900 shadow-2xl overflow-hidden"
       >
         <div className="px-4 py-3 border-b border-slate-800 flex items-center justify-between">
           <h3 id={titleId} className="text-sm font-semibold text-slate-100">
@@ -156,6 +157,8 @@ export function SettingsModal({
             />
             <span className="block text-[11px] text-slate-500">{dict.proxyExcludeHostsHint}</span>
           </label>
+
+          <ClientCertsSection dict={dict} onNotify={(m) => onNotify?.(m)} />
 
           <SettingsUpdateCard
             dict={dict}

@@ -38,7 +38,7 @@ export function StatusBar({
   onToggleSidebar,
   onOpenDevTools,
   onOpenShortcuts,
-  appVersion = "0.2.7",
+  appVersion = "0.2.8",
 }: StatusBarProps) {
   return (
     <footer className="h-7 shrink-0 border-t border-slate-800 bg-slate-900 px-2.5 flex items-center justify-between gap-2 text-[11px] text-slate-400 select-none">

@@ -2,6 +2,7 @@
 resolver = "2"
 members = [
     "crates/apiforge-core",
+    "crates/apiforge-cli",
     "src-tauri",
 ]
 exclude = [

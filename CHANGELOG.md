@@ -4,6 +4,27 @@ All notable changes to **ApiForge (棱镜接口)** will be documented in this fi
 
 ## [Unreleased]
 
+## [0.2.8] - 2026-12-25
+
+### Added — Ultimate Full Parity: Real SQL Execution, mTLS, gRPC Reflection/Streaming, Python/H2/UDP Proxy, Visual Flows, Monitors, HTML Docs & Headless CLI
+- **Real Pure-Rust MySQL & PostgreSQL SQL Execution + Result Table (`db_mysql.rs`, `db_postgres.rs`, `DevToolsDbTab.tsx`)**:
+  - Upgraded Database Lab from TCP probe to full wire-protocol SQL execution supporting **MySQL 4.1+** (`mysql_native_password` & `caching_sha2_password`, `COM_QUERY`, OK/ERR/ResultSet rows) and **PostgreSQL v3.0** (Cleartext / MD5 / SCRAM-SHA-256, Simple Query, `RowDescription` / `DataRow`), rendering structured SQL tables directly in Dev Toolkit.
+- **Async `pm.sendRequest()` & `pm.db.query()` Scripts + Per-Host mTLS Client Certificates (`asyncScriptRunner.ts`, `tls_certs.rs`, `ClientCertsSection.tsx`)**:
+  - Upgraded Pre-request & Post-response HTTP/Runner script sandbox to async execution supporting `await pm.sendRequest(...)` (both Promise and Postman callback style with recursion guard) and `await pm.db.query(...)` / `fox.db.query(...)` for live Redis / MySQL / PostgreSQL assertions & variable extraction.
+  - Added per-host **mTLS Client Certificates & Custom CA** (`.pem` cert/key/CA with wildcard host matching) configurable in Settings and automatically applied to matching HTTPS requests.
+- **gRPC Server Reflection, Multi-File `.proto` Imports, Gzip Framing & Streaming (`grpc_advanced.rs`, `GrpcWorkbenchView.tsx`)**:
+  - Added 1-click **gRPC Server Reflection** (`v1` & `v1alpha` `FileDescriptorProto` wire decoding), multi-file `.proto` upload & recursive `import` resolution, gzip-compressed gRPC frame decompression, and live HTTP/2 streaming invocation with incremental frame viewer.
+- **Git YAML Asset Persistence, Cross-Model `$ref`, Spec Diff & Offline Interactive HTML Docs (`assets_store.rs`, `htmlDocExport.ts`, `specDiff.ts`, `SpecDiffView.tsx`)**:
+  - Persisted JSON Schema models (`schemas/*.yaml`), saved gRPC specs (`grpc/*.yaml`), saved Socket presets (`sockets/*.yaml`), visual Test Flows (`flows/*.yaml`), and saved Proxy Sessions (`proxy_sessions/*.json`) directly into the Git-friendly local workspace.
+  - Added cross-model `$ref: "#/schemas/<ModelName>"` schema validation, **OpenAPI 3.0 / Swagger 2.0 / Postman v2.1 Spec Diff** breaking-change detector, and 1-click **Offline Interactive HTML API Documentation Site** export (zero-CDN, Light/Dark theme, searchable folder sidebar, and live browser "Try It Out").
+- **Proxy Deep Upgrades: Local Python Scripts, HTTP/2 ALPN, SOCKS5 UDP Associate & Multi-Session Archive (`proxy_python.rs`, `proxy_h2.rs`, `proxy_socks_udp.rs`, `ProxySessionsBar.tsx`)**:
+  - Added **Local Python Proxy Scripting** (`def onRequest`/`def onResponse`) alongside JavaScript inside the Proxy Script tab.
+  - Enabled **HTTP/2 ALPN (`h2` + `http/1.1`)** MITM proxy handling, **SOCKS5 UDP Associate (`0x03`)** datagram relay & capture, and workspace **Proxy Capture Sessions** (Save / Load / Switch / Delete).
+- **Visual Test Flow Orchestrator, Local Scheduled Monitors & Standalone Headless CI/CD CLI (`flowEngine.ts`, `TestFlowBuilder.tsx`, `MonitorsPanel.tsx`, `crates/apiforge-cli`)**:
+  - Upgraded Collection Runner with **List / Flow / Monitors** 3-mode cockpit: build visual Flows with **Request**, **IF/ELSE Condition**, **Loop**, **Delay**, **DB Query**, **Script**, and **Parallel** nodes, plus **Scheduled Local Monitors** with live uptime % and latency sparklines.
+  - Added standalone headless **`apiforge-cli`** binary (`run`, `validate`, `export`, `mock`) for running local YAML collections in CI/CD pipelines with JUnit XML & Markdown reports.
+- **17-Locale Parity**: Synchronized all 104 new UI keys (819 total keys) natively across all 17 supported locales.
+
 ## [0.2.7] - 2026-12-25
 
 ### Added — Full Reqable + Apifox + Postman Advanced Protocol, Proxy & Auth Parity

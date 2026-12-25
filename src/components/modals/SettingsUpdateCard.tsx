@@ -86,7 +86,7 @@ export function SettingsUpdateCard({
     }
   };
 
-  const fallbackVersion = typeof __APP_VERSION__ !== "undefined" ? __APP_VERSION__ : "0.2.7";
+  const fallbackVersion = typeof __APP_VERSION__ !== "undefined" ? __APP_VERSION__ : "0.2.8";
   const busyUpdate = updatePhase === "checking" || updatePhase === "downloading";
 
   return (
