@@ -108,9 +108,12 @@ fn read_lenenc_int(buf: &[u8], pos: &mut usize) -> Option<u64> {
 }
 
 fn read_lenenc_str(buf: &[u8], pos: &mut usize) -> Option<String> {
-    let end = pos.checked_add(usize::try_from(read_lenenc_int(buf, pos)?).ok()?)?;
+    let len = usize::try_from(read_lenenc_int(buf, pos)?).ok()?;
+    let end = pos.checked_add(len)?;
     if end > buf.len() { return None; }
-    let s = String::from_utf8_lossy(&buf[*pos..end]).into_owned(); *pos = end; Some(s)
+    let s = String::from_utf8_lossy(&buf[*pos..end]).into_owned();
+    *pos = end;
+    Some(s)
 }
 
 fn parse_err_pkt(pkt: &[u8]) -> (u16, String) {
