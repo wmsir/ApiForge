@@ -52,7 +52,7 @@ fn resolve_imports_rec(src: &str, imports: &HashMap<String, String>, re: &regex:
         let found = imports.get(raw_p).map(|v| (raw_p.to_string(), v)).or_else(|| imports.get(norm).map(|v| (norm.to_string(), v)))
             .or_else(|| imports.iter().find(|(k, _)| k.trim_start_matches("./") == norm || k.ends_with(&sfx)).map(|(k, v)| (k.clone(), v)));
         match found {
-            Some((key, body)) if seen.insert(key) => {
+            Some((key, body)) if seen.insert(key.clone()) => {
                 let clean: String = body.lines().filter(|l| { let t = l.trim_start(); !t.starts_with("syntax ") && !t.starts_with("syntax=") && !t.starts_with("package ") }).collect::<Vec<_>>().join("\n");
                 out.push('\n'); out.push_str(&resolve_imports_rec(&clean, imports, re, seen, depth + 1)); out.push('\n');
             }

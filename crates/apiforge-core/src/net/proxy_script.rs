@@ -196,6 +196,7 @@ mod tests {
                 url_pattern: "*api.example.com/*".into(),
                 method: "POST".into(),
                 phase: "request".into(),
+                language: "javascript".into(),
                 code: "request.headers['X-Test'] = '1';".into(),
             },
             ProxyScriptRule {
@@ -205,6 +206,7 @@ mod tests {
                 url_pattern: "*".into(),
                 method: String::new(),
                 phase: "both".into(),
+                language: "javascript".into(),
                 code: "context.abort();".into(),
             },
             ProxyScriptRule {
@@ -214,6 +216,7 @@ mod tests {
                 url_pattern: "*example.com*".into(),
                 method: "ALL".into(),
                 phase: "both".into(),
+                language: "javascript".into(),
                 code: "// inspect".into(),
             },
         ];

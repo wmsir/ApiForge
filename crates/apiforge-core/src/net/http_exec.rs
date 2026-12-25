@@ -10,7 +10,7 @@ use crate::net::http_client::{
 };
 use crate::net::redact::{now_ms, redact_request_for_history, redact_url_query};
 use crate::net::tls_certs::{build_mtls_client, match_client_cert};
-use crate::workspace::env::interpolate_template;
+use crate::workspace::env::interpolate_text;
 use crate::settings::AppSettings;
 use crate::state::AppState;
 use crate::workspace::env::redact_secrets_in_text;
@@ -67,7 +67,7 @@ pub async fn execute_and_record_history(
     let mut effective_request = request.clone();
     apply_runtime_http_settings(&mut effective_request, &settings);
 
-    let matched_cert = url::Url::parse(interpolate_template(effective_request.url.trim(), &env_variables).trim())
+    let matched_cert = url::Url::parse(interpolate_text(effective_request.url.trim(), &env_variables).trim())
         .ok()
         .and_then(|u| u.host_str().map(|h| (h.to_string(), u.port_or_known_default())))
         .and_then(|(h, p)| match_client_cert(&settings.client_certs, &h, p).cloned());
