@@ -82,8 +82,8 @@ async fn read_http_req(stream: &mut TcpStream) -> Result<Option<RawReq>, &'stati
     let mut first = lines.next().unwrap_or("").split_whitespace();
     let (method, target) = (first.next().unwrap_or("").to_ascii_uppercase(), first.next().unwrap_or("/"));
     let (path, query) = target.split_once('?').map_or_else(|| (target.to_string(), String::new()), |(p, q)| (p.into(), q.into()));
-    let mut headers = HashMap::new();
-    for line in lines { if let Some((k, v)) = line.split_once(':') { headers.insert(k.trim().to_ascii_lowercase(), v.trim().into()); } }
+    let mut headers: HashMap<String, String> = HashMap::new();
+    for line in lines { if let Some((k, v)) = line.split_once(':') { headers.insert(k.trim().to_ascii_lowercase(), v.trim().to_string()); } }
     let content_len = headers.get("content-length").and_then(|s| s.parse::<usize>().ok()).unwrap_or(0);
     if content_len > MAX_BODY_BYTES { return Err("413 Payload Too Large"); }
     let mut body = buf.get(end + 4..).unwrap_or(&[]).to_vec();
