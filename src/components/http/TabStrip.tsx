@@ -1,4 +1,5 @@
 import { Copy, Plus, X, XCircle } from "lucide-react";
+import { useEffect, useState } from "react";
 import { isTabDirty, type RequestTab } from "../../hooks/useRequestTabs";
 import type { I18nDict } from "../../i18n";
 import { methodBadgeClass } from "../../utils/format";
@@ -12,6 +13,7 @@ interface TabStripProps {
   onNewTab: () => void;
   onDuplicateTab?: (tabId: string) => void;
   onCloseOtherTabs?: (tabId: string) => void;
+  onCloseSavedTabs?: () => void;
 }
 
 export function TabStrip({
@@ -23,7 +25,21 @@ export function TabStrip({
   onNewTab,
   onDuplicateTab,
   onCloseOtherTabs,
+  onCloseSavedTabs,
 }: TabStripProps) {
+  const [menu, setMenu] = useState<{ tabId: string; x: number; y: number } | null>(null);
+
+  useEffect(() => {
+    if (!menu) return;
+    const close = () => setMenu(null);
+    window.addEventListener("click", close);
+    window.addEventListener("contextmenu", close);
+    return () => {
+      window.removeEventListener("click", close);
+      window.removeEventListener("contextmenu", close);
+    };
+  }, [menu]);
+
   return (
     <div className="flex items-center border-b border-slate-800 bg-slate-950/80 px-1.5 pt-1 gap-1 overflow-x-auto shrink-0 select-none">
       {tabs.map((tab) => {
@@ -37,6 +53,10 @@ export function TabStrip({
                 e.preventDefault();
                 onCloseTab(tab.tabId);
               }
+            }}
+            onContextMenu={(e) => {
+              e.preventDefault();
+              setMenu({ tabId: tab.tabId, x: Math.min(e.clientX, window.innerWidth - 180), y: e.clientY });
             }}
             className={`group flex items-center gap-1.5 max-w-52 shrink-0 rounded-t-md border border-b-0 px-2 py-1 text-xs transition-colors ${
               active
@@ -67,10 +87,7 @@ export function TabStrip({
             </button>
             <button
               type="button"
-              onClick={(e) => {
-                e.stopPropagation();
-                onCloseTab(tab.tabId);
-              }}
+              onClick={(e) => { e.stopPropagation(); onCloseTab(tab.tabId); }}
               title={dict.closeTab}
               aria-label={dict.closeTab}
               className="p-0.5 rounded text-slate-500 hover:text-slate-100 hover:bg-slate-800 opacity-70 group-hover:opacity-100 cursor-pointer shrink-0"
@@ -111,6 +128,48 @@ export function TabStrip({
         >
           <XCircle className="w-3 h-3" />
         </button>
+      )}
+
+      {menu && (
+        <div
+          style={{ left: menu.x, top: menu.y }}
+          className="fixed z-50 w-44 rounded-lg border border-slate-700 bg-slate-900 shadow-2xl py-1 text-xs"
+        >
+          {onDuplicateTab && (
+            <button
+              type="button"
+              onClick={() => { onDuplicateTab(menu.tabId); setMenu(null); }}
+              className="w-full px-3 py-1.5 text-start text-slate-200 hover:bg-slate-800 cursor-pointer"
+            >
+              {dict.tabDuplicate}
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={() => { onCloseTab(menu.tabId); setMenu(null); }}
+            className="w-full px-3 py-1.5 text-start text-slate-200 hover:bg-slate-800 cursor-pointer"
+          >
+            {dict.closeTab}
+          </button>
+          {onCloseOtherTabs && tabs.length > 1 && (
+            <button
+              type="button"
+              onClick={() => { onCloseOtherTabs(menu.tabId); setMenu(null); }}
+              className="w-full px-3 py-1.5 text-start text-slate-200 hover:bg-slate-800 cursor-pointer"
+            >
+              {dict.tabCloseOthers}
+            </button>
+          )}
+          {onCloseSavedTabs && tabs.length > 1 && (
+            <button
+              type="button"
+              onClick={() => { onCloseSavedTabs(); setMenu(null); }}
+              className="w-full px-3 py-1.5 text-start text-slate-300 hover:bg-slate-800 cursor-pointer"
+            >
+              {dict.tabCloseSaved}
+            </button>
+          )}
+        </div>
       )}
     </div>
   );

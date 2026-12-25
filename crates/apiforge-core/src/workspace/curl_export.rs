@@ -203,6 +203,11 @@ pub fn export_curl(req: &HttpRequestSpec, vars: &[EnvVariable], mask_secrets: bo
                 )));
             }
         }
+        AuthConfig::JwtBearer { header_prefix, in_location, .. } if in_location != "query" => {
+            let pfx = if header_prefix.trim().is_empty() { "Bearer" } else { header_prefix.trim() };
+            parts.push("-H".into());
+            parts.push(sq(&format!("Authorization: {pfx} <JWT_SIGNED_AT_RUNTIME>")));
+        }
         _ => {}
     }
     match &resolved.body {

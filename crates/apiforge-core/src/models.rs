@@ -1,5 +1,4 @@
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeMap;
 
 pub use crate::models_ext::*;
 
@@ -43,10 +42,35 @@ pub enum AuthConfig {
         #[serde(default)]
         session_token: String,
     },
+    JwtBearer {
+        secret: String,
+        #[serde(default = "default_jwt_alg")]
+        algorithm: String,
+        #[serde(default)]
+        payload: String,
+        #[serde(default = "default_jwt_prefix")]
+        header_prefix: String,
+        #[serde(default = "default_header_loc")]
+        in_location: String,
+        #[serde(default = "default_jwt_query_param")]
+        query_param: String,
+    },
 }
 
 fn default_header_loc() -> String {
     "header".to_string()
+}
+
+fn default_jwt_alg() -> String {
+    "HS256".to_string()
+}
+
+fn default_jwt_prefix() -> String {
+    "Bearer".to_string()
+}
+
+fn default_jwt_query_param() -> String {
+    "token".to_string()
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default, PartialEq, Eq)]
@@ -145,6 +169,12 @@ pub struct HttpRequestSpec {
     pub use_cookie_jar: bool,
     #[serde(default)]
     pub description: String,
+    #[serde(default)]
+    pub pre_request_script: String,
+    #[serde(default)]
+    pub post_response_script: String,
+    #[serde(default)]
+    pub status_tag: String,
 }
 
 fn default_timeout_ms() -> u64 {
@@ -219,6 +249,8 @@ pub struct EnvironmentProfile {
 pub struct EnvironmentsFile {
     pub active_id: String,
     pub profiles: Vec<EnvironmentProfile>,
+    #[serde(default)]
+    pub globals: Vec<EnvVariable>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -297,46 +329,4 @@ pub struct MockServerStatus {
     pub running: bool,
     pub port: u16,
     pub rules: Vec<MockRule>,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct BenchmarkConfig {
-    pub request: HttpRequestSpec,
-    pub concurrency: usize,
-    pub total_requests: usize,
-    #[serde(default)]
-    pub env_variables: Vec<EnvVariable>,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct BenchmarkProgress {
-    pub run_id: String,
-    pub completed: usize,
-    pub total: usize,
-    pub succeeded: usize,
-    pub failed: usize,
-    pub elapsed_ms: u64,
-    pub current_qps: f64,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct BenchmarkReport {
-    pub run_id: String,
-    pub cancelled: bool,
-    pub total_requests: usize,
-    pub completed: usize,
-    pub succeeded: usize,
-    pub failed: usize,
-    pub elapsed_ms: u64,
-    pub qps: f64,
-    pub min_ms: f64,
-    pub avg_ms: f64,
-    pub p50_ms: f64,
-    pub p95_ms: f64,
-    pub p99_ms: f64,
-    pub max_ms: f64,
-    pub status_histogram: BTreeMap<String, usize>,
 }

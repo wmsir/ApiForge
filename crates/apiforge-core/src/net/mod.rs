@@ -5,6 +5,7 @@ pub mod cookie_jar;
 pub mod extractors;
 pub mod http_client;
 pub mod http_exec;
+pub mod jwt_sign;
 pub mod mock_server;
 pub mod multipart;
 pub mod oauth2;

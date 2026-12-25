@@ -193,7 +193,7 @@ export async function previewMcpClientConnect(
     sessionId,
     url: request.url,
     serverName: "ApiForge MCP Preview",
-    serverVersion: "0.2.4",
+    serverVersion: "0.2.5",
     protocolVersion: "2025-03-26",
     capabilities: { tools: {}, resources: {}, prompts: {} },
     tools: structuredClone(PREVIEW_TOOLS),

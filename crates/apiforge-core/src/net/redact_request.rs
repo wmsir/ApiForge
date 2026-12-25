@@ -102,6 +102,21 @@ pub fn redact_request_for_history(
                 REDACTED_VALUE.to_string()
             },
         },
+        AuthConfig::JwtBearer {
+            secret,
+            algorithm,
+            payload,
+            header_prefix,
+            in_location,
+            query_param,
+        } => AuthConfig::JwtBearer {
+            secret: if secret.is_empty() { String::new() } else { REDACTED_VALUE.to_string() },
+            algorithm: algorithm.clone(),
+            payload: redact_secrets_in_text(payload, env_vars),
+            header_prefix: header_prefix.clone(),
+            in_location: in_location.clone(),
+            query_param: query_param.clone(),
+        },
     };
     let body = match &request.body {
         BodyConfig::None => BodyConfig::None,
@@ -223,5 +238,8 @@ pub fn redact_request_for_history(
         verify_tls: request.verify_tls,
         use_cookie_jar: request.use_cookie_jar,
         description: redact_secrets_in_text(&request.description, env_vars),
+        pre_request_script: redact_secrets_in_text(&request.pre_request_script, env_vars),
+        post_response_script: redact_secrets_in_text(&request.post_response_script, env_vars),
+        status_tag: request.status_tag.clone(),
     }
 }

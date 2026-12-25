@@ -35,12 +35,7 @@ pub fn import_api_spec(raw: &str) -> Result<CollectionFile, ApiForgeError> {
     {
         return import_insomnia_v4(&val);
     }
-    if val
-        .get("log")
-        .and_then(|l| l.get("entries"))
-        .and_then(|e| e.as_array())
-        .is_some()
-    {
+    if val.get("log").and_then(|l| l.get("entries")).and_then(|e| e.as_array()).is_some() {
         return import_har(&val);
     }
     if val.get("info").and_then(|i| i.get("_postman_id")).is_some()
@@ -48,11 +43,7 @@ pub fn import_api_spec(raw: &str) -> Result<CollectionFile, ApiForgeError> {
     {
         return import_postman_v21(&val);
     }
-    if val
-        .get("swagger")
-        .and_then(|s| s.as_str())
-        .is_some_and(|s| s.starts_with("2."))
-    {
+    if val.get("swagger").and_then(|s| s.as_str()).is_some_and(|s| s.starts_with("2.")) {
         return import_swagger_2(&val);
     }
     if val.get("openapi").is_some() || val.get("paths").is_some() {
@@ -124,6 +115,7 @@ fn collect_postman_items(items: &[Value], prefix: &str, out: &mut Vec<HttpReques
         let body = extract_postman_body(req.get("body"));
         let auth = extract_postman_auth(req.get("auth"));
         let description = extract_postman_description(req.get("description"));
+        let (pre_request_script, post_response_script) = extract_postman_events(item.get("event"));
 
         out.push(HttpRequestSpec {
             id: uuid::Uuid::new_v4().to_string(),
@@ -143,6 +135,9 @@ fn collect_postman_items(items: &[Value], prefix: &str, out: &mut Vec<HttpReques
             verify_tls: true,
             use_cookie_jar: true,
             description,
+            pre_request_script,
+            post_response_script,
+            status_tag: String::new(),
         });
     }
 }
@@ -301,8 +296,45 @@ fn extract_postman_auth(auth_val: Option<&Value>) -> AuthConfig {
                 session_token: pm_auth_field(sec, "sessionToken"),
             }
         }
+        "jwt" => {
+            let sec = a.get("jwt");
+            let alg = pm_auth_field(sec, "algorithm");
+            let pfx = pm_auth_field(sec, "headerPrefix");
+            let loc = pm_auth_field(sec, "addTokenTo");
+            let qp = pm_auth_field(sec, "queryParamKey");
+            AuthConfig::JwtBearer {
+                secret: pm_auth_field(sec, "secret"),
+                algorithm: if alg.is_empty() { "HS256".into() } else { alg },
+                payload: pm_auth_field(sec, "payload"),
+                header_prefix: if pfx.is_empty() { "Bearer".into() } else { pfx },
+                in_location: if loc.eq_ignore_ascii_case("query") { "query".into() } else { "header".into() },
+                query_param: if qp.is_empty() { "token".into() } else { qp },
+            }
+        }
         _ => AuthConfig::None,
     }
+}
+
+fn extract_postman_events(events_val: Option<&Value>) -> (String, String) {
+    let mut pre = String::new();
+    let mut post = String::new();
+    if let Some(arr) = events_val.and_then(|v| v.as_array()) {
+        for ev in arr {
+            let listen = ev.get("listen").and_then(|v| v.as_str()).unwrap_or("");
+            let code = ev
+                .get("script")
+                .and_then(|s| s.get("exec"))
+                .and_then(|e| e.as_array())
+                .map(|lines| lines.iter().filter_map(|l| l.as_str()).collect::<Vec<_>>().join("\n"))
+                .unwrap_or_default();
+            if listen == "prerequest" && !code.trim().is_empty() {
+                pre = code;
+            } else if listen == "test" && !code.trim().is_empty() {
+                post = code;
+            }
+        }
+    }
+    (pre, post)
 }
 
 #[cfg(test)]

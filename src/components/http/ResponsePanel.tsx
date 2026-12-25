@@ -37,6 +37,7 @@ interface ResponsePanelProps {
   onSaveExample?: (response: HttpResponseData) => void;
   onDeleteExample?: (exampleId: string) => void;
   onCreateMockFromExample?: (example: SavedResponseExample) => void;
+  onSaveEnvVar?: (key: string, value: string, secret: boolean) => Promise<void>;
   onOpenTypeGen?: (jsonBody: string) => void;
   onSaveAsMock?: (response: HttpResponseData) => void;
   onApplyExtractedVars: (vars: ExtractedVarResult[]) => void;
@@ -49,7 +50,7 @@ export function ResponsePanel({
   dict, locale, response, examples = [], error, loading, loadingStartedAt = null, onCancel,
   baseline, currentEnvName, onPinBaseline, onClearBaseline,
   onAddExtractor, onAddAssertion, onAutoGenerateAssertions, onSaveExample, onDeleteExample,
-  onCreateMockFromExample, onOpenTypeGen, onSaveAsMock,
+  onCreateMockFromExample, onSaveEnvVar, onOpenTypeGen, onSaveAsMock,
   onApplyExtractedVars, autoApplyExtractors, onToggleAutoApply, onNotify,
 }: ResponsePanelProps) {
   const [tab, setTab] = useState<RespTab>("pretty");
@@ -274,6 +275,7 @@ export function ResponsePanel({
           data={jsonInfo.parsed}
           onAddExtractor={onAddExtractor}
           onAddAssertion={onAddAssertion}
+          onSaveEnvVar={onSaveEnvVar}
           onNotify={onNotify}
         />
       )}
@@ -286,12 +288,20 @@ export function ResponsePanel({
           contentType={response.contentType}
           formattedJson={jsonInfo.formatted}
           isJson={jsonInfo.isJson}
+          onNotify={onNotify}
         />
       )}
 
       {activeTab === "headers" && <ResponseHeadersView dict={dict} headers={response.headers} />}
       {activeTab === "cookies" && <ResponseCookiesView dict={dict} cookies={cookies} />}
-      {activeTab === "assertions" && <ResponseAssertionsView dict={dict} assertions={response.assertions} />}
+      {activeTab === "assertions" && (
+        <ResponseAssertionsView
+          dict={dict}
+          assertions={response.assertions}
+          scriptTests={response.scriptTests}
+          scriptLogs={response.scriptLogs}
+        />
+      )}
       {activeTab === "console" && <ResponseConsoleView dict={dict} locale={locale} response={response} />}
       {activeTab === "examples" && (
         <ResponseExamplesView

@@ -1,3 +1,5 @@
+use std::collections::BTreeMap;
+
 use serde::{Deserialize, Serialize};
 
 use crate::models::{AssertionResult, AuthConfig, EnvVariable, HttpRequestSpec, KeyValueItem};
@@ -247,4 +249,46 @@ pub struct OAuth2TokenResponse {
     pub expires_in: Option<u64>,
     #[serde(default)]
     pub scope: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BenchmarkConfig {
+    pub request: HttpRequestSpec,
+    pub concurrency: usize,
+    pub total_requests: usize,
+    #[serde(default)]
+    pub env_variables: Vec<EnvVariable>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BenchmarkProgress {
+    pub run_id: String,
+    pub completed: usize,
+    pub total: usize,
+    pub succeeded: usize,
+    pub failed: usize,
+    pub elapsed_ms: u64,
+    pub current_qps: f64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BenchmarkReport {
+    pub run_id: String,
+    pub cancelled: bool,
+    pub total_requests: usize,
+    pub completed: usize,
+    pub succeeded: usize,
+    pub failed: usize,
+    pub elapsed_ms: u64,
+    pub qps: f64,
+    pub min_ms: f64,
+    pub avg_ms: f64,
+    pub p50_ms: f64,
+    pub p95_ms: f64,
+    pub p99_ms: f64,
+    pub max_ms: f64,
+    pub status_histogram: BTreeMap<String, usize>,
 }

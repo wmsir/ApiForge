@@ -208,6 +208,13 @@ fn register_security(
             );
             operation.insert("security".into(), json!([{ "awsSigV4": [] }]));
         }
+        AuthConfig::JwtBearer { .. } => {
+            schemes.insert(
+                "jwtBearer".into(),
+                json!({ "type": "http", "scheme": "bearer", "bearerFormat": "JWT" }),
+            );
+            operation.insert("security".into(), json!([{ "jwtBearer": [] }]));
+        }
     }
 }
 

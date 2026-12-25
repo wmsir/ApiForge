@@ -37,6 +37,9 @@ fn make_spec(id: &str, name: &str, url: String, body: BodyConfig) -> HttpRequest
         verify_tls: true,
         use_cookie_jar: false,
         description: String::new(),
+        pre_request_script: String::new(),
+        post_response_script: String::new(),
+        status_tag: String::new(),
     }
 }
 
@@ -151,6 +154,7 @@ async fn mcp_blocks_multipart_file_exfil_override_and_redirect_secret_leak_and_s
         &root,
         &EnvironmentsFile {
             active_id: "dev".into(),
+            globals: vec![],
             profiles: vec![EnvironmentProfile {
                 id: "dev".into(),
                 name: "Dev".into(),

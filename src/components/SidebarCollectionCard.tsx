@@ -3,12 +3,13 @@ import {
   ChevronDown,
   ChevronRight,
   FileOutput,
+  FolderPlus,
   Pencil,
   Plus,
   SlidersHorizontal,
   Trash2,
 } from "lucide-react";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import type { I18nDict } from "../i18n";
 import type { CollectionFile, HttpRequestSpec } from "../types/api";
 import { buildRequestFolderTree } from "../utils/folderTree";
@@ -19,10 +20,14 @@ interface SidebarCollectionCardProps {
   collection: CollectionFile;
   requests: HttpRequestSpec[];
   open: boolean;
+  collapseAllToken?: number;
+  expandAllToken?: number;
   activeRequestId: string;
   onToggleOpen: () => void;
   onSelectRequest: (collectionId: string, req: HttpRequestSpec) => void;
-  onCreateRequest: (collectionId: string) => void;
+  onCreateRequest: (collectionId: string, folderPrefix?: string) => void;
+  onRenameRequest?: (collectionId: string, requestId: string, newName: string) => void;
+  onCopyCurlRequest?: (collectionId: string, req: HttpRequestSpec) => void;
   onDuplicateRequest: (collectionId: string, req: HttpRequestSpec) => void;
   onDeleteRequest: (collectionId: string, requestId: string) => void;
   onRenameCollection: (collectionId: string, newName: string) => void;
@@ -36,10 +41,14 @@ export function SidebarCollectionCard({
   collection,
   requests,
   open,
+  collapseAllToken = 0,
+  expandAllToken = 0,
   activeRequestId,
   onToggleOpen,
   onSelectRequest,
   onCreateRequest,
+  onRenameRequest,
+  onCopyCurlRequest,
   onDuplicateRequest,
   onDeleteRequest,
   onRenameCollection,
@@ -49,10 +58,33 @@ export function SidebarCollectionCard({
 }: SidebarCollectionCardProps) {
   const [renaming, setRenaming] = useState(false);
   const [draftName, setDraftName] = useState(collection.name);
+  const [addingFolder, setAddingFolder] = useState(false);
+  const [newFolderName, setNewFolderName] = useState("");
   const [collapsedFolders, setCollapsedFolders] = useState<Record<string, boolean>>({});
   const tree = useMemo(() => buildRequestFolderTree(requests), [requests]);
   const toggleFolder = (folderId: string) =>
     setCollapsedFolders((prev) => ({ ...prev, [folderId]: !prev[folderId] }));
+
+  useEffect(() => {
+    if (expandAllToken > 0) setCollapsedFolders({});
+  }, [expandAllToken]);
+
+  useEffect(() => {
+    if (collapseAllToken <= 0) return;
+    const all: Record<string, boolean> = {};
+    const collect = (n: typeof tree) => {
+      for (const f of n.folders) { all[f.id] = true; collect(f); }
+    };
+    collect(tree);
+    setCollapsedFolders(all);
+  }, [collapseAllToken, tree]);
+
+  const submitNewFolder = () => {
+    const trimmed = newFolderName.trim();
+    if (trimmed) onCreateRequest(collection.id, trimmed);
+    setNewFolderName("");
+    setAddingFolder(false);
+  };
   const hasSharedConfig =
     Boolean(collection.auth && collection.auth.type !== "none" && collection.auth.type !== "inherit") ||
     Boolean(collection.headers?.some((h) => h.enabled && h.key.trim().length > 0));
@@ -138,6 +170,15 @@ export function SidebarCollectionCard({
             </button>
             <button
               type="button"
+              onClick={() => setAddingFolder((v) => !v)}
+              title={dict.newFolder}
+              aria-label={dict.newFolder}
+              className="p-1 text-slate-400 hover:text-amber-400 cursor-pointer"
+            >
+              <FolderPlus className="w-3 h-3" />
+            </button>
+            <button
+              type="button"
               onClick={() => onCreateRequest(collection.id)}
               title={dict.newRequest}
               aria-label={dict.newRequest}
@@ -167,6 +208,25 @@ export function SidebarCollectionCard({
         )}
       </div>
 
+      {addingFolder && (
+        <div className="px-2 pb-1.5 flex items-center gap-1">
+          <input
+            value={newFolderName}
+            onChange={(e) => setNewFolderName(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") submitNewFolder();
+              else if (e.key === "Escape") { setAddingFolder(false); setNewFolderName(""); }
+            }}
+            placeholder={dict.newFolderPlaceholder}
+            autoFocus
+            className="flex-1 min-w-0 px-1.5 py-0.5 text-xs rounded border border-amber-500/60 bg-slate-950 text-slate-100 outline-none"
+          />
+          <button type="button" onClick={submitNewFolder} className="px-1.5 py-0.5 text-[11px] rounded bg-indigo-500 text-white cursor-pointer">
+            {dict.confirm}
+          </button>
+        </div>
+      )}
+
       {open && (
         <div className="px-1.5 pb-1.5">
           <SidebarFolderNodes
@@ -179,6 +239,8 @@ export function SidebarCollectionCard({
             onSelectRequest={onSelectRequest}
             onDuplicateRequest={onDuplicateRequest}
             onDeleteRequest={onDeleteRequest}
+            onRenameRequest={onRenameRequest}
+            onCopyCurlRequest={onCopyCurlRequest}
           />
         </div>
       )}

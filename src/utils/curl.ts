@@ -293,6 +293,9 @@ export function buildCurlClient(
     if (resolved.auth.session_token.trim()) {
       parts.push("-H", shellQuote(`x-amz-security-token: ${maskSecrets ? "[REDACTED]" : resolved.auth.session_token}`));
     }
+  } else if (resolved.auth.type === "jwt_bearer" && resolved.auth.in_location !== "query") {
+    const pfx = resolved.auth.header_prefix.trim() || "Bearer";
+    parts.push("-H", shellQuote(`Authorization: ${pfx} <JWT_SIGNED_AT_RUNTIME>`));
   }
 
   if (resolved.body.mode === "json") {

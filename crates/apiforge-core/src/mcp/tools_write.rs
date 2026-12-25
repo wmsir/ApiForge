@@ -110,6 +110,9 @@ pub fn handle_upsert_endpoint(
         verify_tls: prev.as_ref().map(|p| p.verify_tls).unwrap_or(true),
         use_cookie_jar: prev.as_ref().map(|p| p.use_cookie_jar).unwrap_or(false),
         description,
+        pre_request_script: prev.as_ref().map(|p| p.pre_request_script.clone()).unwrap_or_default(),
+        post_response_script: prev.as_ref().map(|p| p.post_response_script.clone()).unwrap_or_default(),
+        status_tag: prev.as_ref().map(|p| p.status_tag.clone()).unwrap_or_default(),
     };
 
     if let Some(idx) = existing {

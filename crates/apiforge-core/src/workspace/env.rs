@@ -175,34 +175,30 @@ pub fn interpolate_request(req: &HttpRequestSpec, vars: &[EnvVariable]) -> HttpR
     let auth = match &req.auth {
         AuthConfig::None => AuthConfig::None,
         AuthConfig::Inherit => AuthConfig::Inherit,
-        AuthConfig::Bearer { token } => AuthConfig::Bearer {
-            token: interpolate_text(token, vars),
-        },
+        AuthConfig::Bearer { token } => AuthConfig::Bearer { token: interpolate_text(token, vars) },
         AuthConfig::Basic { username, password } => AuthConfig::Basic {
             username: interpolate_text(username, vars),
             password: interpolate_text(password, vars),
         },
-        AuthConfig::ApiKey {
-            key,
-            value,
-            in_location,
-        } => AuthConfig::ApiKey {
+        AuthConfig::ApiKey { key, value, in_location } => AuthConfig::ApiKey {
             key: interpolate_text(key, vars),
             value: interpolate_text(value, vars),
             in_location: in_location.clone(),
         },
-        AuthConfig::AwsSigV4 {
-            access_key,
-            secret_key,
-            region,
-            service,
-            session_token,
-        } => AuthConfig::AwsSigV4 {
+        AuthConfig::AwsSigV4 { access_key, secret_key, region, service, session_token } => AuthConfig::AwsSigV4 {
             access_key: interpolate_text(access_key, vars),
             secret_key: interpolate_text(secret_key, vars),
             region: interpolate_text(region, vars),
             service: interpolate_text(service, vars),
             session_token: interpolate_text(session_token, vars),
+        },
+        AuthConfig::JwtBearer { secret, algorithm, payload, header_prefix, in_location, query_param } => AuthConfig::JwtBearer {
+            secret: interpolate_text(secret, vars),
+            algorithm: algorithm.clone(),
+            payload: interpolate_text(payload, vars),
+            header_prefix: header_prefix.clone(),
+            in_location: in_location.clone(),
+            query_param: interpolate_text(query_param, vars),
         },
     };
 
@@ -257,6 +253,9 @@ pub fn interpolate_request(req: &HttpRequestSpec, vars: &[EnvVariable]) -> HttpR
         verify_tls: req.verify_tls,
         use_cookie_jar: req.use_cookie_jar,
         description: req.description.clone(),
+        pre_request_script: req.pre_request_script.clone(),
+        post_response_script: req.post_response_script.clone(),
+        status_tag: req.status_tag.clone(),
     }
 }
 
@@ -294,24 +293,15 @@ pub fn request_has_dynamic_vars(req: &HttpRequestSpec) -> bool {
     let auth_dyn = match &req.auth {
         AuthConfig::None | AuthConfig::Inherit => false,
         AuthConfig::Bearer { token } => text_has_dynamic_var(token),
-        AuthConfig::Basic { username, password } => {
-            text_has_dynamic_var(username) || text_has_dynamic_var(password)
-        }
-        AuthConfig::ApiKey { key, value, .. } => {
-            text_has_dynamic_var(key) || text_has_dynamic_var(value)
-        }
-        AuthConfig::AwsSigV4 {
-            access_key,
-            secret_key,
-            region,
-            service,
-            session_token,
-        } => {
-            text_has_dynamic_var(access_key)
-                || text_has_dynamic_var(secret_key)
-                || text_has_dynamic_var(region)
-                || text_has_dynamic_var(service)
+        AuthConfig::Basic { username, password } => text_has_dynamic_var(username) || text_has_dynamic_var(password),
+        AuthConfig::ApiKey { key, value, .. } => text_has_dynamic_var(key) || text_has_dynamic_var(value),
+        AuthConfig::AwsSigV4 { access_key, secret_key, region, service, session_token } => {
+            text_has_dynamic_var(access_key) || text_has_dynamic_var(secret_key)
+                || text_has_dynamic_var(region) || text_has_dynamic_var(service)
                 || text_has_dynamic_var(session_token)
+        }
+        AuthConfig::JwtBearer { secret, payload, query_param, .. } => {
+            text_has_dynamic_var(secret) || text_has_dynamic_var(payload) || text_has_dynamic_var(query_param)
         }
     };
     if auth_dyn {

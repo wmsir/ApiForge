@@ -123,6 +123,9 @@ fn sample_history_entry(id: &str, url: &str) -> HistoryEntry {
             verify_tls: true,
             use_cookie_jar: true,
             description: String::new(),
+            pre_request_script: String::new(),
+            post_response_script: String::new(),
+            status_tag: String::new(),
         },
     }
 }

@@ -173,14 +173,22 @@ where
 
     if request.env_variables.is_empty() {
         if let Ok(envs) = yaml_store::load_environments(&root) {
+            let mut merged = envs.globals.clone();
             if let Some(profile) = envs
                 .profiles
                 .iter()
                 .find(|p| p.id == envs.active_id)
                 .or_else(|| envs.profiles.first())
             {
-                request.env_variables = profile.variables.clone();
+                for v in &profile.variables {
+                    if let Some(existing) = merged.iter_mut().find(|g| g.key == v.key) {
+                        *existing = v.clone();
+                    } else {
+                        merged.push(v.clone());
+                    }
+                }
             }
+            request.env_variables = merged;
         }
     }
 

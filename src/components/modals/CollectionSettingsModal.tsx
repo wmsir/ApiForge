@@ -3,6 +3,7 @@ import { useId, useState } from "react";
 import type { I18nDict } from "../../i18n";
 import type { AuthConfig, CollectionFile, KeyValueItem } from "../../types/api";
 import { AwsSigV4Fields } from "../http/AwsSigV4Fields";
+import { JwtBearerFields } from "../http/JwtBearerFields";
 import { KeyValueEditor } from "../KeyValueEditor";
 
 interface CollectionSettingsModalProps {
@@ -12,7 +13,7 @@ interface CollectionSettingsModalProps {
   onClose: () => void;
 }
 
-type CollectionAuthType = "none" | "bearer" | "basic" | "api_key" | "aws_sigv4";
+type CollectionAuthType = "none" | "bearer" | "basic" | "api_key" | "aws_sigv4" | "jwt_bearer";
 
 export function CollectionSettingsModal({
   dict,
@@ -37,6 +38,8 @@ export function CollectionSettingsModal({
     else if (kind === "basic") setAuth({ type: "basic", username: "", password: "" });
     else if (kind === "aws_sigv4")
       setAuth({ type: "aws_sigv4", access_key: "", secret_key: "", region: "us-east-1", service: "execute-api", session_token: "" });
+    else if (kind === "jwt_bearer")
+      setAuth({ type: "jwt_bearer", secret: "", algorithm: "HS256", payload: '{\n  "sub": "user_1"\n}', header_prefix: "Bearer", in_location: "header", query_param: "token" });
     else setAuth({ type: "api_key", key: "X-API-Key", value: "", in_location: "header" });
   };
 
@@ -46,6 +49,7 @@ export function CollectionSettingsModal({
     { kind: "basic", label: dict.authBasic },
     { kind: "api_key", label: dict.authApiKey },
     { kind: "aws_sigv4", label: dict.authAwsSigV4 },
+    { kind: "jwt_bearer", label: dict.authJwtBearer },
   ];
 
   const handleSave = async () => {
@@ -171,6 +175,9 @@ export function CollectionSettingsModal({
             {auth.type === "aws_sigv4" && (
               <AwsSigV4Fields dict={dict} value={auth} onChange={setAuth} />
             )}
+            {auth.type === "jwt_bearer" && (
+              <JwtBearerFields dict={dict} value={auth} onChange={setAuth} />
+            )}
           </section>
 
           <section className="space-y-2 pt-3 border-t border-slate-800">
@@ -188,6 +195,9 @@ export function CollectionSettingsModal({
             />
             {auth.type === "aws_sigv4" && (
               <AwsSigV4Fields dict={dict} value={auth} onChange={setAuth} />
+            )}
+            {auth.type === "jwt_bearer" && (
+              <JwtBearerFields dict={dict} value={auth} onChange={setAuth} />
             )}
           </section>
         </div>

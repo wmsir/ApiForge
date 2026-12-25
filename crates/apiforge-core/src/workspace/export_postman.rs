@@ -108,6 +108,22 @@ fn build_postman_item(req: &HttpRequestSpec, mask_secrets: bool) -> Value {
         "name": req.name,
         "request": request_obj
     });
+    let mut events = Vec::new();
+    if !req.pre_request_script.trim().is_empty() {
+        events.push(json!({
+            "listen": "prerequest",
+            "script": { "type": "text/javascript", "exec": req.pre_request_script.lines().collect::<Vec<_>>() }
+        }));
+    }
+    if !req.post_response_script.trim().is_empty() {
+        events.push(json!({
+            "listen": "test",
+            "script": { "type": "text/javascript", "exec": req.post_response_script.lines().collect::<Vec<_>>() }
+        }));
+    }
+    if !events.is_empty() {
+        item["event"] = Value::Array(events);
+    }
     if !req.examples.is_empty() {
         item["response"] = Value::Array(
             req.examples
@@ -164,6 +180,17 @@ fn build_postman_auth(auth: &AuthConfig, mask_secrets: bool) -> Option<Value> {
                 { "key": "region", "value": region, "type": "string" },
                 { "key": "service", "value": service, "type": "string" },
                 { "key": "sessionToken", "value": mask_value_if_needed(session_token, mask_secrets), "type": "string" }
+            ]
+        })),
+        AuthConfig::JwtBearer { secret, algorithm, payload, header_prefix, in_location, query_param } => Some(json!({
+            "type": "jwt",
+            "jwt": [
+                { "key": "secret", "value": mask_value_if_needed(secret, mask_secrets), "type": "string" },
+                { "key": "algorithm", "value": algorithm, "type": "string" },
+                { "key": "payload", "value": payload, "type": "string" },
+                { "key": "headerPrefix", "value": header_prefix, "type": "string" },
+                { "key": "addTokenTo", "value": in_location, "type": "string" },
+                { "key": "queryParamKey", "value": query_param, "type": "string" }
             ]
         })),
     }

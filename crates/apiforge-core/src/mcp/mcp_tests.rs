@@ -27,6 +27,7 @@ fn setup_test_workspace() -> (tempfile::TempDir, McpContext, Arc<AtomicUsize>) {
 
     let envs = EnvironmentsFile {
         active_id: "dev".into(),
+        globals: vec![],
         profiles: vec![EnvironmentProfile {
             id: "dev".into(),
             name: "Dev".into(),
@@ -63,6 +64,9 @@ fn setup_test_workspace() -> (tempfile::TempDir, McpContext, Arc<AtomicUsize>) {
             verify_tls: true,
             use_cookie_jar: true,
             description: "Endpoint with credentials".into(),
+            pre_request_script: String::new(),
+            post_response_script: String::new(),
+            status_tag: String::new(),
         }],
     };
     yaml_store::save_collection(&root, &col).expect("save col");

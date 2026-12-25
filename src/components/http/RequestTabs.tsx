@@ -1,13 +1,15 @@
 import { Wand2 } from "lucide-react";
 import { useState } from "react";
-import { fmt, type I18nDict } from "../../i18n";
+import { fmt, type I18nDict, type Locale } from "../../i18n";
 import { extractQueryParamsFromUrl } from "../../hooks/workbenchHelpers";
 import type { AuthConfig, EnvVariable, HttpRequestSpec, KeyValueItem } from "../../types/api";
+import { COMMON_HEADER_NAMES, COMMON_HEADER_VALUES } from "../../utils/httpHeadersCatalog";
 import { KeyValueEditor } from "../KeyValueEditor";
 import { AssertionsEditor } from "./AssertionsEditor";
 import { AuthEditor, BodyEditor } from "./AuthBodyEditors";
 import { ExtractorsEditor } from "./ExtractorsEditor";
 import { GraphqlEditor } from "./GraphqlEditor";
+import { ScriptsEditor } from "./ScriptsEditor";
 
 type TabId =
   | "params"
@@ -15,12 +17,14 @@ type TabId =
   | "auth"
   | "body"
   | "graphql"
+  | "scripts"
   | "assertions"
   | "extract"
   | "settings";
 
 interface RequestTabsProps {
   dict: I18nDict;
+  locale?: Locale;
   request: HttpRequestSpec;
   envVariables?: EnvVariable[];
   collectionAuth?: AuthConfig | null;
@@ -33,6 +37,7 @@ interface RequestTabsProps {
 
 export function RequestTabs({
   dict,
+  locale = "en",
   request,
   envVariables = [],
   collectionAuth,
@@ -47,6 +52,8 @@ export function RequestTabs({
 
   const paramsCount =
     pathParams.filter((p) => p.enabled).length + request.params.filter((p) => p.enabled).length;
+  const scriptsCount =
+    (request.preRequestScript?.trim() ? 1 : 0) + (request.postResponseScript?.trim() ? 1 : 0);
 
   const tabs: { id: TabId; label: string; count?: number }[] = [
     { id: "params", label: dict.tabParams, count: paramsCount },
@@ -54,6 +61,7 @@ export function RequestTabs({
     { id: "auth", label: dict.tabAuth },
     { id: "body", label: dict.tabBody },
     { id: "graphql", label: dict.tabGraphql },
+    { id: "scripts", label: dict.tabScripts, count: scriptsCount },
     { id: "assertions", label: dict.tabAssertions, count: request.assertions.filter((a) => a.enabled).length },
     {
       id: "extract",
@@ -177,6 +185,8 @@ export function RequestTabs({
             bulkEditLabel={dict.bulkEdit}
             keyValueLabel={dict.keyValueEdit}
             bulkPlaceholder={dict.bulkEditPlaceholder}
+            keySuggestions={COMMON_HEADER_NAMES}
+            valueSuggestions={COMMON_HEADER_VALUES}
           />
         )}
 
@@ -192,7 +202,7 @@ export function RequestTabs({
           />
         )}
 
-        {tab === "body" && <BodyEditor dict={dict} request={request} onChange={onChange} />}
+        {tab === "body" && <BodyEditor dict={dict} request={request} onChange={onChange} onNotify={onNotify} />}
 
         {tab === "graphql" && (
           <GraphqlEditor
@@ -204,6 +214,10 @@ export function RequestTabs({
             onChange={onChange}
             onNotify={onNotify}
           />
+        )}
+
+        {tab === "scripts" && (
+          <ScriptsEditor dict={dict} locale={locale} request={request} onChange={onChange} />
         )}
 
         {tab === "assertions" && (

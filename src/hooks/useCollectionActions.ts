@@ -114,15 +114,33 @@ export function useCollectionActions(p: CollectionActionsParams) {
     }
   };
 
-  const createRequest = async (colId: string) => {
+  const createRequest = async (colId: string, folderPrefix?: string) => {
     const col = collections.find((c) => c.id === colId) ?? collections[0];
     if (!col) return;
-    const req = createEmptyRequest(dictRef.current.newRequest, settings);
+    const baseName = dictRef.current.newRequest;
+    const req = createEmptyRequest(
+      folderPrefix?.trim() ? `${folderPrefix.trim()} / ${baseName}` : baseName,
+      settings
+    );
     try {
       const saved = await api.saveCollection({ ...col, requests: [...col.requests, req] });
       setCollections((prev) => prev.map((c) => (c.id === saved.id ? saved : c)));
       openRequestTab(saved.id, req, true);
       setMode("http");
+    } catch (err) {
+      notify(api.extractErrorMessage(err));
+    }
+  };
+
+  const renameRequest = async (colId: string, reqId: string, newName: string) => {
+    const trimmed = newName.trim();
+    const col = collections.find((c) => c.id === colId);
+    if (!col || !trimmed) return;
+    const updatedReqs = col.requests.map((r) => (r.id === reqId ? { ...r, name: trimmed } : r));
+    try {
+      const saved = await api.saveCollection({ ...col, requests: updatedReqs });
+      setCollections((prev) => prev.map((c) => (c.id === saved.id ? saved : c)));
+      syncTabsFromCollections(collections.map((c) => (c.id === saved.id ? saved : c)));
     } catch (err) {
       notify(api.extractErrorMessage(err));
     }
@@ -262,6 +280,7 @@ export function useCollectionActions(p: CollectionActionsParams) {
     saveResponseAsMock,
     createCollection,
     createRequest,
+    renameRequest,
     duplicateRequest,
     deleteRequest,
     renameCollection,

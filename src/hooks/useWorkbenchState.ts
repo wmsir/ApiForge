@@ -14,23 +14,20 @@ import type {
   LicenseStatus, MockServerStatus, ProxyStatus, ProxyTrafficEntry, WorkbenchMode,
 } from "../types/api";
 import { createBatchQueue, prependBounded } from "../utils/batchQueue";
+import { mergeGlobalsWithProfileVars } from "../utils/interpolation";
 import { useCollectionActions } from "./useCollectionActions";
+import { useConsoleLogs } from "./useConsoleLogs";
 import { useHttpExecution } from "./useHttpExecution";
 import { useRequestTabs } from "./useRequestTabs";
 import {
+  applyScriptVarMutations,
   buildReplayRequestSpec,
   mergeExtractedIntoEnvironments,
   normalizeAppSettings,
 } from "./workbenchHelpers";
 
 const FREE_LICENSE: LicenseStatus = {
-  state: "free",
-  edition: null,
-  licenseId: null,
-  issuedAt: null,
-  expiresAt: null,
-  seats: null,
-  devKeyBuild: true,
+  state: "free", edition: null, licenseId: null, issuedAt: null, expiresAt: null, seats: null, devKeyBuild: true,
 };
 
 export function useWorkbenchState(dict: I18nDict, locale: Locale) {
@@ -49,17 +46,9 @@ export function useWorkbenchState(dict: I18nDict, locale: Locale) {
   const [history, setHistory] = useState<HistoryEntry[]>([]);
   const [cookieCount, setCookieCount] = useState(0);
   const [license, setLicense] = useState<LicenseStatus>(FREE_LICENSE);
-  const [proxyStat, setProxyStat] = useState<ProxyStatus>({
-    running: false,
-    port: 8899,
-    capturedCount: 0,
-  });
+  const [proxyStat, setProxyStat] = useState<ProxyStatus>({ running: false, port: 8899, capturedCount: 0 });
   const [proxyEntries, setProxyEntries] = useState<ProxyTrafficEntry[]>([]);
-  const [mockStat, setMockStat] = useState<MockServerStatus>({
-    running: false,
-    port: 9099,
-    rules: DEFAULT_MOCK_RULES,
-  });
+  const [mockStat, setMockStat] = useState<MockServerStatus>({ running: false, port: 9099, rules: DEFAULT_MOCK_RULES });
   const [toast, setToast] = useState<string | null>(null);
   const [autoApplyExtractors, setAutoApplyExtractors] = useState(false);
 
@@ -90,15 +79,17 @@ export function useWorkbenchState(dict: I18nDict, locale: Locale) {
   }, []);
 
   const activeProfile = useMemo(
-    () =>
-      environments.profiles.find((p) => p.id === environments.activeId) ??
-      environments.profiles[0] ??
-      null,
+    () => environments.profiles.find((p) => p.id === environments.activeId) ?? environments.profiles[0] ?? null,
     [environments]
   );
-
-  const activeEnvVars = useMemo(() => activeProfile?.variables ?? [], [activeProfile]);
+  const globalVars = useMemo(() => environments.globals ?? [], [environments]);
+  const profileEnvVars = useMemo(() => activeProfile?.variables ?? [], [activeProfile]);
+  const activeEnvVars = useMemo(
+    () => mergeGlobalsWithProfileVars(globalVars, profileEnvVars),
+    [globalVars, profileEnvVars]
+  );
   const activeEnvName = activeProfile?.name ?? "Default";
+  const consoleLogs = useConsoleLogs();
   const activeCollectionId = tabs.activeTab.collectionId;
   const activeCollection = useMemo(
     () => collections.find((c) => c.id === activeCollectionId) ?? collections[0] ?? null,
@@ -116,24 +107,11 @@ export function useWorkbenchState(dict: I18nDict, locale: Locale) {
   };
 
   const colActions = useCollectionActions({
-    dictRef,
-    settings,
-    collections,
-    activeCollectionId,
-    activeRequest,
-    activeTabId: tabs.activeTabId,
-    setWorkspacePath,
-    setCollections,
-    setEnvironments,
-    setMockStat,
-    setMode,
-    openRequestTab: tabs.openRequestTab,
-    markTabSaved: tabs.markTabSaved,
-    closeTabsForRequest: tabs.closeTabsForRequest,
-    closeTabsForCollection: tabs.closeTabsForCollection,
-    syncTabsFromCollections: tabs.syncTabsFromCollections,
-    resetActiveFromCollections,
-    notify,
+    dictRef, settings, collections, activeCollectionId, activeRequest, activeTabId: tabs.activeTabId,
+    setWorkspacePath, setCollections, setEnvironments, setMockStat, setMode,
+    openRequestTab: tabs.openRequestTab, markTabSaved: tabs.markTabSaved,
+    closeTabsForRequest: tabs.closeTabsForRequest, closeTabsForCollection: tabs.closeTabsForCollection,
+    syncTabsFromCollections: tabs.syncTabsFromCollections, resetActiveFromCollections, notify,
   });
 
   const refreshColsRef = useRef(colActions.refreshCollections);
@@ -264,21 +242,34 @@ export function useWorkbenchState(dict: I18nDict, locale: Locale) {
     });
   };
 
+  const applyScriptMutations = useCallback(
+    async (
+      envUpdates: { key: string; value: string | null }[],
+      globalUpdates: { key: string; value: string | null }[]
+    ) => {
+      if (envUpdates.length === 0 && globalUpdates.length === 0) return;
+      try {
+        const nextEnvs = applyScriptVarMutations(
+          environmentsRef.current,
+          environmentsRef.current.activeId,
+          envUpdates,
+          globalUpdates
+        );
+        const saved = await api.saveEnvironments(nextEnvs);
+        environmentsRef.current = saved;
+        setEnvironments(saved);
+      } catch (err) {
+        notify(api.extractErrorMessage(err));
+      }
+    },
+    [notify]
+  );
+
   const httpExec = useHttpExecution({
-    dictRef,
-    activeTabId: tabs.activeTabId,
-    activeCollectionId,
-    activeRequest,
-    activeEnvVars,
-    response,
-    settings,
-    collections,
-    autoApplyExtractors,
-    setTabResult: tabs.setTabResult,
-    setHistory,
-    setCookieCount,
-    applyExtractedVars,
-    notify,
+    dictRef, activeTabId: tabs.activeTabId, activeCollectionId, activeRequest,
+    profileEnvVars, globalVars, response, settings, collections, autoApplyExtractors,
+    setTabResult: tabs.setTabResult, setHistory, setCookieCount,
+    applyExtractedVars, applyScriptMutations, onConsoleLog: consoleLogs.pushEntry, notify,
   });
 
   const saveSettingsAndSync = async (next: AppSettings) => {
@@ -318,12 +309,13 @@ export function useWorkbenchState(dict: I18nDict, locale: Locale) {
   return {
     mode, setMode, appInfo, settings, settingsLoaded, saveSettingsAndSync, workspacePath,
     collections, setCollections, environments, setEnvironments,
-    activeEnvVars, activeEnvName, activeCollectionId, activeCollection,
+    activeEnvVars, profileEnvVars, globalVars, activeEnvName, activeCollectionId, activeCollection,
+    consoleLogs,
     setActiveCollectionId: tabs.setActiveCollectionId,
     activeRequest, setActiveRequest: tabs.updateActiveRequest,
     openTabs: tabs.openTabs, activeTabId: tabs.activeTabId,
     selectTab: tabs.selectTab, openRequestTab: tabs.openRequestTab,
-    newTab, duplicateTab: tabs.duplicateTab, closeOtherTabs: tabs.closeOtherTabs, closeTab,
+    newTab, duplicateTab: tabs.duplicateTab, closeOtherTabs: tabs.closeOtherTabs, closeSavedTabs: tabs.closeSavedTabs, closeTab,
     response, httpError, httpLoading: httpExec.httpLoading,
     httpLoadingStartedAt: httpExec.httpLoadingStartedAt, baseline, pinBaseline,
     clearBaseline: () => tabs.setTabBaseline(tabs.activeTabId, null),

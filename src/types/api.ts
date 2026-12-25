@@ -1,5 +1,11 @@
 import type { Locale } from "../i18n";
-import type { ExtractedVarResult, ResponseExtractor } from "./runner";
+import type {
+  EndpointStatusTag,
+  ExtractedVarResult,
+  ResponseExtractor,
+  ScriptLogEntry,
+  ScriptTestResult,
+} from "./runner";
 
 export * from "./runner";
 export type { Locale };
@@ -41,6 +47,15 @@ export type AuthConfig =
       region: string;
       service: string;
       session_token: string;
+    }
+  | {
+      type: "jwt_bearer";
+      secret: string;
+      algorithm: string;
+      payload: string;
+      header_prefix: string;
+      in_location: "header" | "query";
+      query_param: string;
     };
 
 export interface OAuth2TokenRequest {
@@ -152,6 +167,9 @@ export interface HttpRequestSpec {
   verifyTls?: boolean;
   useCookieJar?: boolean;
   description?: string;
+  preRequestScript?: string;
+  postResponseScript?: string;
+  statusTag?: EndpointStatusTag;
 }
 
 export interface HttpResponseData {
@@ -170,6 +188,8 @@ export interface HttpResponseData {
   sentHeaders?: KeyValueItem[];
   sentMethod?: string;
   redirected?: boolean;
+  scriptTests?: ScriptTestResult[];
+  scriptLogs?: ScriptLogEntry[];
 }
 
 export interface CollectionFile {
@@ -198,6 +218,7 @@ export interface EnvironmentProfile {
 export interface EnvironmentsFile {
   activeId: string;
   profiles: EnvironmentProfile[];
+  globals?: EnvVariable[];
 }
 
 export interface WorkspaceSnapshot {
@@ -215,56 +236,6 @@ export interface HistoryEntry {
   durationMs: number;
   sizeBytes: number;
   request: HttpRequestSpec;
-}
-
-export interface StreamFrame {
-  id: string;
-  sessionId: string;
-  protocol: "ws" | "sse" | string;
-  direction: "in" | "out" | "sys" | string;
-  eventType: string;
-  payload: string;
-  timestampMs: number;
-}
-
-export interface ProxyTrafficEntry {
-  id: string;
-  timestampMs: number;
-  method: string;
-  url: string;
-  status: number;
-  durationMs: number;
-  requestHeaders: KeyValueItem[];
-  responseHeaders: KeyValueItem[];
-  requestBodyPreview: string;
-  responseBodyPreview: string;
-  sizeBytes: number;
-}
-
-export interface ProxyStatus {
-  running: boolean;
-  port: number;
-  capturedCount: number;
-}
-
-export interface MockRule {
-  id: string;
-  name: string;
-  method: string;
-  path: string;
-  matchPrefix: boolean;
-  status: number;
-  delayMs: number;
-  headers: KeyValueItem[];
-  body: string;
-  enabled: boolean;
-  hitCount: number;
-}
-
-export interface MockServerStatus {
-  running: boolean;
-  port: number;
-  rules: MockRule[];
 }
 
 export interface BenchmarkConfig {

@@ -93,6 +93,9 @@ fn detects_static_vs_dynamic_requests_accurately() {
         verify_tls: true,
         use_cookie_jar: true,
         description: String::new(),
+        pre_request_script: String::new(),
+        post_response_script: String::new(),
+        status_tag: String::new(),
     };
     assert!(!request_has_dynamic_vars(&spec));
 

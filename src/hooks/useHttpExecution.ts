@@ -4,19 +4,23 @@ import * as api from "../services/tauriBridge";
 import type {
   AppSettings,
   CollectionFile,
+  ConsoleLogEntry,
   EnvVariable,
   ExtractedVarResult,
   HistoryEntry,
   HttpRequestSpec,
   HttpResponseData,
 } from "../types/api";
+import { mergeGlobalsWithProfileVars, redactSecrets } from "../utils/interpolation";
+import { runRequestScript } from "../utils/scriptRunner";
 
 interface HttpExecutionParams {
   dictRef: MutableRefObject<I18nDict>;
   activeTabId: string;
   activeCollectionId: string;
   activeRequest: HttpRequestSpec;
-  activeEnvVars: EnvVariable[];
+  profileEnvVars: EnvVariable[];
+  globalVars: EnvVariable[];
   response: HttpResponseData | null;
   settings: AppSettings;
   collections: CollectionFile[];
@@ -25,6 +29,11 @@ interface HttpExecutionParams {
   setHistory: Dispatch<SetStateAction<HistoryEntry[]>>;
   setCookieCount: Dispatch<SetStateAction<number>>;
   applyExtractedVars: (extracted: ExtractedVarResult[]) => Promise<void>;
+  applyScriptMutations: (
+    envUpdates: { key: string; value: string | null }[],
+    globalUpdates: { key: string; value: string | null }[]
+  ) => Promise<void>;
+  onConsoleLog: (entry: ConsoleLogEntry) => void;
   notify: (msg: string) => void;
 }
 
@@ -66,9 +75,37 @@ export function useHttpExecution(p: HttpExecutionParams) {
     setLoadingStartedAtMap((prev) => ({ ...prev, [targetTabId]: Date.now() }));
     p.setTabResult(targetTabId, p.response, null);
 
+    const startedAt = Date.now();
+    const preOutcome = runRequestScript({
+      phase: "pre",
+      script: req.preRequestScript ?? "",
+      request: req,
+      envVars: p.profileEnvVars,
+      globalVars: p.globalVars,
+    });
+    if (preOutcome.envUpdates.length > 0 || preOutcome.globalUpdates.length > 0) {
+      await p.applyScriptMutations(preOutcome.envUpdates, preOutcome.globalUpdates);
+    }
+
+    const updatedGlobals = [...p.globalVars];
+    for (const u of preOutcome.globalUpdates) {
+      const idx = updatedGlobals.findIndex((g) => g.key === u.key);
+      if (u.value === null) { if (idx >= 0) updatedGlobals.splice(idx, 1); }
+      else if (idx >= 0) updatedGlobals[idx] = { ...updatedGlobals[idx]!, value: u.value, enabled: true };
+      else updatedGlobals.push({ key: u.key, value: u.value, secret: false, enabled: true });
+    }
+    const updatedProfile = [...p.profileEnvVars];
+    for (const u of preOutcome.envUpdates) {
+      const idx = updatedProfile.findIndex((v) => v.key === u.key);
+      if (u.value === null) { if (idx >= 0) updatedProfile.splice(idx, 1); }
+      else if (idx >= 0) updatedProfile[idx] = { ...updatedProfile[idx]!, value: u.value, enabled: true };
+      else updatedProfile.push({ key: u.key, value: u.value, secret: false, enabled: true });
+    }
+    const mergedEnvVars = mergeGlobalsWithProfileVars(updatedGlobals, updatedProfile);
+
     try {
       const effectiveReq: HttpRequestSpec = {
-        ...req,
+        ...preOutcome.request,
         timeoutMs: req.timeoutMs > 0 ? req.timeoutMs : p.settings.defaultTimeoutMs,
         followRedirects: req.followRedirects ?? p.settings.followRedirects,
         verifyTls: req.verifyTls ?? true,
@@ -77,13 +114,50 @@ export function useHttpExecution(p: HttpExecutionParams) {
       const activeCol = p.collections.find((c) => c.id === p.activeCollectionId) ?? null;
       const res = await api.sendHttpRequest(
         effectiveReq,
-        p.activeEnvVars,
+        mergedEnvVars,
         activeCol?.auth ?? null,
         activeCol?.headers ?? null,
         requestId
       );
       if (sendSeqRef.current[targetTabId] !== seq) return;
-      p.setTabResult(targetTabId, res, null);
+
+      const postOutcome = runRequestScript({
+        phase: "post",
+        script: req.postResponseScript ?? "",
+        request: effectiveReq,
+        response: res,
+        envVars: updatedProfile,
+        globalVars: updatedGlobals,
+      });
+      if (postOutcome.envUpdates.length > 0 || postOutcome.globalUpdates.length > 0) {
+        await p.applyScriptMutations(postOutcome.envUpdates, postOutcome.globalUpdates);
+      }
+      const allLogs = [...preOutcome.logs, ...postOutcome.logs];
+      const enriched: HttpResponseData = {
+        ...res,
+        scriptTests: postOutcome.tests,
+        scriptLogs: allLogs,
+      };
+      p.setTabResult(targetTabId, enriched, null);
+      p.onConsoleLog({
+        id: requestId,
+        timestampMs: startedAt,
+        method: res.sentMethod || effectiveReq.method,
+        url: redactSecrets(effectiveReq.url, mergedEnvVars),
+        finalUrl: redactSecrets(res.finalUrl, mergedEnvVars),
+        status: res.status,
+        statusText: res.statusText,
+        durationMs: res.durationMs,
+        sizeBytes: res.sizeBytes,
+        redirected: res.redirected,
+        sentHeaders: res.sentHeaders ?? [],
+        responseHeaders: res.headers,
+        responsePreview: redactSecrets(res.body.slice(0, 2000), mergedEnvVars),
+        scriptLogs: allLogs,
+        scriptTests: postOutcome.tests,
+        error: postOutcome.error ?? preOutcome.error,
+      });
+
       const [hist, cookies] = await Promise.all([
         api.listHistory(),
         api.listCookies().catch(() => null),
@@ -95,7 +169,25 @@ export function useHttpExecution(p: HttpExecutionParams) {
       }
     } catch (err) {
       if (sendSeqRef.current[targetTabId] === seq) {
-        p.setTabResult(targetTabId, null, api.extractErrorMessage(err));
+        const msg = api.extractErrorMessage(err);
+        p.setTabResult(targetTabId, null, msg);
+        p.onConsoleLog({
+          id: requestId,
+          timestampMs: startedAt,
+          method: preOutcome.request.method,
+          url: redactSecrets(preOutcome.request.url, mergedEnvVars),
+          finalUrl: redactSecrets(preOutcome.request.url, mergedEnvVars),
+          status: null,
+          statusText: "",
+          durationMs: Math.max(1, Date.now() - startedAt),
+          sizeBytes: 0,
+          sentHeaders: [],
+          responseHeaders: [],
+          responsePreview: "",
+          scriptLogs: preOutcome.logs,
+          scriptTests: [],
+          error: msg,
+        });
       }
     } finally {
       if (sendSeqRef.current[targetTabId] === seq) {

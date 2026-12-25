@@ -126,6 +126,14 @@ export function useRequestTabs(initialCollectionId: string, initialRequest: Http
     });
   }, []);
 
+  const closeSavedTabs = useCallback(() => {
+    setState((prev) => {
+      const remaining = prev.tabs.filter((t) => t.dirty || t.tabId === prev.activeTabId);
+      if (remaining.length === 0 || remaining.length === prev.tabs.length) return prev;
+      return { tabs: remaining, activeTabId: prev.activeTabId };
+    });
+  }, []);
+
   const closeTab = useCallback(
     (tabId: string, fallbackFactory: () => HttpRequestSpec, fallbackCollectionId: string) => {
       setState((prev) => {
@@ -296,6 +304,7 @@ export function useRequestTabs(initialCollectionId: string, initialRequest: Http
     newTab,
     duplicateTab,
     closeOtherTabs,
+    closeSavedTabs,
     closeTab,
     updateActiveRequest,
     setActiveCollectionId,

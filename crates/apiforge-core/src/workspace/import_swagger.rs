@@ -168,6 +168,9 @@ pub(crate) fn import_swagger_2(root: &Value) -> Result<CollectionFile, ApiForgeE
                     verify_tls: true,
                     use_cookie_jar: true,
                     description: op_desc,
+                    pre_request_script: String::new(),
+                    post_response_script: String::new(),
+                    status_tag: String::new(),
                 });
             }
         }

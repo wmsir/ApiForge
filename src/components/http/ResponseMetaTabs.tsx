@@ -5,6 +5,8 @@ import type {
   ExtractedVarResult,
   KeyValueItem,
   ResponseCookie,
+  ScriptLogEntry,
+  ScriptTestResult,
 } from "../../types/api";
 import { SECRET_MASK } from "../../utils/interpolation";
 
@@ -89,42 +91,91 @@ export function ResponseCookiesView({
 export function ResponseAssertionsView({
   dict,
   assertions,
+  scriptTests = [],
+  scriptLogs = [],
 }: {
   dict: I18nDict;
   assertions: AssertionResult[];
+  scriptTests?: ScriptTestResult[];
+  scriptLogs?: ScriptLogEntry[];
 }) {
+  const empty = assertions.length === 0 && scriptTests.length === 0 && scriptLogs.length === 0;
   return (
-    <div className="flex-1 overflow-auto p-3 space-y-1.5">
-      {assertions.length === 0 ? (
+    <div className="flex-1 overflow-auto p-3 space-y-2">
+      {empty ? (
         <div className="text-xs text-slate-500 text-center py-6">{dict.noAssertionsConfigured}</div>
       ) : (
-        assertions.map((a) => (
-          <div
-            key={a.ruleId}
-            className={`p-2.5 rounded-lg border flex items-center justify-between gap-2 text-xs ${
-              a.passed
-                ? "bg-emerald-950/50 border-emerald-500/30 text-emerald-300"
-                : "bg-rose-950/50 border-rose-500/30 text-rose-300"
-            }`}
-          >
-            <div className="flex items-center gap-2 min-w-0">
-              {a.passed ? (
-                <CheckCircle2 className="w-4 h-4 shrink-0 text-emerald-400" />
-              ) : (
-                <XCircle className="w-4 h-4 shrink-0 text-rose-400" />
-              )}
-              <span className="font-mono font-semibold">{a.kind}</span>
-              {a.target && <span className="font-mono text-slate-300">[{a.target}]</span>}
-              <span className="text-slate-400 truncate">
-                {dict.assertionExpected}: {a.expected || dict.assertionExists} ·{" "}
-                {dict.assertionActual}: {a.actual}
+        <>
+          {assertions.map((a) => (
+            <div
+              key={a.ruleId}
+              className={`p-2.5 rounded-lg border flex items-center justify-between gap-2 text-xs ${
+                a.passed
+                  ? "bg-emerald-950/50 border-emerald-500/30 text-emerald-300"
+                  : "bg-rose-950/50 border-rose-500/30 text-rose-300"
+              }`}
+            >
+              <div className="flex items-center gap-2 min-w-0">
+                {a.passed ? (
+                  <CheckCircle2 className="w-4 h-4 shrink-0 text-emerald-400" />
+                ) : (
+                  <XCircle className="w-4 h-4 shrink-0 text-rose-400" />
+                )}
+                <span className="font-mono font-semibold">{a.kind}</span>
+                {a.target && <span className="font-mono text-slate-300">[{a.target}]</span>}
+                <span className="text-slate-400 truncate">
+                  {dict.assertionExpected}: {a.expected || dict.assertionExists} ·{" "}
+                  {dict.assertionActual}: {a.actual}
+                </span>
+              </div>
+              <span className="font-mono font-bold text-[11px]">
+                {a.passed ? dict.passed : dict.failed}
               </span>
             </div>
-            <span className="font-mono font-bold text-[11px]">
-              {a.passed ? dict.passed : dict.failed}
-            </span>
-          </div>
-        ))
+          ))}
+
+          {scriptTests.length > 0 && (
+            <div className="space-y-1.5 pt-1">
+              <div className="text-[11px] font-semibold text-indigo-300">{dict.scriptTestsTitle}</div>
+              {scriptTests.map((t, idx) => (
+                <div
+                  key={`${t.name}-${idx}`}
+                  className={`p-2.5 rounded-lg border flex items-center justify-between gap-2 text-xs ${
+                    t.passed
+                      ? "bg-emerald-950/50 border-emerald-500/30 text-emerald-300"
+                      : "bg-rose-950/50 border-rose-500/30 text-rose-300"
+                  }`}
+                >
+                  <div className="flex items-center gap-2 min-w-0">
+                    {t.passed ? (
+                      <CheckCircle2 className="w-4 h-4 shrink-0 text-emerald-400" />
+                    ) : (
+                      <XCircle className="w-4 h-4 shrink-0 text-rose-400" />
+                    )}
+                    <span className="font-medium truncate">{t.name}</span>
+                    {t.error && <span className="font-mono text-rose-300 truncate">— {t.error}</span>}
+                  </div>
+                  <span className="font-mono font-bold text-[11px]">
+                    {t.passed ? dict.passed : dict.failed}
+                  </span>
+                </div>
+              ))}
+            </div>
+          )}
+
+          {scriptLogs.length > 0 && (
+            <div className="space-y-1 pt-2 border-t border-slate-800/80">
+              <div className="text-[11px] font-semibold text-slate-300">{dict.scriptLogsTitle}</div>
+              <div className="rounded-lg border border-slate-800 bg-slate-950 p-2 font-mono text-[11px] space-y-0.5">
+                {scriptLogs.map((l, idx) => (
+                  <div key={idx} className={l.level === "error" ? "text-rose-400" : l.level === "warn" ? "text-amber-300" : "text-slate-300"}>
+                    [{l.phase}:{l.level}] {l.message}
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+        </>
       )}
     </div>
   );

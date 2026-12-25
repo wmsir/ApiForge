@@ -4,6 +4,24 @@ All notable changes to **ApiForge (棱镜接口)** will be documented in this fi
 
 ## [Unreleased]
 
+## [0.2.5] - 2026-12-25
+
+### Added — Full Apifox & Postman Feature Parity + Ergonomic Workbench Layout
+- **Ergonomic Apifox/Postman Cockpit Layout**:
+  - **Left Activity Rail (56px)**: Dedicated slim vertical mode rail for all 7 workbenches (`HTTP`, `Runner`, `Stream`, `MCP`, `Proxy`, `Mock`, `Benchmark`) plus quick launchers for Dev Toolkit, Keyboard Shortcuts, and Settings—freeing the TopBar for a clean global Command Search pill (`Ctrl/Cmd+Shift+P`), Environment switcher, Quick-Look Eye, Theme, and Locale controls.
+  - **Smooth Resizable Panes**: Pointer-draggable resize handles for both Sidebar width (`220px–520px`) and HTTP Request/Response split ratio (`25%–75%` in Horizontal & Vertical layouts), persisted locally with double-click reset.
+  - **Bottom Cockpit Status Bar (28px)**: Always-visible status bar with live `Console (N)` drawer toggle, `Cookies (N)`, Workspace path, Active Environment + Globals count, Dev Toolkit, Shortcuts, and Sidebar toggle.
+- **Postman-Style Live Global Request Console Drawer**: Docked bottom drawer logging the last 100 executed requests with URL/method/status/log filter, Errors-Only toggle, expandable sent/response headers, and live Pre/Post script logs & `pm.test()` results.
+- **Sandboxed Pre-request & Post-response Scripts (`pm.*` & `fox.*`)**: Full support for Postman (`pm.*`) and Apifox (`fox.*`) script syntax (`pm.environment`, `pm.globals`, `pm.variables.replaceIn`, `pm.request.headers/query`, `pm.response.json/to.have.status/header/jsonBody`, `pm.test`, Chai-style `pm.expect` assertion chains, and secret-redacted `console.*`) in an isolated sandbox shadowing browser globals, plus 8 bilingual 1-click code snippets, Postman v2.1 bidirectional `event` import/export, and automatic scripted execution inside Collection Runner.
+- **Global Variables & Environment Quick-Look (Eye Popover)**: Workspace-wide `globals` layer inherited beneath every environment profile (active profile overrides matching keys) across Rust core, frontend interpolation, and scripts; Postman-style Eye popover for inline quick-edit, secret reveal, and 1-click `{{key}}` copy.
+- **Apifox Visual API Doc Mode & Endpoint Lifecycle Status Badges**: Instant `Debug / Doc` segmented toggle in HTTP Workbench rendering a clean shareable API specification with 1-click **Copy Markdown**, plus color-coded lifecycle status tags (`Developing`, `Testing`, `Completed`, `Deprecated`) shown in both the editor and Sidebar tree.
+- **Smart Mock JSON Fill, Auto JSON Array Table Preview & JWT Bearer (HS256) Auto-Sign**:
+  - 1-click **Mock Fill** inside JSON body editor to populate realistic domain-aware values (`email`, `phone`, `uuid`, `price`, `createdAt`, etc.) and Raw Content-Type quick presets.
+  - Automatic **JSON Array Data Table** renderer inside Response Preview with 1-click **Export CSV**, plus **Word Wrap** and **Line Numbers** toggles in Response Body viewer and 1-click **`+ Env`** variable writer in JSON Tree.
+  - Zero-dependency pure-Rust **JWT Bearer (HS256)** auto-signer (Header or Query param, automatic `iat` injection, secret redaction across Wire Console, exports, and CodeGen).
+  - HTTP Method Filter pills (`ALL/GET/POST/PUT/DEL`), Expand/Collapse All folders, inline `+ Folder` creator, right-click context menus on Sidebar requests and TabStrip tabs (`Close Saved Tabs`), and native Header name/value `<datalist>` autocomplete.
+- **17-Locale Parity**: Synchronized all 44 new UI keys (558 total keys) natively across all 17 supported locales.
+
 ## [0.2.4] - 2026-12-24
 
 ### Added — Competitor Parity: AWS SigV4, Data-Driven Runner, Insomnia/`.http` & Wire Console

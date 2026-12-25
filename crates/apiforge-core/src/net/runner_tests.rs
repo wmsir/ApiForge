@@ -77,6 +77,9 @@ async fn chains_extracted_secret_token_across_steps_and_generates_reports() {
         verify_tls: true,
         use_cookie_jar: false,
         description: String::new(),
+        pre_request_script: String::new(),
+        post_response_script: String::new(),
+        status_tag: String::new(),
     };
 
     let profile_req = HttpRequestSpec {
@@ -103,6 +106,9 @@ async fn chains_extracted_secret_token_across_steps_and_generates_reports() {
         verify_tls: true,
         use_cookie_jar: false,
         description: String::new(),
+        pre_request_script: String::new(),
+        post_response_script: String::new(),
+        status_tag: String::new(),
     };
 
     let runner = CollectionRunner::default();

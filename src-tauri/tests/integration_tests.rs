@@ -139,6 +139,9 @@ async fn localhost_mock_server_http_client_and_assertions_roundtrip() {
         verify_tls: true,
         use_cookie_jar: true,
         description: String::new(),
+        pre_request_script: String::new(),
+        post_response_script: String::new(),
+        status_tag: String::new(),
     };
 
     let resp = execute_http_request(&req, &env_vars)
@@ -257,6 +260,9 @@ async fn localhost_benchmark_computes_histogram_and_percentiles() {
             verify_tls: true,
             use_cookie_jar: false,
             description: String::new(),
+            pre_request_script: String::new(),
+            post_response_script: String::new(),
+            status_tag: String::new(),
         },
         concurrency: 4,
         total_requests: 20,

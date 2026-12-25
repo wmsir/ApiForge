@@ -35,7 +35,11 @@ export function ResponseToolbar({
   onCopyBody, onSaveBody, onPinBaseline, onSaveExample, onAutoGenerateAssertions,
   onOpenTypeGen, onSaveAsMock,
 }: ResponseToolbarProps) {
-  const passedCount = response.assertions.filter((a) => a.passed).length;
+  const scriptTests = response.scriptTests ?? [];
+  const passedCount =
+    response.assertions.filter((a) => a.passed).length +
+    scriptTests.filter((t) => t.passed).length;
+  const totalChecks = response.assertions.length + scriptTests.length;
   const cookies = response.cookies ?? [];
 
   const respTabs: { id: RespTab; label: string }[] = [
@@ -44,7 +48,7 @@ export function ResponseToolbar({
     { id: "preview", label: dict.respPreview },
     { id: "headers", label: `${dict.respHeaders} (${response.headers.length})` },
     { id: "cookies", label: `${dict.respCookies} (${cookies.length})` },
-    { id: "assertions", label: `${dict.respAssertions} (${passedCount}/${response.assertions.length})` },
+    { id: "assertions", label: `${dict.respAssertions} (${passedCount}/${totalChecks})` },
     { id: "console", label: dict.respConsole },
     { id: "examples", label: `${dict.respExamples} (${examplesCount})` },
     { id: "diff", label: dict.respDiff },

@@ -156,6 +156,22 @@ export function interpolatePreviewUrl(
   return redactSecrets(base, vars);
 }
 
+/** Merges global variables beneath active environment variables (active profile takes precedence). */
+export function mergeGlobalsWithProfileVars(
+  globals: EnvVariable[] | undefined,
+  profileVars: EnvVariable[]
+): EnvVariable[] {
+  if (!globals || globals.length === 0) return profileVars;
+  const map = new Map<string, EnvVariable>();
+  for (const g of globals) {
+    if (g.key.trim()) map.set(g.key.trim(), g);
+  }
+  for (const v of profileVars) {
+    if (v.key.trim()) map.set(v.key.trim(), v);
+  }
+  return Array.from(map.values());
+}
+
 export function interpolateRequestSpec(
   req: HttpRequestSpec,
   vars: EnvVariable[],
@@ -193,9 +209,19 @@ export function interpolateRequestSpec(
                 service: interpolateTemplate(req.auth.service, vars, options),
                 session_token: interpolateTemplate(req.auth.session_token, vars, options),
               }
-            : req.auth.type === "inherit"
-              ? { type: "inherit" as const }
-              : { type: "none" as const };
+            : req.auth.type === "jwt_bearer"
+              ? {
+                  type: "jwt_bearer" as const,
+                  secret: interpolateTemplate(req.auth.secret, vars, options),
+                  algorithm: req.auth.algorithm,
+                  payload: interpolateTemplate(req.auth.payload, vars, options),
+                  header_prefix: req.auth.header_prefix,
+                  in_location: req.auth.in_location,
+                  query_param: interpolateTemplate(req.auth.query_param, vars, options),
+                }
+              : req.auth.type === "inherit"
+                ? { type: "inherit" as const }
+                : { type: "none" as const };
 
   const body =
     req.body.mode === "json"

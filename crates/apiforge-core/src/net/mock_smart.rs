@@ -333,8 +333,8 @@ mod tests {
                 timeout_ms: 15_000,
                 follow_redirects: true,
                 verify_tls: true,
-                use_cookie_jar: true,
-                description: String::new(),
+                use_cookie_jar: true, description: String::new(),
+                pre_request_script: String::new(), post_response_script: String::new(), status_tag: String::new(),
             }],
         };
         let rules = generate_rules_from_collection(&col);

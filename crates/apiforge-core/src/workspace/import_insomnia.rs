@@ -86,6 +86,9 @@ pub(crate) fn import_insomnia_v4(root: &Value) -> Result<CollectionFile, ApiForg
             verify_tls: true,
             use_cookie_jar: true,
             description: req_desc,
+            pre_request_script: String::new(),
+            post_response_script: String::new(),
+            status_tag: String::new(),
         });
     }
 

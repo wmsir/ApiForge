@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { EnvVariable, HttpRequestSpec } from "../types/api";
 import { CODE_TARGETS, generateCodeSnippet, type CodeTarget } from "../utils/codeGenerator";
+import { mergeGlobalsWithProfileVars } from "../utils/interpolation";
 
 const ENV_VARS: EnvVariable[] = [
   { key: "baseUrl", value: "https://api.example.com", secret: false, enabled: true },
@@ -279,5 +280,44 @@ describe("Multi-language code snippet generator", () => {
     expect(sigV4Curl).toContain("--user 'AKIA_DEMO:{{apiToken}}'");
     expect(sigV4Curl).toContain("x-amz-security-token: <REDACTED>");
     expect(sigV4Curl).not.toContain("sess-raw-secret");
+  });
+
+  it("supports JWT Bearer auth codegen with secret masking and merges global vars beneath active env", () => {
+    const jwtAuth = {
+      type: "jwt_bearer" as const,
+      secret: "{{apiToken}}",
+      algorithm: "HS256" as const,
+      payload: '{"sub":"user-1"}',
+      header_prefix: "Bearer",
+      in_location: "header" as const,
+      query_param: "token",
+    };
+    const jwtHeaderReq: HttpRequestSpec = {
+      ...POST_JSON_REQ,
+      method: "GET",
+      params: [],
+      body: { mode: "none" },
+      auth: jwtAuth,
+    };
+    const curlJwt = generateCodeSnippet(jwtHeaderReq, ENV_VARS, "curl", { maskSecrets: true });
+    expect(curlJwt).toContain("Authorization: Bearer <JWT_SIGNED_AT_RUNTIME>");
+    expect(curlJwt).not.toContain("sk-live-super-secret-999");
+
+    const jwtQueryReq: HttpRequestSpec = {
+      ...jwtHeaderReq,
+      auth: { ...jwtAuth, in_location: "query", query_param: "jwt" },
+    };
+    const jsJwt = generateCodeSnippet(jwtQueryReq, ENV_VARS, "javascript-fetch", { maskSecrets: true });
+    expect(jsJwt).toContain("jwt=%3CJWT_SIGNED_AT_RUNTIME%3E");
+
+    const merged = mergeGlobalsWithProfileVars(
+      [
+        { key: "orgId", value: "global-org", secret: false, enabled: true },
+        { key: "baseUrl", value: "https://global.invalid", secret: false, enabled: true },
+      ],
+      ENV_VARS
+    );
+    expect(merged.find((v) => v.key === "orgId")?.value).toBe("global-org");
+    expect(merged.find((v) => v.key === "baseUrl")?.value).toBe("https://api.example.com");
   });
 });

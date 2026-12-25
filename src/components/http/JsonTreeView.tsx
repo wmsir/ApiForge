@@ -11,6 +11,7 @@ interface JsonTreeViewProps {
   data: unknown;
   onAddExtractor?: (expression: string, targetVar: string) => void;
   onAddAssertion?: (path: string, expected: string) => void;
+  onSaveEnvVar?: (key: string, value: string, secret: boolean) => Promise<void>;
   onNotify?: (msg: string) => void;
 }
 
@@ -38,6 +39,7 @@ interface TreeNodeProps {
   depth: number;
   onAddExtractor?: (expression: string, targetVar: string) => void;
   onAddAssertion?: (path: string, expected: string) => void;
+  onSaveEnvVar?: (key: string, value: string, secret: boolean) => Promise<void>;
   onNotify?: (msg: string) => void;
 }
 
@@ -49,6 +51,7 @@ function TreeNode({
   depth,
   onAddExtractor,
   onAddAssertion,
+  onSaveEnvVar,
   onNotify,
 }: TreeNodeProps) {
   const isArr = Array.isArray(value);
@@ -98,6 +101,21 @@ function TreeNode({
             >
               <Plus className="w-2.5 h-2.5" />
               <span>Var</span>
+            </button>
+          )}
+          {onSaveEnvVar && (
+            <button
+              type="button"
+              title={dict.applyToEnv}
+              onClick={() => {
+                const varName = suggestVarNameFromPath(path);
+                void onSaveEnvVar(varName, scalar.raw, false).then(() =>
+                  onNotify?.(`${varName} → ${dict.environments}`)
+                );
+              }}
+              className="px-1.5 py-0.5 text-[10px] rounded bg-amber-950 border border-amber-500/40 text-amber-300 hover:bg-amber-500 hover:text-white cursor-pointer"
+            >
+              Set Env
             </button>
           )}
           {onAddAssertion && (
@@ -169,6 +187,7 @@ function TreeNode({
               depth={depth + 1}
               onAddExtractor={onAddExtractor}
               onAddAssertion={onAddAssertion}
+              onSaveEnvVar={onSaveEnvVar}
               onNotify={onNotify}
             />
           ))}
@@ -188,6 +207,7 @@ export function JsonTreeView({
   data,
   onAddExtractor,
   onAddAssertion,
+  onSaveEnvVar,
   onNotify,
 }: JsonTreeViewProps) {
   return (
@@ -199,6 +219,7 @@ export function JsonTreeView({
         depth={0}
         onAddExtractor={onAddExtractor}
         onAddAssertion={onAddAssertion}
+        onSaveEnvVar={onSaveEnvVar}
         onNotify={onNotify}
       />
     </div>

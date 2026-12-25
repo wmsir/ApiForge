@@ -1,4 +1,4 @@
-import { Download, Plus, Trash2, Upload, X } from "lucide-react";
+import { Download, Globe2, Plus, Trash2, Upload, X } from "lucide-react";
 import { useId, useRef, useState } from "react";
 import { fmt, type I18nDict } from "../../i18n";
 import { extractErrorMessage, saveTextWithDialog } from "../../services/tauriBridge";
@@ -31,10 +31,17 @@ export function EnvModal({ dict, locale, environments, onSave, onNotify, onClose
   const [saveError, setSaveError] = useState<string | null>(null);
   const [confirmDeleteEnv, setConfirmDeleteEnv] = useState(false);
 
-  const activeProfile =
-    draft.profiles.find((p) => p.id === tabId) ?? draft.profiles[0] ?? null;
+  const isGlobalsTab = tabId === "__globals__";
+  const activeProfile = isGlobalsTab
+    ? null
+    : (draft.profiles.find((p) => p.id === tabId) ?? draft.profiles[0] ?? null);
+  const currentVars = isGlobalsTab ? (draft.globals ?? []) : (activeProfile?.variables ?? []);
 
   const updateVars = (nextVars: EnvVariable[]) => {
+    if (isGlobalsTab) {
+      setDraft((prev) => ({ ...prev, globals: nextVars }));
+      return;
+    }
     if (!activeProfile) return;
     setDraft((prev) => ({
       ...prev,
@@ -69,10 +76,10 @@ export function EnvModal({ dict, locale, environments, onSave, onNotify, onClose
   };
 
   const handleImportFile = async (file: File | undefined) => {
-    if (!file || !activeProfile) return;
+    if (!file || (!activeProfile && !isGlobalsTab)) return;
     try {
       const imported = parseEnvOrPostman(await file.text());
-      updateVars(mergeEnvVariables(activeProfile.variables, imported));
+      updateVars(mergeEnvVariables(currentVars, imported));
       onNotify?.(fmt(dict.envImportedToast, { count: imported.length }));
     } catch (err) {
       onNotify?.(extractErrorMessage(err));
@@ -80,10 +87,12 @@ export function EnvModal({ dict, locale, environments, onSave, onNotify, onClose
   };
 
   const handleExportDotEnv = async () => {
-    if (!activeProfile) return;
+    if (!activeProfile && !isGlobalsTab) return;
     try {
-      const slug = activeProfile.name.toLowerCase().replace(/[^a-z0-9]+/g, "-") || "env";
-      const content = exportDotEnv(activeProfile.variables, true);
+      const slug = isGlobalsTab
+        ? "globals"
+        : activeProfile!.name.toLowerCase().replace(/[^a-z0-9]+/g, "-") || "env";
+      const content = exportDotEnv(currentVars, true);
       const saved = await saveTextWithDialog(`${slug}.env`, content);
       if (saved) onNotify?.(fmt(dict.toastSavedFile, { file: saved }));
     } catch (err) {
@@ -141,6 +150,18 @@ export function EnvModal({ dict, locale, environments, onSave, onNotify, onClose
         <div className="px-4 pt-3 pb-2 border-b border-slate-800 space-y-2">
           <div className="flex items-center justify-between gap-2 flex-wrap">
             <div className="flex items-center gap-1.5 flex-wrap">
+              <button
+                type="button"
+                onClick={() => setTabId("__globals__")}
+                className={`px-3 py-1 rounded-md text-xs font-medium inline-flex items-center gap-1 cursor-pointer ${
+                  isGlobalsTab
+                    ? "bg-emerald-600 text-white"
+                    : "bg-slate-950 text-emerald-400 hover:text-emerald-300 border border-slate-800"
+                }`}
+              >
+                <Globe2 className="w-3 h-3" />
+                <span>{dict.envGlobalsTab}</span>
+              </button>
               {draft.profiles.map((p) => (
                 <button
                   key={p.id}
@@ -207,8 +228,12 @@ export function EnvModal({ dict, locale, environments, onSave, onNotify, onClose
         </div>
 
         <div className="flex-1 overflow-y-auto p-4 space-y-2">
-          {activeProfile?.variables.map((v, idx) => {
-            const rowKey = `${activeProfile.id}-${idx}`;
+          {isGlobalsTab && (
+            <div className="text-[11px] text-slate-400 pb-1">{dict.envGlobalsHint}</div>
+          )}
+          {currentVars.map((v, idx) => {
+            const scopeKey = isGlobalsTab ? "globals" : (activeProfile?.id ?? "env");
+            const rowKey = `${scopeKey}-${idx}`;
             const isRevealed = Boolean(revealed[rowKey]);
             return (
               <EnvVarRow
@@ -218,21 +243,19 @@ export function EnvModal({ dict, locale, environments, onSave, onNotify, onClose
                 revealed={isRevealed}
                 onToggleReveal={() => setRevealed((prev) => ({ ...prev, [rowKey]: !isRevealed }))}
                 onChange={(patch) =>
-                  updateVars(
-                    activeProfile.variables.map((x, i) => (i === idx ? { ...x, ...patch } : x))
-                  )
+                  updateVars(currentVars.map((x, i) => (i === idx ? { ...x, ...patch } : x)))
                 }
-                onRemove={() => updateVars(activeProfile.variables.filter((_, i) => i !== idx))}
+                onRemove={() => updateVars(currentVars.filter((_, i) => i !== idx))}
               />
             );
           })}
 
-          {activeProfile && (
+          {(activeProfile || isGlobalsTab) && (
             <button
               type="button"
               onClick={() =>
                 updateVars([
-                  ...activeProfile.variables,
+                  ...currentVars,
                   { key: "", value: "", secret: false, enabled: true },
                 ])
               }

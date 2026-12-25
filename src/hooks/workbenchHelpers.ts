@@ -176,6 +176,50 @@ export function upsertEnvVarInEnvironments(
   };
 }
 
+function applyVarListMutations(
+  list: { key: string; value: string; secret: boolean; enabled: boolean }[],
+  updates: { key: string; value: string | null }[]
+) {
+  let next = structuredClone(list);
+  for (const upd of updates) {
+    const k = upd.key.trim();
+    if (!k) continue;
+    if (upd.value === null) {
+      next = next.filter((v) => v.key.trim() !== k);
+    } else {
+      const existing = next.find((v) => v.key.trim() === k);
+      if (existing) {
+        existing.value = upd.value;
+        existing.enabled = true;
+      } else {
+        next.push({ key: k, value: upd.value, secret: false, enabled: true });
+      }
+    }
+  }
+  return next;
+}
+
+export function applyScriptVarMutations(
+  environments: EnvironmentsFile,
+  activeProfileId: string,
+  envUpdates: { key: string; value: string | null }[],
+  globalUpdates: { key: string; value: string | null }[]
+): EnvironmentsFile {
+  const target =
+    environments.profiles.find((p) => p.id === activeProfileId) ?? environments.profiles[0] ?? null;
+  const nextGlobals =
+    globalUpdates.length > 0
+      ? applyVarListMutations(environments.globals ?? [], globalUpdates)
+      : (environments.globals ?? []);
+  const nextProfiles =
+    envUpdates.length > 0 && target
+      ? environments.profiles.map((p) =>
+          p.id === target.id ? { ...p, variables: applyVarListMutations(p.variables, envUpdates) } : p
+        )
+      : environments.profiles;
+  return { ...environments, globals: nextGlobals, profiles: nextProfiles };
+}
+
 export function buildReplayRequestSpec(
   entry: ProxyTrafficEntry,
   replayPrefix: string,

@@ -13,6 +13,7 @@ use crate::net::assertions::{assertions_need_json, evaluate_assertions_with_json
 use crate::net::aws_sigv4::{sign_aws_sigv4, AwsSigV4Credentials};
 use crate::net::cookie_jar::{parse_response_cookies, CookieJar};
 use crate::net::extractors::evaluate_extractors_with_json;
+use crate::net::jwt_sign::sign_jwt_hs256;
 use crate::net::multipart::build_multipart_body;
 use crate::net::redact::{encode_basic_auth, now_ms, redact_header_map, redact_header_value};
 use crate::workspace::env::interpolate_request;
@@ -63,6 +64,10 @@ pub fn prepare_request(resolved: &HttpRequestSpec) -> Result<PreparedHttpRequest
         &resolved.auth,
         AuthConfig::ApiKey { key, in_location, .. }
             if in_location == "query" && !key.trim().is_empty()
+    ) || matches!(
+        &resolved.auth,
+        AuthConfig::JwtBearer { secret, in_location, .. }
+            if in_location == "query" && !secret.trim().is_empty()
     );
     if has_query_auth || resolved.params.iter().any(|p| p.enabled && !p.key.trim().is_empty()) {
         let mut qp = parsed_url.query_pairs_mut();
@@ -72,6 +77,12 @@ pub fn prepare_request(resolved: &HttpRequestSpec) -> Result<PreparedHttpRequest
         if let AuthConfig::ApiKey { key, value, in_location } = &resolved.auth {
             if in_location == "query" && !key.trim().is_empty() {
                 qp.append_pair(key.trim(), value);
+            }
+        }
+        if let AuthConfig::JwtBearer { secret, payload, in_location, query_param, .. } = &resolved.auth {
+            if in_location == "query" && !secret.trim().is_empty() {
+                let param = if query_param.trim().is_empty() { "token" } else { query_param.trim() };
+                qp.append_pair(param, &sign_jwt_hs256(secret, payload));
             }
         }
     }
@@ -106,6 +117,15 @@ pub fn prepare_request(resolved: &HttpRequestSpec) -> Result<PreparedHttpRequest
                 HeaderValue::from_str(value),
             ) {
                 headers.insert(name, val);
+            }
+        }
+        AuthConfig::JwtBearer { secret, payload, header_prefix, in_location, .. }
+            if in_location != "query" && !secret.trim().is_empty() =>
+        {
+            let jwt = sign_jwt_hs256(secret, payload);
+            let formatted = if header_prefix.trim().is_empty() { jwt } else { format!("{} {jwt}", header_prefix.trim()) };
+            if let Ok(val) = HeaderValue::from_str(&formatted) {
+                headers.insert(AUTHORIZATION, val);
             }
         }
         _ => {}
@@ -302,26 +322,20 @@ pub async fn execute_http_request_with_client(
 }
 
 pub async fn execute_http_request_with_cookies(
-    spec: &HttpRequestSpec,
-    env_vars: &[EnvVariable],
-    cookie_jar: Option<&CookieJar>,
-    max_body_bytes: usize,
+    spec: &HttpRequestSpec, env_vars: &[EnvVariable], cookie_jar: Option<&CookieJar>, max_body_bytes: usize,
 ) -> Result<HttpResponseData, ApiForgeError> {
     let client = shared_client_with_tls(spec.follow_redirects, spec.verify_tls)?;
     execute_http_request_with_client(client, spec, env_vars, cookie_jar, max_body_bytes).await
 }
 
 pub async fn execute_http_request_with_limit(
-    spec: &HttpRequestSpec,
-    env_vars: &[EnvVariable],
-    max_body_bytes: usize,
+    spec: &HttpRequestSpec, env_vars: &[EnvVariable], max_body_bytes: usize,
 ) -> Result<HttpResponseData, ApiForgeError> {
     execute_http_request_with_cookies(spec, env_vars, None, max_body_bytes).await
 }
 
 pub async fn execute_http_request(
-    spec: &HttpRequestSpec,
-    env_vars: &[EnvVariable],
+    spec: &HttpRequestSpec, env_vars: &[EnvVariable],
 ) -> Result<HttpResponseData, ApiForgeError> {
     execute_http_request_with_limit(spec, env_vars, MAX_RESPONSE_BODY_BYTES).await
 }

@@ -1,5 +1,5 @@
 import { FileText, Plus, Table2, Trash2 } from "lucide-react";
-import { useState } from "react";
+import { useId, useState } from "react";
 import type { KeyValueItem } from "../types/api";
 import { formatBulkKeyValue, parseBulkKeyValue } from "../utils/pathParams";
 
@@ -14,6 +14,8 @@ interface KeyValueEditorProps {
   keyValueLabel?: string;
   bulkPlaceholder?: string;
   allowBulkEdit?: boolean;
+  keySuggestions?: readonly string[];
+  valueSuggestions?: readonly string[];
 }
 
 export function KeyValueEditor({
@@ -27,7 +29,11 @@ export function KeyValueEditor({
   keyValueLabel = "Key-Value",
   bulkPlaceholder = "key: value",
   allowBulkEdit = true,
+  keySuggestions,
+  valueSuggestions,
 }: KeyValueEditorProps) {
+  const keyListId = useId();
+  const valListId = useId();
   const [bulkMode, setBulkMode] = useState(false);
   const [bulkText, setBulkText] = useState("");
 
@@ -94,12 +100,14 @@ export function KeyValueEditor({
                 />
                 <input
                   value={item.key}
+                  list={keySuggestions?.length ? keyListId : undefined}
                   onChange={(e) => updateRow(idx, { key: e.target.value })}
                   placeholder={keyPlaceholder}
                   className="flex-1 min-w-0 px-2.5 py-1.5 text-xs font-mono rounded-md border border-slate-700 bg-slate-950 text-slate-100 outline-none focus:border-indigo-500"
                 />
                 <input
                   value={item.value}
+                  list={valueSuggestions?.length ? valListId : undefined}
                   onChange={(e) => updateRow(idx, { value: e.target.value })}
                   placeholder={valuePlaceholder}
                   className="flex-[1.4] min-w-0 px-2.5 py-1.5 text-xs font-mono rounded-md border border-slate-700 bg-slate-950 text-slate-100 outline-none focus:border-indigo-500"
@@ -115,6 +123,16 @@ export function KeyValueEditor({
               </div>
             ))}
           </div>
+          {keySuggestions && keySuggestions.length > 0 && (
+            <datalist id={keyListId}>
+              {keySuggestions.map((s) => <option key={s} value={s} />)}
+            </datalist>
+          )}
+          {valueSuggestions && valueSuggestions.length > 0 && (
+            <datalist id={valListId}>
+              {valueSuggestions.map((s) => <option key={s} value={s} />)}
+            </datalist>
+          )}
           <button
             type="button"
             onClick={addRow}

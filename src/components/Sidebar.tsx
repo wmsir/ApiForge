@@ -1,13 +1,16 @@
-import { BookmarkPlus, Clock, FolderGit2, FolderOpen, Import, Plus, Search, X } from "lucide-react";
+import { ChevronsDownUp, ChevronsUpDown, Clock, FolderGit2, FolderOpen, Import, Plus, Search, X } from "lucide-react";
 import { useMemo, useState, type RefObject } from "react";
 import type { I18nDict, Locale } from "../i18n";
 import type { CollectionFile, HistoryEntry, HttpRequestSpec } from "../types/api";
-import { formatMs, methodBadgeClass, statusBadgeClass } from "../utils/format";
 import { SidebarCollectionCard } from "./SidebarCollectionCard";
+import { SidebarHistoryList } from "./SidebarHistoryList";
+
+const METHOD_FILTERS = ["ALL", "GET", "POST", "PUT", "DELETE"] as const;
 
 interface SidebarProps {
   dict: I18nDict;
   locale: Locale;
+  widthPx?: number;
   collapsed?: boolean;
   mobileOpen?: boolean;
   onCloseMobile?: () => void;
@@ -18,7 +21,9 @@ interface SidebarProps {
   activeRequestId: string;
   onSelectRequest: (collectionId: string, req: HttpRequestSpec) => void;
   onCreateCollection: (name: string) => void;
-  onCreateRequest: (collectionId: string) => void;
+  onCreateRequest: (collectionId: string, folderPrefix?: string) => void;
+  onRenameRequest?: (collectionId: string, requestId: string, newName: string) => void;
+  onCopyCurlRequest?: (collectionId: string, req: HttpRequestSpec) => void;
   onDuplicateRequest: (collectionId: string, req: HttpRequestSpec) => void;
   onDeleteRequest: (collectionId: string, requestId: string) => void;
   onRenameCollection: (collectionId: string, newName: string) => void;
@@ -33,9 +38,12 @@ interface SidebarProps {
 }
 
 export function Sidebar(props: SidebarProps) {
-  const { dict, locale, collapsed = false, mobileOpen = false, onCloseMobile, workspacePath, collections, history } = props;
+  const { dict, locale, widthPx = 272, collapsed = false, mobileOpen = false, onCloseMobile, workspacePath, collections, history } = props;
   const [tab, setTab] = useState<"collections" | "history">("collections");
   const [expanded, setExpanded] = useState<Record<string, boolean>>({});
+  const [collapseAllToken, setCollapseAllToken] = useState(0);
+  const [expandAllToken, setExpandAllToken] = useState(0);
+  const [methodFilter, setMethodFilter] = useState<(typeof METHOD_FILTERS)[number]>("ALL");
   const [addingCol, setAddingCol] = useState(false);
   const [newColName, setNewColName] = useState("");
   const [searchQuery, setSearchQuery] = useState("");
@@ -55,25 +63,40 @@ export function Sidebar(props: SidebarProps) {
   }, [history, trimmedHistoryQuery]);
 
   const filteredCollections = useMemo(() => {
-    if (!trimmedQuery) {
-      return collections.map((col) => ({ col, requests: col.requests }));
-    }
     const out: { col: CollectionFile; requests: HttpRequestSpec[] }[] = [];
     for (const col of collections) {
-      const colMatches = col.name.toLowerCase().includes(trimmedQuery);
-      const matchingReqs = col.requests.filter(
-        (r) =>
+      const colMatches = Boolean(trimmedQuery) && col.name.toLowerCase().includes(trimmedQuery);
+      const matchingReqs = col.requests.filter((r) => {
+        if (methodFilter !== "ALL" && r.method.toUpperCase() !== methodFilter) return false;
+        if (!trimmedQuery) return true;
+        return (
           r.name.toLowerCase().includes(trimmedQuery) ||
           r.method.toLowerCase().includes(trimmedQuery) ||
           r.url.toLowerCase().includes(trimmedQuery)
-      );
-      if (colMatches) out.push({ col, requests: matchingReqs.length > 0 ? matchingReqs : col.requests });
+        );
+      });
+      if (!trimmedQuery && methodFilter === "ALL") out.push({ col, requests: col.requests });
+      else if (colMatches && methodFilter === "ALL") out.push({ col, requests: matchingReqs.length > 0 ? matchingReqs : col.requests });
       else if (matchingReqs.length > 0) out.push({ col, requests: matchingReqs });
     }
     return out;
-  }, [collections, trimmedQuery]);
+  }, [collections, trimmedQuery, methodFilter]);
 
-  const isExpanded = (id: string) => (trimmedQuery ? true : (expanded[id] ?? true));
+  const isExpanded = (id: string) => (trimmedQuery || methodFilter !== "ALL" ? true : (expanded[id] ?? true));
+
+  const expandAll = () => {
+    const next: Record<string, boolean> = {};
+    for (const c of collections) next[c.id] = true;
+    setExpanded(next);
+    setExpandAllToken((t) => t + 1);
+  };
+
+  const collapseAll = () => {
+    const next: Record<string, boolean> = {};
+    for (const c of collections) next[c.id] = false;
+    setExpanded(next);
+    setCollapseAllToken((t) => t + 1);
+  };
 
   const submitNewCol = () => {
     const trimmed = newColName.trim();
@@ -94,9 +117,10 @@ export function Sidebar(props: SidebarProps) {
         />
       )}
       <aside
+        style={{ width: mobileOpen ? undefined : `${widthPx}px` }}
         className={`${
-          mobileOpen ? "fixed inset-y-0 start-0 z-50 flex shadow-2xl" : "hidden"
-        } ${collapsed ? "md:hidden" : "md:static md:z-auto md:flex md:shadow-none"} w-68 max-w-[85vw] shrink-0 border-e border-slate-800 bg-slate-900 flex-col min-h-0 select-none`}
+          mobileOpen ? "fixed inset-y-0 start-0 z-50 flex shadow-2xl w-72" : "hidden"
+        } ${collapsed ? "md:hidden" : "md:static md:z-auto md:flex md:shadow-none"} max-w-[85vw] shrink-0 border-e border-slate-800 bg-slate-900 flex-col min-h-0 select-none`}
       >
         <div className="p-2.5 border-b border-slate-800 space-y-2">
           <div className="flex items-center gap-1.5">
@@ -174,6 +198,35 @@ export function Sidebar(props: SidebarProps) {
             )}
           </div>
 
+          {tab === "collections" && (
+            <div className="flex items-center justify-between gap-1">
+              <div className="flex items-center gap-0.5 flex-wrap">
+                {METHOD_FILTERS.map((m) => (
+                  <button
+                    key={m}
+                    type="button"
+                    onClick={() => setMethodFilter(m)}
+                    className={`px-1.5 py-0.5 rounded text-[10px] font-mono font-semibold cursor-pointer ${
+                      methodFilter === m
+                        ? "bg-indigo-500 text-white"
+                        : "bg-slate-950 text-slate-400 hover:text-slate-100 border border-slate-800"
+                    }`}
+                  >
+                    {m === "DELETE" ? "DEL" : m}
+                  </button>
+                ))}
+              </div>
+              <div className="flex items-center gap-0.5 shrink-0">
+                <button type="button" onClick={expandAll} title={dict.expandAll} aria-label={dict.expandAll} className="p-1 text-slate-400 hover:text-indigo-400 cursor-pointer">
+                  <ChevronsUpDown className="w-3 h-3" />
+                </button>
+                <button type="button" onClick={collapseAll} title={dict.collapseAll} aria-label={dict.collapseAll} className="p-1 text-slate-400 hover:text-indigo-400 cursor-pointer">
+                  <ChevronsDownUp className="w-3 h-3" />
+                </button>
+              </div>
+            </div>
+          )}
+
           {addingCol && (
             <div className="flex gap-1">
               <input
@@ -207,10 +260,14 @@ export function Sidebar(props: SidebarProps) {
                   collection={col}
                   requests={requests}
                   open={open}
+                  collapseAllToken={collapseAllToken}
+                  expandAllToken={expandAllToken}
                   activeRequestId={props.activeRequestId}
                   onToggleOpen={() => setExpanded((prev) => ({ ...prev, [col.id]: !open }))}
                   onSelectRequest={props.onSelectRequest}
                   onCreateRequest={props.onCreateRequest}
+                  onRenameRequest={props.onRenameRequest}
+                  onCopyCurlRequest={props.onCopyCurlRequest}
                   onDuplicateRequest={props.onDuplicateRequest}
                   onDeleteRequest={props.onDeleteRequest}
                   onRenameCollection={props.onRenameCollection}
@@ -221,60 +278,15 @@ export function Sidebar(props: SidebarProps) {
               );
             })
           ) : (
-            <div className="space-y-1.5">
-              {history.length > 0 && (
-                <button
-                  type="button"
-                  onClick={props.onClearHistory}
-                  className="w-full py-1 text-[11px] text-slate-400 hover:text-rose-400 border border-slate-800 rounded cursor-pointer"
-                >
-                  {dict.clearHistory}
-                </button>
-              )}
-              {filteredHistory.length === 0 ? (
-                <p className="text-xs text-slate-500 text-center py-6">{dict.noHistory}</p>
-              ) : (
-                filteredHistory.map((h) => (
-                  <div
-                    key={h.id}
-                    className="group p-2 rounded-lg border border-slate-800 bg-slate-950/60 hover:border-indigo-500/40 space-y-1"
-                  >
-                    <div className="flex items-center justify-between gap-1">
-                      <button
-                        type="button"
-                        onClick={() => props.onSelectHistory(h)}
-                        className="flex items-center gap-1.5 min-w-0 flex-1 text-start cursor-pointer"
-                      >
-                        <span className={`text-[10px] font-mono font-semibold px-1.5 py-0.5 rounded border shrink-0 ${methodBadgeClass(h.method)}`}>
-                          {h.method}
-                        </span>
-                        <span className={`text-[10px] font-mono px-1.5 py-0.5 rounded border shrink-0 ${statusBadgeClass(h.status)}`}>
-                          {h.status} · {formatMs(h.durationMs, locale)}
-                        </span>
-                      </button>
-                      {props.onSaveHistoryToCollection && (
-                        <button
-                          type="button"
-                          onClick={() => props.onSaveHistoryToCollection?.(h)}
-                          title={dict.saveToCollection}
-                          aria-label={dict.saveToCollection}
-                          className="p-0.5 text-slate-500 hover:text-indigo-400 opacity-0 group-hover:opacity-100 focus:opacity-100 cursor-pointer shrink-0"
-                        >
-                          <BookmarkPlus className="w-3.5 h-3.5" />
-                        </button>
-                      )}
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => props.onSelectHistory(h)}
-                      className="w-full text-start text-[11px] font-mono text-slate-300 truncate cursor-pointer block"
-                    >
-                      {h.url}
-                    </button>
-                  </div>
-                ))
-              )}
-            </div>
+            <SidebarHistoryList
+              dict={dict}
+              locale={locale}
+              totalCount={history.length}
+              entries={filteredHistory}
+              onSelectHistory={props.onSelectHistory}
+              onSaveHistoryToCollection={props.onSaveHistoryToCollection}
+              onClearHistory={props.onClearHistory}
+            />
           )}
         </div>
 

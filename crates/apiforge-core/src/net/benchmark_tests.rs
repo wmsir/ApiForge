@@ -50,6 +50,9 @@ fn selects_pre_resolved_static_path_when_no_dynamic_vars_exist() {
         verify_tls: true,
         use_cookie_jar: false,
         description: String::new(),
+        pre_request_script: String::new(),
+        post_response_script: String::new(),
+        status_tag: String::new(),
     };
     let prepared = PreparedTarget::from_config(client, static_spec.clone(), env.clone())
         .expect("static prepared");
@@ -118,6 +121,9 @@ async fn dynamic_benchmark_generates_unique_tokens_per_request() {
                     verify_tls: true,
                     use_cookie_jar: false,
                     description: String::new(),
+                    pre_request_script: String::new(),
+                    post_response_script: String::new(),
+                    status_tag: String::new(),
                 },
                 concurrency: 4,
                 total_requests: 8,

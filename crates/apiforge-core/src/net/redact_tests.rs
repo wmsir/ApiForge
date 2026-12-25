@@ -114,6 +114,9 @@ fn redacts_path_params_and_multipart_secrets_while_preserving_file_metadata() {
         verify_tls: false,
         use_cookie_jar: false,
         description: "uses top-secret-99".into(),
+        pre_request_script: String::new(),
+        post_response_script: String::new(),
+        status_tag: String::new(),
     };
 
     let safe = redact_request_for_history(&req, &vars);

@@ -90,3 +90,86 @@ export interface ExportSpecResult {
   mimeType: string;
   content: string;
 }
+
+export type EndpointStatusTag = "" | "developing" | "testing" | "completed" | "deprecated";
+
+export interface ScriptTestResult {
+  name: string;
+  passed: boolean;
+  error?: string;
+}
+
+export interface ScriptLogEntry {
+  level: "log" | "info" | "warn" | "error";
+  message: string;
+  phase: "pre" | "post";
+}
+
+export interface ConsoleLogEntry {
+  id: string;
+  timestampMs: number;
+  method: string;
+  url: string;
+  finalUrl: string;
+  status: number | null;
+  statusText: string;
+  durationMs: number;
+  sizeBytes: number;
+  redirected?: boolean;
+  sentHeaders: KeyValueItem[];
+  responseHeaders: KeyValueItem[];
+  responsePreview: string;
+  scriptLogs: ScriptLogEntry[];
+  scriptTests: ScriptTestResult[];
+  error: string | null;
+}
+
+export interface StreamFrame {
+  id: string;
+  sessionId: string;
+  protocol: "ws" | "sse" | string;
+  direction: "in" | "out" | "sys" | string;
+  eventType: string;
+  payload: string;
+  timestampMs: number;
+}
+
+export interface ProxyTrafficEntry {
+  id: string;
+  timestampMs: number;
+  method: string;
+  url: string;
+  status: number;
+  durationMs: number;
+  requestHeaders: KeyValueItem[];
+  responseHeaders: KeyValueItem[];
+  requestBodyPreview: string;
+  responseBodyPreview: string;
+  sizeBytes: number;
+}
+
+export interface ProxyStatus {
+  running: boolean;
+  port: number;
+  capturedCount: number;
+}
+
+export interface MockRule {
+  id: string;
+  name: string;
+  method: string;
+  path: string;
+  matchPrefix: boolean;
+  status: number;
+  delayMs: number;
+  headers: KeyValueItem[];
+  body: string;
+  enabled: boolean;
+  hitCount: number;
+}
+
+export interface MockServerStatus {
+  running: boolean;
+  port: number;
+  rules: MockRule[];
+}

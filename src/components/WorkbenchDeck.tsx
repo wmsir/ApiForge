@@ -64,6 +64,7 @@ export function WorkbenchDeck({
             onNewTab={wb.newTab}
             onDuplicateTab={wb.duplicateTab}
             onCloseOtherTabs={wb.closeOtherTabs}
+            onCloseSavedTabs={wb.closeSavedTabs}
             cookieCount={wb.cookieCount}
             onOpenCookieJar={onOpenCookieJar}
             onOpenEnvModal={onOpenEnvModal}
@@ -103,6 +104,7 @@ export function WorkbenchDeck({
             collections={wb.collections}
             activeCollectionId={wb.activeCollectionId}
             envVariables={wb.activeEnvVars}
+            globalVars={wb.globalVars}
             onRefreshEnvs={wb.refreshEnvironments}
             onNotify={wb.notify}
           />

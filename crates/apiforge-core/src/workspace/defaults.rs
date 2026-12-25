@@ -6,6 +6,7 @@ use crate::models::{
 pub fn default_environments() -> EnvironmentsFile {
     EnvironmentsFile {
         active_id: "dev".to_string(),
+        globals: Vec::new(),
         profiles: vec![
             EnvironmentProfile {
                 id: "dev".into(),
@@ -111,6 +112,9 @@ pub fn default_collection() -> CollectionFile {
                 verify_tls: true,
                 use_cookie_jar: true,
                 description: "Check service health status.".into(),
+                pre_request_script: String::new(),
+                post_response_script: String::new(),
+                status_tag: "completed".into(),
             },
             HttpRequestSpec {
                 id: "req-create-item".into(),
@@ -144,6 +148,9 @@ pub fn default_collection() -> CollectionFile {
                 verify_tls: true,
                 use_cookie_jar: true,
                 description: "Create a sample resource item.".into(),
+                pre_request_script: String::new(),
+                post_response_script: String::new(),
+                status_tag: "developing".into(),
             },
         ],
     }

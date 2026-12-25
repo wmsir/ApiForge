@@ -102,6 +102,11 @@ pub(crate) fn export_http_file(col: &CollectionFile, mask_secrets: bool) -> Stri
                     "# Auth: AWS SigV4 (region={region}, service={service})\n"
                 ));
             }
+            AuthConfig::JwtBearer { algorithm, header_prefix, .. } => {
+                out.push_str(&format!(
+                    "# Auth: JWT Bearer ({algorithm}, prefix={header_prefix})\n"
+                ));
+            }
             _ => {}
         }
 

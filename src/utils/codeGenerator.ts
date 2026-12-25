@@ -82,15 +82,10 @@ function prepareRequest(req: HttpRequestSpec, vars: EnvVariable[], maskSecrets: 
     .filter((p) => p.enabled && p.key.trim().length > 0)
     .map((p) => ({ key: p.key.trim(), value: p.value }));
 
-  if (
-    resolved.auth.type === "api_key" &&
-    resolved.auth.in_location === "query" &&
-    resolved.auth.key.trim().length > 0
-  ) {
-    queryPairs.push({
-      key: resolved.auth.key.trim(),
-      value: maskAuthValue(resolved.auth.value, maskSecrets),
-    });
+  if (resolved.auth.type === "api_key" && resolved.auth.in_location === "query" && resolved.auth.key.trim().length > 0) {
+    queryPairs.push({ key: resolved.auth.key.trim(), value: maskAuthValue(resolved.auth.value, maskSecrets) });
+  } else if (resolved.auth.type === "jwt_bearer" && resolved.auth.in_location === "query") {
+    queryPairs.push({ key: resolved.auth.query_param.trim() || "token", value: "<JWT_SIGNED_AT_RUNTIME>" });
   }
 
   let finalUrl = applyPathParams(resolved.url.trim(), resolved.pathParams, maskSecrets);
@@ -157,6 +152,9 @@ function prepareRequest(req: HttpRequestSpec, vars: EnvVariable[], maskSecrets: 
         enabled: true,
       });
     }
+  } else if (resolved.auth.type === "jwt_bearer" && resolved.auth.in_location !== "query") {
+    const pfx = resolved.auth.header_prefix.trim() || "Bearer";
+    headers.push({ key: "Authorization", value: `${pfx} <JWT_SIGNED_AT_RUNTIME>`, enabled: true });
   }
 
   let bodyText = "";

@@ -76,6 +76,9 @@ fn sample_collection() -> CollectionFile {
                 verify_tls: true,
                 use_cookie_jar: true,
                 description: "Creates a payment charge.".into(),
+                pre_request_script: String::new(),
+                post_response_script: String::new(),
+                status_tag: String::new(),
             },
             HttpRequestSpec {
                 id: "r2".into(),
@@ -112,6 +115,9 @@ fn sample_collection() -> CollectionFile {
                 verify_tls: true,
                 use_cookie_jar: true,
                 description: "Uploads receipt PDF".into(),
+                pre_request_script: String::new(),
+                post_response_script: String::new(),
+                status_tag: String::new(),
             },
         ],
     }

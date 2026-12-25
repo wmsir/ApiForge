@@ -165,6 +165,10 @@ export function findTemplateVarRefs(
     collectVarNames(req.auth.region, names);
     collectVarNames(req.auth.service, names);
     collectVarNames(req.auth.session_token, names);
+  } else if (req.auth.type === "jwt_bearer") {
+    collectVarNames(req.auth.secret, names);
+    collectVarNames(req.auth.payload, names);
+    collectVarNames(req.auth.query_param, names);
   }
   if (req.body.mode === "json" || req.body.mode === "raw") collectVarNames(req.body.content, names);
   else if (req.body.mode === "graphql") {

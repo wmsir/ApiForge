@@ -226,6 +226,11 @@ fn append_md_auth(md: &mut String, auth: &AuthConfig, mask_secrets: bool) {
                 region, service
             ));
         }
+        AuthConfig::JwtBearer { algorithm, in_location, .. } => {
+            md.push_str(&format!(
+                "**Auth**: JWT Bearer (`{algorithm}` in `{in_location}`)\n\n"
+            ));
+        }
     }
 }
 
