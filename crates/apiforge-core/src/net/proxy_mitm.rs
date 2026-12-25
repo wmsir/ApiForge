@@ -121,50 +121,45 @@ pub(crate) async fn handle_connect_with_mitm(
         return;
     };
 
-    // Handle 1+ HTTP/1.1 requests inside the decrypted TLS connection
-    for _ in 0..16 {
-        let inner_req = match read_http_request(&mut tls_stream).await {
-            ReadHttpOutcome::Eof => break,
-            ReadHttpOutcome::PayloadTooLarge => {
-                write_simple_response(
-                    &mut tls_stream,
-                    413,
-                    "Payload Too Large",
-                    "Request payload exceeds ApiForge 4 MiB proxy limit.",
-                )
-                .await;
-                break;
-            }
-            ReadHttpOutcome::BadRequest(msg) => {
-                write_simple_response(&mut tls_stream, 400, "Bad Request", msg).await;
-                break;
-            }
-            ReadHttpOutcome::Request(r) => r,
-        };
+    let inner_req = match read_http_request(&mut tls_stream).await {
+        ReadHttpOutcome::Eof => return,
+        ReadHttpOutcome::PayloadTooLarge => {
+            write_simple_response(
+                &mut tls_stream,
+                413,
+                "Payload Too Large",
+                "Request payload exceeds ApiForge 4 MiB proxy limit.",
+            )
+            .await;
+            return;
+        }
+        ReadHttpOutcome::BadRequest(msg) => {
+            write_simple_response(&mut tls_stream, 400, "Bad Request", msg).await;
+            return;
+        }
+        ReadHttpOutcome::Request(r) => r,
+    };
 
-        let authority = if port == 443 {
-            host.clone()
-        } else {
-            format!("{host}:{port}")
-        };
-        let full_url = if inner_req.target.starts_with("http://")
-            || inner_req.target.starts_with("https://")
-        {
-            inner_req.target.clone()
-        } else {
-            format!("https://{authority}{}", inner_req.target)
-        };
+    let authority = if port == 443 {
+        host.clone()
+    } else {
+        format!("{host}:{port}")
+    };
+    let full_url = if inner_req.target.starts_with("http://")
+        || inner_req.target.starts_with("https://")
+    {
+        inner_req.target.clone()
+    } else {
+        format!("https://{authority}{}", inner_req.target)
+    };
 
-        execute_http_pipeline(
-            &mut tls_stream,
-            inner_req,
-            full_url,
-            "https-mitm",
-            false,
-            Arc::clone(&ctx),
-        )
-        .await;
-        // Pipeline sets Connection: close on upstream responses, so exit loop cleanly.
-        break;
-    }
+    execute_http_pipeline(
+        &mut tls_stream,
+        inner_req,
+        full_url,
+        "https-mitm",
+        false,
+        Arc::clone(&ctx),
+    )
+    .await;
 }

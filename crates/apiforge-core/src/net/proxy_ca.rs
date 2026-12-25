@@ -120,7 +120,7 @@ impl ProxyCaManager {
             }
         }
         self.ensure_loaded()?;
-        let (leaf_der, ca_der, key_der) = {
+        let material = {
             let guard = self
                 .bundle
                 .lock()
@@ -138,8 +138,8 @@ impl ProxyCaManager {
             .map_err(|e| ApiForgeError::Server(format!("TLS protocol config error: {e}")))?
             .with_no_client_auth()
             .with_single_cert(
-                vec![CertificateDer::from(leaf_der), CertificateDer::from(ca_der)],
-                PrivateKeyDer::Pkcs8(PrivatePkcs8KeyDer::from(key_der)),
+                vec![CertificateDer::from(material.leaf_der), CertificateDer::from(material.ca_der)],
+                PrivateKeyDer::Pkcs8(PrivatePkcs8KeyDer::from(material.key_der)),
             )
             .map_err(|e| ApiForgeError::Server(format!("TLS cert config error: {e}")))?;
         cfg.alpn_protocols = vec![b"http/1.1".to_vec()];
@@ -217,12 +217,18 @@ fn create_and_save_ca(dir: &Path) -> Result<CaBundle, ApiForgeError> {
     })
 }
 
+struct LeafCertMaterial {
+    leaf_der: Vec<u8>,
+    ca_der: Vec<u8>,
+    key_der: Vec<u8>,
+}
+
 fn issue_leaf_cert(
     host: &str,
     ca_cert: &Certificate,
     ca_key: &KeyPair,
     ca_der: &[u8],
-) -> Result<(Vec<u8>, Vec<u8>, Vec<u8>), ApiForgeError> {
+) -> Result<LeafCertMaterial, ApiForgeError> {
     let leaf_key = KeyPair::generate()
         .map_err(|e| ApiForgeError::Server(format!("leaf keygen failed: {e}")))?;
     let mut params = CertificateParams::default();
@@ -243,11 +249,11 @@ fn issue_leaf_cert(
     let leaf_cert = params
         .signed_by(&leaf_key, ca_cert, ca_key)
         .map_err(|e| ApiForgeError::Server(format!("leaf sign failed: {e}")))?;
-    Ok((
-        leaf_cert.der().to_vec(),
-        ca_der.to_vec(),
-        leaf_key.serialize_der(),
-    ))
+    Ok(LeafCertMaterial {
+        leaf_der: leaf_cert.der().to_vec(),
+        ca_der: ca_der.to_vec(),
+        key_der: leaf_key.serialize_der(),
+    })
 }
 
 fn format_sha256_colon(der: &[u8]) -> String {
