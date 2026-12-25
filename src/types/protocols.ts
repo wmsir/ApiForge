@@ -172,7 +172,7 @@ export interface OAuth2PkceCompleteRequest {
   timeoutSecs?: number | null;
 }
 
-export type DbEngine = "redis" | "mysql" | "postgres" | "mongodb" | "kafka";
+export type DbEngine = "redis" | "mysql" | "postgres" | "sqlite" | "clickhouse" | "mongodb" | "kafka";
 
 export interface DbQueryRequest {
   engine: DbEngine | string;

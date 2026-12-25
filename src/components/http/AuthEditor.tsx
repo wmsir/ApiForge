@@ -2,6 +2,7 @@ import { ChevronDown, ChevronRight, KeyRound } from "lucide-react";
 import { useState } from "react";
 import type { I18nDict } from "../../i18n";
 import type { AuthConfig, EnvVariable, HttpRequestSpec } from "../../types/api";
+import { AkamaiEdgeGridFields } from "./AkamaiEdgeGridFields";
 import { AwsSigV4Fields } from "./AwsSigV4Fields";
 import { DigestAuthFields, HawkAuthFields, NtlmAuthFields, OAuth2PkceSection } from "./ExtraAuthFields";
 import { JwtBearerFields } from "./JwtBearerFields";
@@ -57,6 +58,11 @@ export function AuthEditor({
           signatureMethod: "HMAC-SHA1", realm: "",
         },
       });
+    else if (type === "akamai_edgegrid")
+      onChange({
+        ...request,
+        auth: { type: "akamai_edgegrid", clientToken: "", clientSecret: "", accessToken: "", headersToSign: "" },
+      });
     else onChange({ ...request, auth: { type: "api_key", key: "X-API-Key", value: "", in_location: "header" } });
   };
 
@@ -70,6 +76,7 @@ export function AuthEditor({
     { kind: "aws_sigv4", label: dict.authAwsSigV4 },
     { kind: "jwt_bearer", label: dict.authJwtBearer },
     { kind: "oauth1", label: "OAuth 1.0a" },
+    { kind: "akamai_edgegrid", label: "Akamai EdgeGrid" },
     { kind: "digest", label: "Digest" },
     { kind: "hawk", label: "Hawk" },
     { kind: "ntlm", label: "NTLM" },
@@ -194,6 +201,10 @@ export function AuthEditor({
 
       {auth.type === "oauth1" && (
         <OAuth1AuthFields dict={dict} value={auth} onChange={(next) => onChange({ ...request, auth: next })} />
+      )}
+
+      {auth.type === "akamai_edgegrid" && (
+        <AkamaiEdgeGridFields dict={dict} auth={auth} onChange={(next) => onChange({ ...request, auth: next })} />
       )}
 
       <div className="pt-1 border-t border-slate-800/80 space-y-2">

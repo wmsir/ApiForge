@@ -28,6 +28,8 @@ export function OAuth2TokenPanel({
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
   const [saveToEnv, setSaveToEnv] = useState(false);
+  const [lastRefreshToken, setLastRefreshToken] = useState("");
+  const [lastExpiresAt, setLastExpiresAt] = useState<number | null>(null);
   const [busy, setBusy] = useState(false);
   const [errMsg, setErrMsg] = useState<string | null>(null);
 
@@ -53,6 +55,8 @@ export function OAuth2TokenPanel({
         envVariables,
         verifyTls,
       });
+      if (res.refreshToken) setLastRefreshToken(res.refreshToken);
+      if (res.expiresIn) setLastExpiresAt(Date.now() + res.expiresIn * 1000);
       await onApplyToken(res.accessToken, saveToEnv);
       onNotify?.(dict.oauth2TokenFetched);
     } catch (err) {
@@ -179,6 +183,9 @@ export function OAuth2TokenPanel({
         tokenUrl={tokenUrl}
         clientId={clientId}
         clientSecret={clientSecret}
+        scope={scope}
+        initialRefreshToken={lastRefreshToken}
+        expiresAtMs={lastExpiresAt}
         verifyTls={verifyTls}
         onApplyToken={onApplyToken}
         onNotify={onNotify}

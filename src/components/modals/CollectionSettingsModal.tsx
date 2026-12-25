@@ -2,6 +2,7 @@ import { Shield, X } from "lucide-react";
 import { useId, useState } from "react";
 import type { I18nDict } from "../../i18n";
 import type { AuthConfig, CollectionFile, KeyValueItem } from "../../types/api";
+import { AkamaiEdgeGridFields } from "../http/AkamaiEdgeGridFields";
 import { AwsSigV4Fields } from "../http/AwsSigV4Fields";
 import { DigestAuthFields, HawkAuthFields, NtlmAuthFields } from "../http/ExtraAuthFields";
 import { JwtBearerFields } from "../http/JwtBearerFields";
@@ -23,6 +24,7 @@ type CollectionAuthType =
   | "aws_sigv4"
   | "jwt_bearer"
   | "oauth1"
+  | "akamai_edgegrid"
   | "digest"
   | "hawk"
   | "ntlm";
@@ -60,6 +62,8 @@ export function CollectionSettingsModal({
       setAuth({ type: "ntlm", username: "", password: "", domain: "", workstation: "" });
     else if (kind === "oauth1")
       setAuth({ type: "oauth1", consumerKey: "", consumerSecret: "", token: "", tokenSecret: "", signatureMethod: "HMAC-SHA1", realm: "" });
+    else if (kind === "akamai_edgegrid")
+      setAuth({ type: "akamai_edgegrid", clientToken: "", clientSecret: "", accessToken: "", headersToSign: "" });
     else setAuth({ type: "api_key", key: "X-API-Key", value: "", in_location: "header" });
   };
 
@@ -71,6 +75,7 @@ export function CollectionSettingsModal({
     { kind: "aws_sigv4", label: dict.authAwsSigV4 },
     { kind: "jwt_bearer", label: dict.authJwtBearer },
     { kind: "oauth1", label: "OAuth 1.0a" },
+    { kind: "akamai_edgegrid", label: "Akamai EdgeGrid" },
     { kind: "digest", label: "Digest" },
     { kind: "hawk", label: "Hawk" },
     { kind: "ntlm", label: "NTLM" },
@@ -213,6 +218,9 @@ export function CollectionSettingsModal({
             )}
             {auth.type === "oauth1" && (
               <OAuth1AuthFields dict={dict} value={auth} onChange={setAuth} />
+            )}
+            {auth.type === "akamai_edgegrid" && (
+              <AkamaiEdgeGridFields dict={dict} auth={auth} onChange={setAuth} />
             )}
           </section>
 

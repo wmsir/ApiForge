@@ -117,6 +117,9 @@ pub(crate) fn export_http_file(col: &CollectionFile, mask_secrets: bool) -> Stri
             AuthConfig::OAuth1 { consumer_key, signature_method, .. } => {
                 out.push_str(&format!("# Auth: OAuth 1.0a ({signature_method}, consumerKey={consumer_key})\n"));
             }
+            AuthConfig::AkamaiEdgeGrid { client_token, .. } => {
+                out.push_str(&format!("# Auth: Akamai EdgeGrid (clientToken={client_token})\n"));
+            }
             _ => {}
         }
 

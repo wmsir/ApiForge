@@ -13,6 +13,7 @@ import type {
   AppInfo, AppSettings, CollectionFile, EnvironmentsFile, ExtractedVarResult, HistoryEntry,
   LicenseStatus, MockServerStatus, ProxyStatus, ProxyTrafficEntry, WorkbenchMode,
 } from "../types/api";
+import type { WorkspacePlugin } from "../types/v030";
 import { createBatchQueue, prependBounded } from "../utils/batchQueue";
 import { mergeGlobalsWithProfileVars } from "../utils/interpolation";
 import { useCollectionActions } from "./useCollectionActions";
@@ -30,7 +31,7 @@ const FREE_LICENSE: LicenseStatus = {
   state: "free", edition: null, licenseId: null, issuedAt: null, expiresAt: null, seats: null, devKeyBuild: true,
 };
 
-export function useWorkbenchState(dict: I18nDict, locale: Locale) {
+export function useWorkbenchState(dict: I18nDict, locale: Locale, plugins: WorkspacePlugin[] = []) {
   const dictRef = useRef(dict);
   const localeRef = useRef(locale);
   dictRef.current = dict;
@@ -267,7 +268,7 @@ export function useWorkbenchState(dict: I18nDict, locale: Locale) {
 
   const httpExec = useHttpExecution({
     dictRef, activeTabId: tabs.activeTabId, activeCollectionId, activeRequest,
-    profileEnvVars, globalVars, response, settings, collections, autoApplyExtractors,
+    profileEnvVars, globalVars, response, settings, collections, plugins, autoApplyExtractors,
     setTabResult: tabs.setTabResult, setHistory, setCookieCount,
     applyExtractedVars, applyScriptMutations, onConsoleLog: consoleLogs.pushEntry, notify,
   });

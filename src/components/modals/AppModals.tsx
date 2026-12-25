@@ -10,6 +10,7 @@ import type {
   ThemeMode,
   WorkbenchMode,
 } from "../../types/api";
+import type { WorkspacePlugin } from "../../types/v030";
 import { CollectionSettingsModal } from "./CollectionSettingsModal";
 import { CommandPaletteModal } from "./CommandPaletteModal";
 import { ConfirmModal, type ConfirmDialogState } from "./ConfirmModal";
@@ -20,6 +21,7 @@ import { ExportModal } from "./ExportModal";
 import { GitSyncModal } from "./GitSyncModal";
 import { ImportModal } from "./ImportModal";
 import { LicenseModal } from "./LicenseModal";
+import { PluginsModal } from "./PluginsModal";
 import { SettingsModal } from "./SettingsModal";
 import { ShortcutsModal } from "./ShortcutsModal";
 
@@ -54,6 +56,11 @@ interface AppModalsProps {
   onCloseShortcuts: () => void;
   showGitSync: boolean;
   onCloseGitSync: () => void;
+  showPlugins: boolean;
+  onClosePlugins: () => void;
+  plugins: WorkspacePlugin[];
+  onSavePlugin: (plugin: WorkspacePlugin) => Promise<void>;
+  onDeletePlugin: (id: string) => Promise<void>;
   onRefreshWorkspace: () => Promise<void>;
   devTools: DevToolsModalState | null;
   onCloseDevTools: () => void;
@@ -183,6 +190,16 @@ export function AppModals(p: AppModalsProps) {
           onRefreshWorkspace={p.onRefreshWorkspace}
           onNotify={p.onNotify}
           onClose={p.onCloseGitSync}
+        />
+      )}
+      {p.showPlugins && (
+        <PluginsModal
+          dict={p.dict}
+          plugins={p.plugins}
+          onSavePlugin={p.onSavePlugin}
+          onDeletePlugin={p.onDeletePlugin}
+          onNotify={p.onNotify}
+          onClose={p.onClosePlugins}
         />
       )}
       {p.devTools && (

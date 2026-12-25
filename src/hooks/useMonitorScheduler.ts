@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import * as api from "../services/tauriBridge";
 import { deleteWorkspaceAsset, listWorkspaceAssets, saveWorkspaceAsset } from "../services/v028Bridge";
+import { sendMonitorEmailAlert } from "../services/v030Bridge";
 import type { CollectionFile, EnvVariable } from "../types/api";
 import type { MonitorRunRecord, WorkspaceAssetKind } from "../types/v028";
-import type { MonitorScheduleV2 } from "../types/v029";
+import type { MonitorScheduleV3 } from "../types/v030";
 import { dispatchMonitorWebhook } from "../utils/monitorAlerts";
 import { runScriptedCollection } from "../utils/scriptedRunner";
 
@@ -20,22 +21,22 @@ export interface UseMonitorSchedulerParams {
 }
 
 export interface UseMonitorSchedulerResult {
-  monitors: MonitorScheduleV2[];
+  monitors: MonitorScheduleV3[];
   runningIds: Set<string>;
-  saveMonitor: (monitor: MonitorScheduleV2) => Promise<void>;
+  saveMonitor: (monitor: MonitorScheduleV3) => Promise<void>;
   deleteMonitor: (monitorId: string) => Promise<void>;
   runMonitorNow: (monitorId: string) => Promise<void>;
 }
 
-function readLegacyMonitors(): MonitorScheduleV2[] {
+function readLegacyMonitors(): MonitorScheduleV3[] {
   try {
     const raw = typeof localStorage !== "undefined" ? localStorage.getItem(LEGACY_STORAGE_KEY) : null;
     const parsed: unknown = raw ? JSON.parse(raw) : [];
-    return Array.isArray(parsed) ? (parsed as MonitorScheduleV2[]) : [];
+    return Array.isArray(parsed) ? (parsed as MonitorScheduleV3[]) : [];
   } catch { return []; }
 }
 
-function writeLegacyMonitors(list: MonitorScheduleV2[]): void {
+function writeLegacyMonitors(list: MonitorScheduleV3[]): void {
   try { if (typeof localStorage !== "undefined") localStorage.setItem(LEGACY_STORAGE_KEY, JSON.stringify(list)); } catch { /* ignore */ }
 }
 
@@ -58,7 +59,7 @@ export function useMonitorScheduler({
   globalVars,
   onNotify,
 }: UseMonitorSchedulerParams): UseMonitorSchedulerResult {
-  const [monitors, setMonitors] = useState<MonitorScheduleV2[]>([]);
+  const [monitors, setMonitors] = useState<MonitorScheduleV3[]>([]);
   const [runningIds, setRunningIds] = useState<Set<string>>(() => new Set());
 
   const stateRef = useRef({ monitors, collections, envVariables, globalVars, onNotify });
@@ -77,7 +78,7 @@ export function useMonitorScheduler({
     void (async () => {
       const legacy = readLegacyMonitors();
       try {
-        const stored = await listWorkspaceAssets<MonitorScheduleV2>(MONITORS_ASSET_KIND);
+        const stored = await listWorkspaceAssets<MonitorScheduleV3>(MONITORS_ASSET_KIND);
         workspaceReadyRef.current = true;
         const merged = [...stored];
         if (legacy.length > 0) {
@@ -102,7 +103,7 @@ export function useMonitorScheduler({
     return () => { active = false; };
   }, []);
 
-  const persistMonitor = useCallback(async (monitor: MonitorScheduleV2, nextList: MonitorScheduleV2[]) => {
+  const persistMonitor = useCallback(async (monitor: MonitorScheduleV3, nextList: MonitorScheduleV3[]) => {
     if (workspaceReadyRef.current) {
       try {
         await saveWorkspaceAsset(MONITORS_ASSET_KIND, monitor.id, monitor);
@@ -112,7 +113,7 @@ export function useMonitorScheduler({
     writeLegacyMonitors(nextList);
   }, []);
 
-  const saveMonitor = useCallback(async (monitor: MonitorScheduleV2) => {
+  const saveMonitor = useCallback(async (monitor: MonitorScheduleV3) => {
     const prev = stateRef.current.monitors;
     const nextList = prev.some((m) => m.id === monitor.id)
       ? prev.map((m) => (m.id === monitor.id ? monitor : m))
@@ -175,7 +176,7 @@ export function useMonitorScheduler({
     if (!mountedRef.current) return;
     const latestMon = stateRef.current.monitors.find((m) => m.id === monitorId) ?? mon;
     const nextHistory = [record, ...latestMon.history].slice(0, MAX_HISTORY_RECORDS);
-    const updatedMon: MonitorScheduleV2 = { ...latestMon, lastRunAt: now, history: nextHistory };
+    const updatedMon: MonitorScheduleV3 = { ...latestMon, lastRunAt: now, history: nextHistory };
     const nextList = stateRef.current.monitors.map((m) => (m.id === monitorId ? updatedMon : m));
     setMonitors(nextList);
     await persistMonitor(updatedMon, nextList);
@@ -184,16 +185,29 @@ export function useMonitorScheduler({
       stateRef.current.onNotify(`Monitor failed: ${updatedMon.name}`);
       const consecutive = countConsecutiveFailures(nextHistory);
       const threshold = Math.max(1, updatedMon.alertThreshold || 1);
-      const webhookUrl = updatedMon.webhookUrl?.trim();
-      if (webhookUrl && consecutive >= threshold) {
+      if (consecutive >= threshold) {
         const failedCount = Math.max(1, record.totalCount - record.passedCount);
-        try {
-          await dispatchMonitorWebhook(
-            webhookUrl, updatedMon.name, col.name, failedCount, record.totalCount,
-            record.errorSummary ?? "Monitor assertions failed"
-          );
-        } catch (err) {
-          stateRef.current.onNotify(`Webhook alert failed: ${api.extractErrorMessage(err)}`);
+        const summary = record.errorSummary ?? "Monitor assertions failed";
+        const webhookUrl = updatedMon.webhookUrl?.trim();
+        if (webhookUrl) {
+          try {
+            await dispatchMonitorWebhook(webhookUrl, updatedMon.name, col.name, failedCount, record.totalCount, summary);
+          } catch (err) {
+            stateRef.current.onNotify(`Webhook alert failed: ${api.extractErrorMessage(err)}`);
+          }
+        }
+        const smtp = updatedMon.smtp;
+        if (smtp?.enabled && smtp.host.trim() && smtp.from.trim() && smtp.to.trim()) {
+          try {
+            await sendMonitorEmailAlert({
+              host: smtp.host.trim(), port: smtp.port, tlsMode: smtp.tlsMode, verifyTls: smtp.verifyTls,
+              username: smtp.username, password: smtp.password, from: smtp.from.trim(), to: smtp.to.trim(),
+              subject: `[ApiForge Alert] ${updatedMon.name} failed (${failedCount}/${record.totalCount})`,
+              body: `Monitor: ${updatedMon.name}\nCollection: ${col.name}\nFailed: ${failedCount}/${record.totalCount}\nError: ${summary}\nTime: ${new Date(now).toISOString()}`,
+            });
+          } catch (err) {
+            stateRef.current.onNotify(`SMTP alert failed: ${api.extractErrorMessage(err)}`);
+          }
         }
       }
     }

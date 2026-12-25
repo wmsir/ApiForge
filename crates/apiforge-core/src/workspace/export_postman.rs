@@ -231,6 +231,15 @@ fn build_postman_auth(auth: &AuthConfig, mask_secrets: bool) -> Option<Value> {
                 { "key": "realm", "value": realm, "type": "string" }
             ]
         })),
+        AuthConfig::AkamaiEdgeGrid { client_token, client_secret, access_token, headers_to_sign } => Some(json!({
+            "type": "edgegrid",
+            "edgegrid": [
+                { "key": "clientToken", "value": client_token, "type": "string" },
+                { "key": "clientSecret", "value": mask_value_if_needed(client_secret, mask_secrets), "type": "string" },
+                { "key": "accessToken", "value": access_token, "type": "string" },
+                { "key": "headersToSign", "value": headers_to_sign, "type": "string" }
+            ]
+        })),
     }
 }
 

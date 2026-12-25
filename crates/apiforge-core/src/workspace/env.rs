@@ -217,6 +217,10 @@ pub fn interpolate_request(req: &HttpRequestSpec, vars: &[EnvVariable]) -> HttpR
             token: interpolate_text(token, vars), token_secret: interpolate_text(token_secret, vars),
             signature_method: signature_method.clone(), realm: interpolate_text(realm, vars),
         },
+        AuthConfig::AkamaiEdgeGrid { client_token, client_secret, access_token, headers_to_sign } => AuthConfig::AkamaiEdgeGrid {
+            client_token: interpolate_text(client_token, vars), client_secret: interpolate_text(client_secret, vars),
+            access_token: interpolate_text(access_token, vars), headers_to_sign: interpolate_text(headers_to_sign, vars),
+        },
     };
 
     let body = match &req.body {
@@ -320,6 +324,9 @@ pub fn request_has_dynamic_vars(req: &HttpRequestSpec) -> bool {
         AuthConfig::OAuth1 { consumer_key, consumer_secret, token, token_secret, realm, .. } => {
             text_has_dynamic_var(consumer_key) || text_has_dynamic_var(consumer_secret)
                 || text_has_dynamic_var(token) || text_has_dynamic_var(token_secret) || text_has_dynamic_var(realm)
+        }
+        AuthConfig::AkamaiEdgeGrid { client_token, client_secret, access_token, headers_to_sign } => {
+            text_has_dynamic_var(client_token) || text_has_dynamic_var(client_secret) || text_has_dynamic_var(access_token) || text_has_dynamic_var(headers_to_sign)
         }
     };
     if auth_dyn { return true; }

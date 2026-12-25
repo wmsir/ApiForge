@@ -9,11 +9,13 @@ use crate::models::HistoryEntry;
 use crate::net::benchmark::BenchmarkManager;
 use crate::net::cookie_jar::CookieJar;
 use crate::net::grpc_bidi::GrpcBidiManager;
+use crate::net::lan_share::LanShareService;
 use crate::net::mock_server::MockService;
 use crate::net::oauth2_pkce::OAuth2PkceManager;
 use crate::net::proxy::ProxyService;
 use crate::net::runner::CollectionRunner;
 use crate::net::socket_client::SocketManager;
+use crate::net::socketio_client::SocketIoManager;
 use crate::net::sse::SseManager;
 use crate::net::websocket::WebSocketManager;
 use crate::settings::SettingsStore;
@@ -181,6 +183,8 @@ pub struct AppState {
     pub cookie_jar: CookieJar,
     pub mcp_server: McpServerService,
     pub mcp_client: McpClientManager,
+    pub socketio: Arc<SocketIoManager>,
+    pub lan_share: LanShareService,
 }
 
 impl AppState {
@@ -230,6 +234,8 @@ impl AppState {
             cookie_jar: CookieJar::default(),
             mcp_server: McpServerService::default(),
             mcp_client: McpClientManager::default(),
+            socketio: Arc::new(SocketIoManager::default()),
+            lan_share: LanShareService::default(),
         }
     }
 
@@ -274,63 +280,44 @@ impl AppState {
     }
 
     pub fn list_history(&self) -> Vec<HistoryEntry> {
-        self.history
-            .lock()
-            .map(|q| q.iter().cloned().collect())
-            .unwrap_or_default()
+        self.history.lock().map(|q| q.iter().cloned().collect()).unwrap_or_default()
     }
 
     pub fn clear_history(&self) {
-        {
-            let Ok(mut guard) = self.history.lock() else {
-                return;
-            };
-            guard.clear();
-        }
+        if let Ok(mut guard) = self.history.lock() { guard.clear(); }
         self.persist_history(&[]);
     }
 
     pub fn register_http_cancel(&self, request_id: String) -> tokio::sync::oneshot::Receiver<()> {
         let (tx, rx) = tokio::sync::oneshot::channel();
         if let Ok(mut guard) = self.http_cancels.lock() {
-            if let Some(prev) = guard.insert(request_id, tx) {
-                let _ = prev.send(());
-            }
+            if let Some(prev) = guard.insert(request_id, tx) { let _ = prev.send(()); }
         }
         rx
     }
 
     pub fn unregister_http_cancel(&self, request_id: &str) {
-        if let Ok(mut guard) = self.http_cancels.lock() {
-            guard.remove(request_id);
-        }
+        if let Ok(mut guard) = self.http_cancels.lock() { guard.remove(request_id); }
     }
 
     pub fn cancel_http_request(&self, request_id: &str) -> bool {
-        let tx = self
-            .http_cancels
-            .lock()
-            .ok()
-            .and_then(|mut guard| guard.remove(request_id));
-        if let Some(sender) = tx {
+        if let Some(sender) = self.http_cancels.lock().ok().and_then(|mut g| g.remove(request_id)) {
             let _ = sender.send(());
             true
-        } else {
-            false
-        }
+        } else { false }
     }
 
     pub fn shutdown_all(&self) {
         if let Ok(mut guard) = self.http_cancels.lock() {
-            for (_, tx) in guard.drain() {
-                let _ = tx.send(());
-            }
+            for (_, tx) in guard.drain() { let _ = tx.send(()); }
         }
         self.proxy.stop();
         self.mock.stop();
+        self.lan_share.stop();
         self.ws.disconnect_all();
         self.sse.disconnect_all();
         self.sockets.disconnect_all();
+        self.socketio.disconnect_all();
         self.grpc_bidi.close_all();
         self.benchmark.cancel_all();
         self.runner.cancel_all();

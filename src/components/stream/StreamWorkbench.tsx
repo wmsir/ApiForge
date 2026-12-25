@@ -10,6 +10,7 @@ import { interpolateTemplate } from "../../utils/interpolation";
 import type { StreamPreset, WsPingIntervalSec } from "../../utils/streamPresets";
 import { KeyValueEditor } from "../KeyValueEditor";
 import { GrpcWorkbenchView, SocketWorkbenchView } from "./GrpcSocketTabs";
+import { SocketIoWorkbenchView } from "./SocketIoWorkbenchView";
 import { StreamFrameInspector } from "./StreamFrameInspector";
 import { StreamFrameList } from "./StreamFrameList";
 import { StreamInputBar } from "./StreamInputBar";
@@ -35,7 +36,7 @@ function disconnectSession(session: ActiveStreamSession): void {
 }
 
 export function StreamWorkbench({ dict, locale, envVariables, onNotify }: StreamWorkbenchProps) {
-  const [protocol, setProtocol] = useState<"ws" | "sse" | "grpc" | "socket">("ws");
+  const [protocol, setProtocol] = useState<"ws" | "sse" | "socketio" | "grpc" | "socket">("ws");
   const [url, setUrl] = useState("ws://127.0.0.1:8765/ws");
   const [sseMethod, setSseMethod] = useState("GET");
   const [sseBody, setSseBody] = useState('{\n  "model": "gpt-4o-mini",\n  "stream": true,\n  "messages": [{ "role": "user", "content": "Hello" }]\n}');
@@ -164,7 +165,7 @@ export function StreamWorkbench({ dict, locale, envVariables, onNotify }: Stream
     }
   };
 
-  const switchProtocol = (next: "ws" | "sse" | "grpc" | "socket") => {
+  const switchProtocol = (next: "ws" | "sse" | "socketio" | "grpc" | "socket") => {
     if (sessionId || connectingRef.current) return;
     setProtocol(next);
     if (next === "ws") setUrl("ws://127.0.0.1:8765/ws");
@@ -194,6 +195,7 @@ export function StreamWorkbench({ dict, locale, envVariables, onNotify }: Stream
             {([
               { id: "ws", label: dict.wsTab },
               { id: "sse", label: dict.sseTab },
+              { id: "socketio", label: "Socket.IO" },
               { id: "grpc", label: dict.grpcTab },
               { id: "socket", label: dict.socketTab },
             ] as const).map((p) => (
@@ -318,7 +320,9 @@ export function StreamWorkbench({ dict, locale, envVariables, onNotify }: Stream
         )}
       </div>
 
-      {protocol === "grpc" ? (
+      {protocol === "socketio" ? (
+        <SocketIoWorkbenchView dict={dict} locale={locale} envVariables={envVariables} onNotify={onNotify} />
+      ) : protocol === "grpc" ? (
         <GrpcWorkbenchView dict={dict} envVariables={envVariables} onNotify={onNotify} />
       ) : protocol === "socket" ? (
         <SocketWorkbenchView dict={dict} locale={locale} envVariables={envVariables} onNotify={onNotify} />

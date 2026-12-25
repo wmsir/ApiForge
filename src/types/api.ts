@@ -70,6 +70,13 @@ export type AuthConfig =
       tokenSecret: string;
       signatureMethod: "HMAC-SHA1" | "HMAC-SHA256" | "PLAINTEXT";
       realm: string;
+    }
+  | {
+      type: "akamai_edgegrid";
+      clientToken: string;
+      clientSecret: string;
+      accessToken: string;
+      headersToSign: string;
     };
 
 export interface OAuth2TokenRequest {

@@ -291,7 +291,7 @@ export function RunnerWorkbench({
       {runnerMode === "flow" ? (
         <TestFlowBuilder dict={dict} locale={locale} collection={collection} envVariables={envVariables} globalVars={globalVars} onNotify={onNotify} />
       ) : runnerMode === "monitors" ? (
-        <MonitorsPanel dict={dict} locale={locale} collections={collections} scheduler={monitorScheduler} />
+        <MonitorsPanel dict={dict} locale={locale} collections={collections} scheduler={monitorScheduler} onNotify={onNotify} />
       ) : (
         <>
           <RunnerDatasetBar dict={dict} iterations={iterations} onIterationsChange={setIterations} dataset={dataset} onDatasetChange={setDataset} disabled={running} />

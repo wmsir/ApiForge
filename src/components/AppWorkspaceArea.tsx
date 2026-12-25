@@ -39,6 +39,7 @@ interface AppWorkspaceAreaProps {
   onOpenTypeGen: (jsonBody: string) => void;
   onOpenDevTools: () => void;
   onOpenGitSync: () => void;
+  onOpenPlugins: () => void;
   onOpenShortcuts: () => void;
   onOpenSettings: () => void;
   onCopyCurl: () => Promise<boolean>;
@@ -58,6 +59,7 @@ export function AppWorkspaceArea(p: AppWorkspaceAreaProps) {
           license={wb.license}
           onOpenDevTools={p.onOpenDevTools}
           onOpenGitSync={p.onOpenGitSync}
+          onOpenPlugins={p.onOpenPlugins}
           onOpenShortcuts={p.onOpenShortcuts}
           onOpenSettings={p.onOpenSettings}
         />

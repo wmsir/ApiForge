@@ -11,8 +11,16 @@ import type {
   HttpRequestSpec,
   HttpResponseData,
 } from "../types/api";
+import type { WorkspacePlugin } from "../types/v030";
 import { runPostResponseScriptAsync, runPreRequestScriptAsync } from "../utils/asyncScriptRunner";
 import { mergeGlobalsWithProfileVars, redactSecrets } from "../utils/interpolation";
+import {
+  canAutoRefreshOn401,
+  executeOAuth2AutoRefresh,
+  loadOAuth2AutoRefresh,
+  shouldProactivelyRefresh,
+} from "../utils/oauth2AutoRefresh";
+import { executePluginsAfterResponse, executePluginsBeforeRequest } from "../utils/pluginEngine";
 
 interface HttpExecutionParams {
   dictRef: MutableRefObject<I18nDict>;
@@ -24,6 +32,7 @@ interface HttpExecutionParams {
   response: HttpResponseData | null;
   settings: AppSettings;
   collections: CollectionFile[];
+  plugins?: WorkspacePlugin[];
   autoApplyExtractors: boolean;
   setTabResult: (tabId: string, response: HttpResponseData | null, error: string | null) => void;
   setHistory: Dispatch<SetStateAction<HistoryEntry[]>>;
@@ -102,17 +111,52 @@ export function useHttpExecution(p: HttpExecutionParams) {
       else updatedProfile.push({ key: u.key, value: u.value, secret: false, enabled: true });
     }
     const mergedEnvVars = mergeGlobalsWithProfileVars(updatedGlobals, updatedProfile);
+    const pluginPreLogs: HttpResponseData["scriptLogs"] = [];
+    const autoCfg = loadOAuth2AutoRefresh(p.activeCollectionId) ?? loadOAuth2AutoRefresh("default");
+    const autoKey = loadOAuth2AutoRefresh(p.activeCollectionId) ? p.activeCollectionId : "default";
+    let refreshedInThisCall = false;
+
+    const applyRefreshedToken = async (
+      reqSpec: HttpRequestSpec,
+      token: string,
+      envVarName: string
+    ): Promise<HttpRequestSpec> => {
+      if (envVarName) {
+        await p.applyScriptMutations([{ key: envVarName, value: token }], []);
+        const eIdx = mergedEnvVars.findIndex((v) => v.key === envVarName);
+        if (eIdx >= 0) mergedEnvVars[eIdx] = { ...mergedEnvVars[eIdx]!, value: token, enabled: true };
+        else mergedEnvVars.push({ key: envVarName, value: token, secret: true, enabled: true });
+      }
+      return reqSpec.auth.type === "bearer"
+        ? { ...reqSpec, auth: { type: "bearer", token } }
+        : reqSpec;
+    };
 
     try {
-      const effectiveReq: HttpRequestSpec = {
+      let effectiveReq: HttpRequestSpec = {
         ...preOutcome.request,
         timeoutMs: req.timeoutMs > 0 ? req.timeoutMs : p.settings.defaultTimeoutMs,
         followRedirects: req.followRedirects ?? p.settings.followRedirects,
         verifyTls: req.verifyTls ?? true,
         useCookieJar: req.useCookieJar ?? true,
       };
+      if (autoCfg && shouldProactivelyRefresh(autoCfg)) {
+        try {
+          const refreshed = await executeOAuth2AutoRefresh(autoKey, autoCfg, mergedEnvVars);
+          refreshedInThisCall = true;
+          effectiveReq = await applyRefreshedToken(effectiveReq, refreshed.accessToken, autoCfg.envVarName);
+          pluginPreLogs.push({ level: "info", phase: "pre", message: "[OAuth2] Proactively refreshed expiring access token" });
+        } catch (refreshErr) {
+          pluginPreLogs.push({ level: "warn", phase: "pre", message: `[OAuth2] Auto-refresh skipped: ${api.extractErrorMessage(refreshErr)}` });
+        }
+      }
+      const pluginBefore = executePluginsBeforeRequest(p.plugins ?? [], effectiveReq, mergedEnvVars);
+      effectiveReq = pluginBefore.request;
+      for (const msg of pluginBefore.logs) pluginPreLogs.push({ level: "info", phase: "pre", message: msg });
+      for (const msg of pluginBefore.errors) pluginPreLogs.push({ level: "error", phase: "pre", message: msg });
+
       const activeCol = p.collections.find((c) => c.id === p.activeCollectionId) ?? null;
-      const res = await api.sendHttpRequest(
+      let res = await api.sendHttpRequest(
         effectiveReq,
         mergedEnvVars,
         activeCol?.auth ?? null,
@@ -120,6 +164,28 @@ export function useHttpExecution(p: HttpExecutionParams) {
         requestId
       );
       if (sendSeqRef.current[targetTabId] !== seq) return;
+
+      if (res.status === 401 && !refreshedInThisCall && autoCfg && canAutoRefreshOn401(autoCfg)) {
+        try {
+          const refreshed = await executeOAuth2AutoRefresh(autoKey, autoCfg, mergedEnvVars);
+          effectiveReq = await applyRefreshedToken(effectiveReq, refreshed.accessToken, autoCfg.envVarName);
+          pluginPreLogs.push({ level: "info", phase: "post", message: "[OAuth2] HTTP 401 detected — refreshed token and retried request" });
+          res = await api.sendHttpRequest(
+            effectiveReq,
+            mergedEnvVars,
+            activeCol?.auth ?? null,
+            activeCol?.headers ?? null,
+            `${requestId}-retry`
+          );
+          if (sendSeqRef.current[targetTabId] !== seq) return;
+        } catch (refreshErr) {
+          pluginPreLogs.push({ level: "warn", phase: "post", message: `[OAuth2] 401 refresh failed: ${api.extractErrorMessage(refreshErr)}` });
+        }
+      }
+
+      const pluginAfter = executePluginsAfterResponse(p.plugins ?? [], effectiveReq, res, mergedEnvVars);
+      for (const msg of pluginAfter.logs) pluginPreLogs.push({ level: "info", phase: "post", message: msg });
+      for (const msg of pluginAfter.errors) pluginPreLogs.push({ level: "error", phase: "post", message: msg });
 
       const postOutcome = await runPostResponseScriptAsync(
         req.postResponseScript ?? "",
@@ -132,7 +198,7 @@ export function useHttpExecution(p: HttpExecutionParams) {
       if (postOutcome.envUpdates.length > 0 || postOutcome.globalUpdates.length > 0) {
         await p.applyScriptMutations(postOutcome.envUpdates, postOutcome.globalUpdates);
       }
-      const allLogs = [...preOutcome.logs, ...postOutcome.logs];
+      const allLogs = [...preOutcome.logs, ...pluginPreLogs, ...postOutcome.logs];
       const enriched: HttpResponseData = {
         ...res,
         scriptTests: postOutcome.tests,

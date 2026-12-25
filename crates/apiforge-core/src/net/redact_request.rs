@@ -143,6 +143,12 @@ pub fn redact_request_for_history(
             signature_method: signature_method.clone(),
             realm: realm.clone(),
         },
+        AuthConfig::AkamaiEdgeGrid { client_token, client_secret, access_token, headers_to_sign } => AuthConfig::AkamaiEdgeGrid {
+            client_token: redact_secrets_in_text(client_token, env_vars),
+            client_secret: if client_secret.is_empty() { String::new() } else { REDACTED_VALUE.to_string() },
+            access_token: redact_secrets_in_text(access_token, env_vars),
+            headers_to_sign: headers_to_sign.clone(),
+        },
     };
     let body = match &request.body {
         BodyConfig::None => BodyConfig::None,

@@ -175,13 +175,17 @@ async fn execute_redis(req: &DbQueryRequest, port: u16, timeout: Duration, start
 pub async fn execute_db_query(req: DbQueryRequest) -> Result<DbQueryResponse, ApiForgeError> {
     let engine = req.engine.trim().to_ascii_lowercase();
     let host = req.host.trim();
-    if host.is_empty() { return Err(ApiForgeError::InvalidInput("database host is required".into())); }
+    if host.is_empty() && !matches!(engine.as_str(), "sqlite" | "sqlite3") {
+        return Err(ApiForgeError::InvalidInput("database host is required".into()));
+    }
     let timeout = Duration::from_millis(req.timeout_ms.clamp(500, 60_000));
     let started = Instant::now();
     match engine.as_str() {
         "redis" => execute_redis(&req, if req.port == 0 { 6379 } else { req.port }, timeout, started).await,
         "mysql" => crate::net::db_mysql::execute_mysql_query(&req, if req.port == 0 { 3306 } else { req.port }, timeout, started).await,
         "postgres" | "postgresql" => crate::net::db_postgres::execute_postgres_query(&req, if req.port == 0 { 5432 } else { req.port }, timeout, started).await,
+        "sqlite" | "sqlite3" => crate::net::db_sqlite::execute_sqlite_query(&req, timeout, started).await,
+        "clickhouse" | "ch" => crate::net::db_clickhouse::execute_clickhouse_query(&req, req.port, timeout, started).await,
         "mongodb" | "mongo" => crate::net::extra_protocols::execute_mongodb_cmd(&req, if req.port == 0 { 27017 } else { req.port }, timeout, started).await,
         "kafka" => crate::net::extra_protocols::probe_kafka_broker(&req, if req.port == 0 { 9092 } else { req.port }, timeout, started).await,
         _ => Err(ApiForgeError::InvalidInput(format!("unsupported database engine: {engine}"))),

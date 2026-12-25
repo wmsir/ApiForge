@@ -2,8 +2,8 @@
   "app": {
     "bundleName": "cn.fwpt.apiforge",
     "vendor": "fwpt.cn",
-    "versionCode": 209000,
-    "versionName": "0.2.9",
+    "versionCode": 300000,
+    "versionName": "0.3.0",
     "icon": "$media:app_icon",
     "label": "$string:app_name"
   }

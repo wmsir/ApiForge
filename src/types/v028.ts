@@ -19,7 +19,8 @@ export type WorkspaceAssetKind =
   | "sockets"
   | "flows"
   | "proxy_sessions"
-  | "monitors";
+  | "monitors"
+  | "plugins";
 
 export interface SavedGrpcSpec {
   id: string;

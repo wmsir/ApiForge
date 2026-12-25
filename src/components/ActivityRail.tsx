@@ -1,5 +1,6 @@
 import {
   Activity,
+  Blocks,
   Cpu,
   Crown,
   Gauge,
@@ -22,6 +23,7 @@ interface ActivityRailProps {
   license: LicenseStatus;
   onOpenDevTools: () => void;
   onOpenGitSync: () => void;
+  onOpenPlugins: () => void;
   onOpenShortcuts: () => void;
   onOpenSettings: () => void;
 }
@@ -33,6 +35,7 @@ export function ActivityRail({
   license,
   onOpenDevTools,
   onOpenGitSync,
+  onOpenPlugins,
   onOpenShortcuts,
   onOpenSettings,
 }: ActivityRailProps) {
@@ -97,6 +100,18 @@ export function ActivityRail({
         >
           <GitBranch className="w-4 h-4" />
           <span className="text-[9px] leading-tight truncate max-w-full px-0.5">Git</span>
+        </button>
+        <button
+          type="button"
+          onClick={onOpenPlugins}
+          title={(dict as Record<string, string>).pluginsTitle || "Plugins"}
+          aria-label={(dict as Record<string, string>).pluginsTitle || "Plugins"}
+          className="w-full py-1.5 rounded-lg text-slate-400 hover:text-violet-400 hover:bg-slate-800/70 flex flex-col items-center gap-0.5 cursor-pointer"
+        >
+          <Blocks className="w-4 h-4" />
+          <span className="text-[9px] leading-tight truncate max-w-full px-0.5">
+            {(dict as Record<string, string>).pluginsNavLabel || "Plugins"}
+          </span>
         </button>
         <button
           type="button"

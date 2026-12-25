@@ -241,6 +241,9 @@ fn append_md_auth(md: &mut String, auth: &AuthConfig, mask_secrets: bool) {
         AuthConfig::OAuth1 { consumer_key, signature_method, .. } => {
             md.push_str(&format!("**Auth**: OAuth 1.0a `{signature_method}` (`{consumer_key}`)\n\n"));
         }
+        AuthConfig::AkamaiEdgeGrid { client_token, .. } => {
+            md.push_str(&format!("**Auth**: Akamai EdgeGrid (`{client_token}`)\n\n"));
+        }
     }
 }
 

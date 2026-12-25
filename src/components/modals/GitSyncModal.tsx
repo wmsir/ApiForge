@@ -8,7 +8,10 @@ import { extractErrorMessage } from "../../services/tauriBridge";
 import {
   gitWorkspaceCommit, gitWorkspaceDiff, gitWorkspaceStatus, gitWorkspaceSync,
 } from "../../services/v029Bridge";
+import { gitWorkspaceBranches, gitWorkspaceResolve } from "../../services/v030Bridge";
 import type { GitFileChange, GitStatusSummary } from "../../types/v029";
+import type { GitBranchInfo } from "../../types/v030";
+import { GitBranchesPanel } from "./GitBranchesPanel";
 
 export interface GitSyncModalProps {
   dict: I18nDict;
@@ -39,6 +42,7 @@ function diffLineCls(line: string): string {
 export function GitSyncModal({ dict, onRefreshWorkspace, onNotify, onClose }: GitSyncModalProps) {
   const titleId = useId();
   const [status, setStatus] = useState<GitStatusSummary | null>(null);
+  const [branchInfo, setBranchInfo] = useState<GitBranchInfo | null>(null);
   const [selectedFile, setSelectedFile] = useState<string | null>(null);
   const [diffText, setDiffText] = useState("");
   const [diffLoading, setDiffLoading] = useState(false);
@@ -65,6 +69,11 @@ export function GitSyncModal({ dict, onRefreshWorkspace, onNotify, onClose }: Gi
     try {
       const next = await gitWorkspaceStatus();
       setStatus(next);
+      if (next.isRepo) {
+        setBranchInfo(await gitWorkspaceBranches().catch(() => null));
+      } else {
+        setBranchInfo(null);
+      }
       if (next.isRepo && next.changes.length > 0) {
         const target = keepFile && next.changes.some((c) => c.path === keepFile) ? keepFile : next.changes[0]?.path ?? null;
         await loadDiff(target);
@@ -118,6 +127,19 @@ export function GitSyncModal({ dict, onRefreshWorkspace, onNotify, onClose }: Gi
       const msg = extractErrorMessage(err);
       setErrMsg(msg);
       onNotify(msg);
+      setBusyAction(null);
+    }
+  };
+
+  const toggleStageFile = async (file: GitFileChange) => {
+    if (busyAction) return;
+    setBusyAction("stage");
+    try {
+      await gitWorkspaceResolve(file.staged ? "unstage" : "stage", file.path);
+      await refreshStatus(file.path);
+    } catch (err) {
+      onNotify(extractErrorMessage(err));
+    } finally {
       setBusyAction(null);
     }
   };
@@ -176,6 +198,14 @@ export function GitSyncModal({ dict, onRefreshWorkspace, onNotify, onClose }: Gi
           </div>
         ) : (
           <>
+            <GitBranchesPanel
+              dict={dict}
+              branchInfo={branchInfo}
+              busy={busy}
+              onRefreshAll={() => refreshStatus(selectedFile)}
+              onRefreshWorkspace={onRefreshWorkspace}
+              onNotify={onNotify}
+            />
             <div className="flex-1 min-h-0 grid grid-cols-1 md:grid-cols-12 divide-y md:divide-y-0 md:divide-x divide-slate-800 overflow-hidden">
               <div className="md:col-span-5 flex flex-col min-h-0">
                 <div className="px-3 py-2 border-b border-slate-800 bg-slate-950/50 flex items-center justify-between gap-2">
@@ -188,11 +218,15 @@ export function GitSyncModal({ dict, onRefreshWorkspace, onNotify, onClose }: Gi
                   {changes.length === 0 ? (
                     <div className="p-6 text-center text-slate-500">{tr(dict, "gitWorkingClean", "Working tree is clean — no uncommitted changes.")}</div>
                   ) : changes.map((file) => (
-                    <button key={`${file.status}-${file.path}`} type="button" onClick={() => void loadDiff(file.path)} className={`w-full px-2.5 py-1.5 rounded-md border text-left flex items-center gap-2 cursor-pointer ${selectedFile === file.path ? "border-indigo-500/60 bg-indigo-950/50 text-slate-100" : "border-transparent hover:border-slate-800 hover:bg-slate-950/60 text-slate-300"}`}>
-                      <span className={`px-1.5 py-0.5 rounded border font-mono text-[10px] font-bold shrink-0 ${statusBadgeCls(file.status)}`}>{file.status.trim() || "?"}</span>
-                      <span className="font-mono text-[11px] truncate flex-1">{file.path}</span>
-                      {file.staged && <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 shrink-0" title={tr(dict, "gitStaged", "Staged")} />}
-                    </button>
+                    <div key={`${file.status}-${file.path}`} className={`w-full px-2 py-1 rounded-md border flex items-center gap-1.5 ${selectedFile === file.path ? "border-indigo-500/60 bg-indigo-950/50 text-slate-100" : "border-transparent hover:border-slate-800 hover:bg-slate-950/60 text-slate-300"}`}>
+                      <button type="button" onClick={() => void loadDiff(file.path)} className="flex items-center gap-2 min-w-0 flex-1 text-left cursor-pointer">
+                        <span className={`px-1.5 py-0.5 rounded border font-mono text-[10px] font-bold shrink-0 ${statusBadgeCls(file.status)}`}>{file.status.trim() || "?"}</span>
+                        <span className="font-mono text-[11px] truncate flex-1">{file.path}</span>
+                      </button>
+                      <button type="button" disabled={busy} onClick={() => void toggleStageFile(file)} title={file.staged ? tr(dict, "gitUnstage", "Unstage") : tr(dict, "gitStage", "Stage")} className={`px-1.5 py-0.5 rounded border font-mono text-[10px] shrink-0 cursor-pointer ${file.staged ? "border-emerald-500/40 bg-emerald-950 text-emerald-400" : "border-slate-700 bg-slate-900 text-slate-400 hover:text-indigo-300"}`}>
+                        {file.staged ? "✓" : "+"}
+                      </button>
+                    </div>
                   ))}
                 </div>
                 {status.recentCommits.length > 0 && (

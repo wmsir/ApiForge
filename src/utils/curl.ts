@@ -305,6 +305,8 @@ export function buildCurlClient(
     parts.push("--ntlm", "-u", shellQuote(`${u}:${maskSecrets ? "[REDACTED]" : resolved.auth.password}`));
   } else if (resolved.auth.type === "oauth1") {
     parts.push("-H", shellQuote(`Authorization: OAuth oauth_consumer_key="${resolved.auth.consumerKey}", oauth_signature_method="${resolved.auth.signatureMethod}", oauth_signature="<SIGNED_AT_RUNTIME>"`));
+  } else if (resolved.auth.type === "akamai_edgegrid") {
+    parts.push("-H", shellQuote(`Authorization: EG1-HMAC-SHA256 client_token=${resolved.auth.clientToken};access_token=${resolved.auth.accessToken};signature=<SIGNED_AT_RUNTIME>`));
   }
 
   if (resolved.body.mode === "json") {

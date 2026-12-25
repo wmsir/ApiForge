@@ -1,6 +1,6 @@
 {
   "name": "libapiforge_ohos.so",
   "types": "./index.d.ts",
-  "version": "0.2.9",
+  "version": "0.3.0",
   "description": "ApiForge native module"
 }

@@ -1,9 +1,10 @@
 import { Eye, EyeOff, Loader2, RefreshCw } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import type { I18nDict } from "../../i18n";
 import { extractErrorMessage } from "../../services/tauriBridge";
 import { refreshOAuth2Token } from "../../services/v029Bridge";
 import type { OAuth1AuthConfig, OAuth1SignatureMethod } from "../../types/v029";
+import { loadOAuth2AutoRefresh, saveOAuth2AutoRefresh } from "../../utils/oauth2AutoRefresh";
 
 const INPUT_CLS =
   "w-full px-2.5 py-1.5 text-xs font-mono rounded-md border border-slate-700 bg-slate-950 text-slate-100 outline-none focus:border-indigo-500";
@@ -74,6 +75,9 @@ export interface OAuth2RefreshBarProps {
   tokenUrl: string;
   clientId: string;
   clientSecret: string;
+  scope?: string;
+  initialRefreshToken?: string;
+  expiresAtMs?: number | null;
   verifyTls?: boolean;
   onApplyToken: (accessToken: string, saveToEnv: boolean) => Promise<void> | void;
   onNotify?: (msg: string) => void;
@@ -84,15 +88,38 @@ export function OAuth2RefreshBar({
   tokenUrl,
   clientId,
   clientSecret,
+  scope = "",
+  initialRefreshToken = "",
+  expiresAtMs = null,
   verifyTls = true,
   onApplyToken,
   onNotify,
 }: OAuth2RefreshBarProps) {
-  const [refreshToken, setRefreshToken] = useState("");
+  const saved = loadOAuth2AutoRefresh("default");
+  const [refreshToken, setRefreshToken] = useState(initialRefreshToken || saved?.refreshToken || "");
+  const [autoRefresh, setAutoRefresh] = useState(Boolean(saved?.enabled));
   const [showToken, setShowToken] = useState(false);
-  const [saveToEnv, setSaveToEnv] = useState(false);
+  const [saveToEnv, setSaveToEnv] = useState(true);
   const [busy, setBusy] = useState(false);
   const [errMsg, setErrMsg] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (initialRefreshToken) setRefreshToken(initialRefreshToken);
+  }, [initialRefreshToken]);
+
+  const persistAutoCfg = (enabled: boolean, rt: string, exp: number | null) => {
+    saveOAuth2AutoRefresh("default", {
+      enabled,
+      tokenUrl: tokenUrl.trim(),
+      clientId: clientId.trim(),
+      clientSecret,
+      refreshToken: rt.trim(),
+      scope: scope.trim(),
+      expiresAtMs: exp,
+      envVarName: "oauthAccessToken",
+      verifyTls,
+    });
+  };
 
   const canRefresh =
     !busy && tokenUrl.trim().length > 0 && clientId.trim().length > 0 && refreshToken.trim().length > 0;
@@ -107,9 +134,13 @@ export function OAuth2RefreshBar({
         clientId: clientId.trim(),
         clientSecret: clientSecret || undefined,
         refreshToken: refreshToken.trim(),
+        scope: scope.trim() || undefined,
         verifyTls,
       });
+      const nextRt = res.refreshToken || refreshToken.trim();
+      const nextExp = res.expiresIn ? Date.now() + res.expiresIn * 1000 : null;
       if (res.refreshToken) setRefreshToken(res.refreshToken);
+      if (autoRefresh) persistAutoCfg(true, nextRt, nextExp);
       await onApplyToken(res.accessToken, saveToEnv);
       onNotify?.(tr(dict, "oauth2RefreshDone", "OAuth 2.0 access token refreshed"));
     } catch (err) {
@@ -156,10 +187,24 @@ export function OAuth2RefreshBar({
         </button>
       </div>
 
-      <label className="inline-flex items-center gap-1.5 text-[11px] text-slate-300 cursor-pointer">
-        <input type="checkbox" checked={saveToEnv} onChange={(e) => setSaveToEnv(e.target.checked)} className="accent-indigo-500" />
-        <span>{dict.oauth2SaveToEnv}</span>
-      </label>
+      <div className="flex items-center gap-4 flex-wrap">
+        <label className="inline-flex items-center gap-1.5 text-[11px] text-slate-300 cursor-pointer">
+          <input type="checkbox" checked={saveToEnv} onChange={(e) => setSaveToEnv(e.target.checked)} className="accent-indigo-500" />
+          <span>{dict.oauth2SaveToEnv}</span>
+        </label>
+        <label className="inline-flex items-center gap-1.5 text-[11px] text-emerald-300 cursor-pointer">
+          <input
+            type="checkbox"
+            checked={autoRefresh}
+            onChange={(e) => {
+              setAutoRefresh(e.target.checked);
+              persistAutoCfg(e.target.checked, refreshToken, expiresAtMs);
+            }}
+            className="accent-emerald-500"
+          />
+          <span>{tr(dict, "oauth2AutoRefreshLabel", "Auto-refresh on expiry / HTTP 401")}</span>
+        </label>
+      </div>
 
       {errMsg && (
         <div className="px-2.5 py-1.5 rounded border border-rose-500/40 bg-rose-950/60 text-rose-300 text-[11px] font-mono break-all">

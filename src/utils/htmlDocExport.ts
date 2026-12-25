@@ -51,6 +51,7 @@ function maskAuth(auth: AuthConfig, envVars: EnvVariable[], maskSecrets: boolean
     case "hawk": return `Hawk Auth (${auth.algorithm}, id: ${sanitizeText(auth.id, envVars, maskSecrets)})`;
     case "ntlm": return `NTLM Auth (domain: ${auth.domain}, user: ${sanitizeText(auth.username, envVars, maskSecrets)})`;
     case "oauth1": return `OAuth 1.0a (${auth.signatureMethod}, consumerKey: ${sanitizeText(auth.consumerKey, envVars, maskSecrets)})`;
+    case "akamai_edgegrid": return `Akamai EdgeGrid (clientToken: ${sanitizeText(auth.clientToken, envVars, maskSecrets)})`;
   }
 }
 

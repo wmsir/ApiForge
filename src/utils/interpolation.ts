@@ -253,9 +253,17 @@ export function interpolateRequestSpec(
                           signatureMethod: req.auth.signatureMethod,
                           realm: interpolateTemplate(req.auth.realm, vars, options),
                         }
-                      : req.auth.type === "inherit"
-                        ? { type: "inherit" as const }
-                        : { type: "none" as const };
+                      : req.auth.type === "akamai_edgegrid"
+                        ? {
+                            type: "akamai_edgegrid" as const,
+                            clientToken: interpolateTemplate(req.auth.clientToken, vars, options),
+                            clientSecret: interpolateTemplate(req.auth.clientSecret, vars, options),
+                            accessToken: interpolateTemplate(req.auth.accessToken, vars, options),
+                            headersToSign: interpolateTemplate(req.auth.headersToSign, vars, options),
+                          }
+                        : req.auth.type === "inherit"
+                          ? { type: "inherit" as const }
+                          : { type: "none" as const };
 
   const body =
     req.body.mode === "json"

@@ -24,6 +24,22 @@ pub(crate) async fn try_serve_ca_download(
 ) -> bool {
     if !req.method.eq_ignore_ascii_case("GET") { return false; }
     let lower = req.target.to_ascii_lowercase();
+    if lower == "/proxy.pac" || lower.ends_with("/proxy.pac") {
+        let local_port = stream.local_addr().map(|a| a.port()).unwrap_or(8899);
+        let req_host = req.headers.iter()
+            .find(|(k, _)| k.eq_ignore_ascii_case("host"))
+            .map(|(_, v)| v.split(':').next().unwrap_or("127.0.0.1").trim().to_string())
+            .filter(|h| !h.is_empty())
+            .unwrap_or_else(|| "127.0.0.1".to_string());
+        let excludes = ctx.exclude_hosts.read().map(|g| g.clone()).unwrap_or_default();
+        let pac = crate::net::proxy_pac_launch::build_pac_script(&req_host, local_port, &excludes);
+        let hdrs = vec![
+            ("Content-Type".into(), "application/x-ns-proxy-autoconfig; charset=utf-8".into()),
+            ("Cache-Control".into(), "no-store".into()),
+        ];
+        write_custom_response(stream, 200, &hdrs, pac.as_bytes()).await;
+        return true;
+    }
     let is_ca_path = lower == "/apiforge-ca.crt"
         || lower == "/apiforge-ca.pem"
         || lower == "/ca.crt"

@@ -3,6 +3,7 @@ mod dispatch_mcp;
 mod dispatch_pro;
 mod dispatch_protocols;
 mod dispatch_v029;
+mod dispatch_v030;
 mod dispatch_workspace;
 
 use std::collections::{HashMap, VecDeque};
@@ -22,6 +23,7 @@ pub const STREAM_FRAME_EVENT: &str = "apiforge://stream-frame";
 pub const SOCKET_FRAME_EVENT: &str = "apiforge://socket-frame";
 pub const GRPC_STREAM_FRAME_EVENT: &str = "apiforge://grpc-stream-frame";
 pub const GRPC_BIDI_FRAME_EVENT: &str = "apiforge://grpc-bidi-frame";
+pub const SOCKETIO_FRAME_EVENT: &str = "apiforge://socketio-frame";
 pub const PROXY_ENTRY_EVENT: &str = "apiforge://proxy-entry";
 pub const PROXY_BREAKPOINT_EVENT: &str = "apiforge://proxy-breakpoint";
 pub const PROXY_SCRIPT_EVAL_EVENT: &str = "apiforge://proxy-script-eval";

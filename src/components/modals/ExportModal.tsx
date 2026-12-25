@@ -1,8 +1,10 @@
-import { Check, Copy, Download, FileOutput, GitCompare, ShieldCheck, X } from "lucide-react";
+import { Check, Copy, Download, FileOutput, GitCompare, Radio, ShieldCheck, Square, X } from "lucide-react";
 import { useEffect, useId, useRef, useState } from "react";
 import type { I18nDict } from "../../i18n";
 import * as api from "../../services/tauriBridge";
+import { lanShareStart, lanShareStatus, lanShareStop } from "../../services/v030Bridge";
 import type { CollectionFile, ExportFormat, ExportSpecResult } from "../../types/api";
+import type { LanShareStatus } from "../../types/v030";
 import { generateInteractiveHtmlDoc } from "../../utils/htmlDocExport";
 import { generateCollectionSdk } from "../../utils/sdkGenerator";
 import { SpecDiffView } from "./SpecDiffView";
@@ -35,13 +37,36 @@ export function ExportModal({
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [copied, setCopied] = useState(false);
+  const [lanPort, setLanPort] = useState(18790);
+  const [lanStatus, setLanStatus] = useState<LanShareStatus | null>(null);
+  const [lanBusy, setLanBusy] = useState(false);
   const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => {
+    void lanShareStatus().then(setLanStatus).catch(() => undefined);
     return () => {
       if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
     };
   }, []);
+
+  const handleToggleLanShare = async () => {
+    if (lanBusy || !selectedCol) return;
+    setLanBusy(true);
+    try {
+      if (lanStatus?.running) {
+        setLanStatus(await lanShareStop());
+      } else {
+        const html = generateInteractiveHtmlDoc(selectedCol, [], maskSecrets);
+        const st = await lanShareStart(lanPort || 18790, selectedCol.name, html, JSON.stringify(selectedCol, null, 2));
+        setLanStatus(st);
+        onNotify(`${(dict as Record<string, string>).lanShareStarted || "LAN Live Docs started"}: ${st.url}`);
+      }
+    } catch (err: unknown) {
+      onNotify(api.extractErrorMessage(err));
+    } finally {
+      setLanBusy(false);
+    }
+  };
 
   const selectedCol = collections.find((c) => c.id === collectionId) ?? collections[0];
 
@@ -217,6 +242,26 @@ export function ExportModal({
                 {result.suggestedFilename}
               </span>
             )}
+          </div>
+
+          <div className="pt-2 border-t border-slate-800/80 flex items-center justify-between gap-2 flex-wrap text-xs">
+            <div className="flex items-center gap-2 flex-wrap">
+              <Radio className={`w-3.5 h-3.5 ${lanStatus?.running ? "text-emerald-400 animate-pulse" : "text-indigo-400"}`} />
+              <span className="font-medium text-slate-200">{(dict as Record<string, string>).lanShareTitle || "LAN Live Docs Share"}</span>
+              {lanStatus?.running ? (
+                <>
+                  <code className="px-2 py-0.5 rounded bg-emerald-950/70 border border-emerald-500/40 text-emerald-300 font-mono text-[11px]">{lanStatus.url}</code>
+                  <button type="button" onClick={() => void api.copyTextToClipboard(lanStatus.url).then(() => onNotify(dict.copied))} className="px-2 py-0.5 rounded border border-slate-700 bg-slate-950 text-slate-300 hover:text-indigo-300 text-[11px] cursor-pointer">{dict.exportCopy}</button>
+                  <span className="text-[10px] font-mono text-slate-400">{lanStatus.hits} hits</span>
+                </>
+              ) : (
+                <input type="number" min={1024} max={65535} value={lanPort} onChange={(e) => setLanPort(Number(e.target.value) || 18790)} aria-label="LAN Docs Port" className="w-20 h-7 px-2 font-mono text-[11px] rounded border border-slate-700 bg-slate-950 text-slate-100" />
+              )}
+            </div>
+            <button type="button" disabled={lanBusy || !selectedCol} onClick={() => void handleToggleLanShare()} className={`px-2.5 py-1 rounded-md text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer disabled:opacity-40 ${lanStatus?.running ? "bg-rose-600 hover:bg-rose-500 text-white" : "bg-emerald-600 hover:bg-emerald-500 text-white"}`}>
+              {lanStatus?.running ? <Square className="w-3 h-3" /> : <Radio className="w-3 h-3" />}
+              <span>{lanStatus?.running ? ((dict as Record<string, string>).lanShareStop || "Stop LAN Docs") : ((dict as Record<string, string>).lanShareStart || "Start LAN Docs")}</span>
+            </button>
           </div>
         </div>
 

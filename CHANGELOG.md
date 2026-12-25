@@ -4,6 +4,26 @@ All notable changes to **ApiForge (棱镜接口)** will be documented in this fi
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-25
+
+### Added — Full Local Closure: SQLite/ClickHouse/Dubbo2/Kafka Produce+Consume/Socket.IO v4, Akamai EdgeGrid & OAuth2 Auto-Refresh, SMTP Alerts, Git Branching/Conflicts, Drag-Drop DAG, Local Plugins, PAC + Proxied CLI & LAN Live Docs
+- **Expanded Protocols & Databases (`db_sqlite.rs`, `db_clickhouse.rs`, `kafka_wire.rs`, `dubbo_client.rs`, `socketio_client.rs`, `DevToolsExtraProtocols.tsx`, `SocketIoWorkbenchView.tsx`)**:
+  - Added **SQLite** local `.db` / `:memory:` SQL query engine (with pure header inspector + tabular results) and **ClickHouse** HTTP/HTTPS SQL execution with automatic tabular view.
+  - Upgraded **Kafka** from metadata-only probe to full **Metadata + Produce (CRC32 MessageSet) + Consume (ListOffsets + Fetch)** over TCP/TLS.
+  - Added **Apache Dubbo2** binary TCP RPC invoker (FastJSON payload & attachments) inside Dev Toolkit and **Socket.IO v4** live bidirectional debugger (Engine.IO v4 handshake, auto ping/pong, namespaces, Auth JSON, event emit & frame inspector) inside Stream Workbench.
+- **Enterprise Auth Complete (`auth_edgegrid.rs`, `AkamaiEdgeGridFields.tsx`, `oauth2AutoRefresh.ts`, `useHttpExecution.ts`)**:
+  - Added **Akamai EdgeGrid (`EG1-HMAC-SHA256`)** request signing across HTTP requests, Collection inheritance, cURL, CodeGen, HTML Docs, and Postman/OpenAPI/HTTP exporters.
+  - Added **OAuth 2.0 Automatic Silent Token Refresh** (proactive refresh within 60s of expiry and automatic silent refresh + single retry on HTTP `401 Unauthorized`).
+- **Scheduled Monitor SMTP Email Alerts (`smtp_alert.rs`, `MonitorSmtpFields.tsx`, `useMonitorScheduler.ts`)**:
+  - Added native async **SMTP** client (`STARTTLS`, implicit TLS 465, plaintext, `AUTH PLAIN`/`AUTH LOGIN`, multi-recipient) with 1-click "Send Test Email" and automatic dispatch on monitor alert threshold alongside Webhook alerts.
+- **Local Git Branching, Merging & Conflict Resolution (`git_branch_ops.rs`, `GitBranchesPanel.tsx`, `GitSyncModal.tsx`)**:
+  - Added branch switcher, inline **Create Branch**, **Merge Branch**, per-file **Stage/Unstage**, and conflict resolution controls (**Keep Ours**, **Keep Theirs**, **Mark Resolved**, **Abort Merge**).
+- **Interactive Drag-and-Drop DAG Canvas, Local Plugin System, Auto-PAC + Proxied Command Runner & LAN Live Docs (`flowDragOps.ts`, `FlowCanvasView.tsx`, `pluginEngine.ts`, `PluginsModal.tsx`, `proxy_pac_launch.rs`, `lan_share.rs`)**:
+  - Upgraded **Visual Flow Canvas** to support direct drag-and-drop node reordering and reparenting (`Before` / `After` / `IF-Then` / `IF-Else` / `Loop` / `Parallel`) with rubber-band preview, cycle guard, and inline duplicate/delete controls.
+  - Added **Local Plugins & Extensions** persisted to workspace `plugins/*.json`, featuring 4 built-in templates and safe isolated `onBeforeRequest` / `onAfterResponse` hooks executed on every HTTP send.
+  - Added live **Auto-PAC Server** (`GET /proxy.pac` honoring proxy exclusions), **Run Proxied Command** launcher inside Proxy Terminal Card, and 1-click **LAN Live Docs Share Server** in ExportModal.
+- **17-Locale Parity**: Synchronized all 84 new UI keys (982 total keys) across all 17 supported locales.
+
 ## [0.2.9] - 2026-12-25
 
 ### Added — Complete Parity Finish: DB TLS, MongoDB/MQTT/Kafka, OAuth 1.0a & RS256/ES256 JWT, gRPC Bidi Stream, WSS MITM, PKCS#12, Git Sync, SDK Gen, DAG Canvas & Multi-Platform CLI Release

@@ -1,7 +1,9 @@
-import { Check, Copy, Terminal } from "lucide-react";
+import { Check, Copy, Loader2, Play, Terminal } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { I18nDict } from "../../i18n";
 import { copyTextToClipboard, extractErrorMessage } from "../../services/tauriBridge";
+import { runProxiedCommand } from "../../services/v030Bridge";
+import type { ProxiedCommandResponse } from "../../types/v030";
 
 export interface ProxyTerminalEnvCardProps {
   dict: I18nDict;
@@ -79,7 +81,10 @@ export function ProxyTerminalEnvCard({
   onNotify,
 }: ProxyTerminalEnvCardProps) {
   const [activeTab, setActiveTab] = useState<ShellTabId>("bash");
-  const [copiedKey, setCopiedKey] = useState<"main" | "unset" | null>(null);
+  const [copiedKey, setCopiedKey] = useState<"main" | "unset" | "pac" | null>(null);
+  const [cmdInput, setCmdInput] = useState("curl -I https://httpbin.org/get");
+  const [cmdRunning, setCmdRunning] = useState(false);
+  const [cmdResult, setCmdResult] = useState<ProxiedCommandResponse | null>(null);
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => {
@@ -105,7 +110,7 @@ export function ProxyTerminalEnvCard({
 
   const unsetSnippet = useMemo(() => buildUnsetCommand(activeTab), [activeTab]);
 
-  const handleCopy = (kind: "main" | "unset", text: string) => {
+  const handleCopy = (kind: "main" | "unset" | "pac", text: string) => {
     void copyTextToClipboard(text)
       .then(() => {
         setCopiedKey(kind);
@@ -114,6 +119,20 @@ export function ProxyTerminalEnvCard({
         onNotify(dict.copied);
       })
       .catch((err) => onNotify(extractErrorMessage(err)));
+  };
+
+  const pacUrl = `http://127.0.0.1:${safePort}/proxy.pac`;
+
+  const handleRunCmd = async () => {
+    if (cmdRunning || !cmdInput.trim()) return;
+    setCmdRunning(true);
+    try {
+      setCmdResult(await runProxiedCommand({ command: cmdInput.trim(), proxyPort: safePort, caCertPath: trimmedCa || undefined }));
+    } catch (err) {
+      onNotify(extractErrorMessage(err));
+    } finally {
+      setCmdRunning(false);
+    }
   };
 
   return (
@@ -182,6 +201,46 @@ export function ProxyTerminalEnvCard({
       <pre className="p-3 rounded-lg border border-slate-800 bg-slate-950 text-[11px] font-mono text-emerald-300 overflow-x-auto whitespace-pre leading-relaxed">
         {snippet}
       </pre>
+
+      <div className="pt-2 border-t border-slate-800 space-y-2">
+        <div className="flex items-center justify-between gap-2 flex-wrap">
+          <div className="flex items-center gap-2 text-[11px] text-slate-300">
+            <span className="font-semibold">{tr(dict, "proxyPacLabel", "Auto-PAC URL")}:</span>
+            <code className="px-2 py-0.5 rounded bg-slate-950 border border-slate-800 text-indigo-300 font-mono">{pacUrl}</code>
+          </div>
+          <button type="button" onClick={() => handleCopy("pac", pacUrl)} className="px-2 py-1 rounded border border-slate-700 bg-slate-950 text-slate-300 hover:border-indigo-500/60 inline-flex items-center gap-1 cursor-pointer text-[11px]">
+            {copiedKey === "pac" ? <Check className="w-3 h-3 text-emerald-400" /> : <Copy className="w-3 h-3" />}
+            <span>{copiedKey === "pac" ? dict.copied : tr(dict, "proxyPacCopy", "Copy PAC URL")}</span>
+          </button>
+        </div>
+
+        <div className="flex items-center gap-2">
+          <input
+            value={cmdInput}
+            onChange={(e) => setCmdInput(e.target.value)}
+            onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); void handleRunCmd(); } }}
+            placeholder={tr(dict, "proxyRunCmdPlaceholder", "Run any CLI command through proxy (e.g. curl -I https://example.com)")}
+            aria-label={tr(dict, "proxyRunCmdBtn", "Run Proxied Command")}
+            className="flex-1 px-2.5 py-1.5 font-mono text-[11px] rounded-md border border-slate-700 bg-slate-950 text-slate-100 outline-none focus:border-indigo-500"
+          />
+          <button type="button" disabled={cmdRunning || !cmdInput.trim()} onClick={() => void handleRunCmd()} className="px-3 py-1.5 rounded-md bg-emerald-600 hover:bg-emerald-500 disabled:opacity-40 text-white font-semibold inline-flex items-center gap-1 shrink-0 cursor-pointer">
+            {cmdRunning ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Play className="w-3.5 h-3.5" />}
+            <span>{tr(dict, "proxyRunCmdBtn", "Run via Proxy")}</span>
+          </button>
+        </div>
+
+        {cmdResult && (
+          <div className="rounded-lg border border-slate-800 bg-slate-950 p-2.5 space-y-1 font-mono text-[11px]">
+            <div className="flex items-center justify-between text-[10px]">
+              <span className={cmdResult.ok ? "text-emerald-400 font-semibold" : "text-rose-400 font-semibold"}>
+                Exit {cmdResult.exitCode} · {cmdResult.durationMs} ms
+              </span>
+            </div>
+            {cmdResult.stdout && <pre className="text-emerald-300 overflow-x-auto max-h-32 whitespace-pre-wrap break-all">{cmdResult.stdout}</pre>}
+            {cmdResult.stderr && <pre className="text-amber-300 overflow-x-auto max-h-24 whitespace-pre-wrap break-all">{cmdResult.stderr}</pre>}
+          </div>
+        )}
+      </div>
 
       {!trimmedCa && (
         <div className="text-[11px] text-amber-400">

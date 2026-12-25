@@ -4,18 +4,24 @@ import type { I18nDict } from "../../i18n";
 import { dbExecuteQuery } from "../../services/protocolBridge";
 import { copyTextToClipboard, extractErrorMessage } from "../../services/tauriBridge";
 import type { DbEngine, DbQueryResponse } from "../../types/protocols";
+import { DevToolsDubboPanel, DevToolsKafkaPanel } from "./DevToolsExtraProtocols";
 
 export interface DevToolsDbTabProps {
   dict: I18nDict;
   onNotify: (msg: string) => void;
 }
 
-const ENGINES: readonly { id: DbEngine; label: string; defaultPort: number; defaultCmd: string }[] = [
+type ToolkitDbEngine = DbEngine | "dubbo";
+
+const ENGINES: readonly { id: ToolkitDbEngine; label: string; defaultPort: number; defaultCmd: string }[] = [
   { id: "redis", label: "Redis", defaultPort: 6379, defaultCmd: "PING" },
   { id: "mysql", label: "MySQL", defaultPort: 3306, defaultCmd: "SELECT 1;" },
   { id: "postgres", label: "PostgreSQL", defaultPort: 5432, defaultCmd: "SELECT 1;" },
+  { id: "sqlite", label: "SQLite", defaultPort: 0, defaultCmd: "SELECT name FROM sqlite_master WHERE type='table';" },
+  { id: "clickhouse", label: "ClickHouse", defaultPort: 8123, defaultCmd: "SELECT version() AS version, 1 AS ok" },
   { id: "mongodb", label: "MongoDB", defaultPort: 27017, defaultCmd: '{"ping": 1}' },
   { id: "kafka", label: "Kafka", defaultPort: 9092, defaultCmd: "" },
+  { id: "dubbo", label: "Dubbo2", defaultPort: 20880, defaultCmd: "" },
 ];
 
 const REDIS_QUICK_CMDS = ["PING", "INFO server", "KEYS *", "GET key"] as const;
@@ -26,7 +32,7 @@ function tr(dict: I18nDict, key: string, fallback: string): string {
 }
 
 export function DevToolsDbTab({ dict, onNotify }: DevToolsDbTabProps) {
-  const [engine, setEngine] = useState<DbEngine>("redis");
+  const [engine, setEngine] = useState<ToolkitDbEngine>("redis");
   const [host, setHost] = useState("127.0.0.1");
   const [port, setPort] = useState(6379);
   const [username, setUsername] = useState("");
@@ -47,19 +53,21 @@ export function DevToolsDbTab({ dict, onNotify }: DevToolsDbTabProps) {
     };
   }, []);
 
-  const handleEngineChange = (nextEngine: DbEngine) => {
+  const handleEngineChange = (nextEngine: ToolkitDbEngine) => {
     const spec = ENGINES.find((item) => item.id === nextEngine);
     setEngine(nextEngine);
     if (spec) {
       setPort(spec.defaultPort);
       setCommand(spec.defaultCmd);
     }
-    setDatabase(nextEngine === "redis" ? "0" : nextEngine === "mongodb" ? "admin" : "");
+    setDatabase(
+      nextEngine === "redis" ? "0" : nextEngine === "mongodb" ? "admin" : nextEngine === "sqlite" ? ":memory:" : nextEngine === "clickhouse" ? "default" : ""
+    );
     setErrMsg(null);
   };
 
   const handleExecute = async (overrideCmd?: string) => {
-    if (busy || !host.trim()) return;
+    if (busy || (engine !== "sqlite" && !host.trim())) return;
     const cmdText = (overrideCmd ?? command).trim();
     if (overrideCmd !== undefined) setCommand(overrideCmd);
     setBusy(true);
@@ -67,13 +75,13 @@ export function DevToolsDbTab({ dict, onNotify }: DevToolsDbTabProps) {
     try {
       const res = await dbExecuteQuery({
         engine,
-        host: host.trim(),
-        port: Math.min(65535, Math.max(1, port || 6379)),
+        host: engine === "sqlite" ? (database.trim() || host.trim()) : host.trim(),
+        port: engine === "sqlite" ? 0 : Math.min(65535, Math.max(1, port || 6379)),
         username: username.trim() || undefined,
         password: password || undefined,
         database: database.trim() || undefined,
         command: cmdText,
-        useTls: (engine === "mysql" || engine === "postgres") ? useTls : false,
+        useTls: (engine === "mysql" || engine === "postgres" || engine === "clickhouse") ? useTls : false,
         verifyTls,
       });
       setResponse(res);
@@ -125,70 +133,53 @@ export function DevToolsDbTab({ dict, onNotify }: DevToolsDbTabProps) {
           ))}
         </div>
         <span className="text-[11px] text-slate-400">
-          {engine === "redis"
-            ? tr(dict, "dbRedisHint", "Run Redis RESP2 commands directly over local/remote TCP")
-            : engine === "mongodb"
-              ? tr(dict, "dbMongoHint", "Run MongoDB JSON commands (ping, find, listCollections) via BSON OP_MSG")
-              : engine === "kafka"
-                ? tr(dict, "dbKafkaHint", "Inspect Kafka cluster brokers and topic partitions via MetadataRequest")
-                : tr(dict, "dbSqlHint", "Execute live SQL queries directly over TCP/TLS and inspect result tables")}
+          {engine === "redis" ? tr(dict, "dbRedisHint", "Run Redis RESP2 commands directly over local/remote TCP")
+            : engine === "sqlite" ? tr(dict, "dbSqliteHint", "Run SQL against a local SQLite .db file or :memory:")
+            : engine === "clickhouse" ? tr(dict, "dbClickHouseHint", "Execute ClickHouse SQL over HTTP/HTTPS with tabular output")
+            : engine === "mongodb" ? tr(dict, "dbMongoHint", "Run MongoDB JSON commands (ping, find, listCollections) via BSON OP_MSG")
+            : engine === "kafka" ? tr(dict, "dbKafkaHint", "Inspect Kafka cluster metadata, produce records, or consume messages")
+            : engine === "dubbo" ? tr(dict, "dbDubboHint", "Invoke Apache Dubbo2 RPC services over binary TCP with JSON arguments")
+            : tr(dict, "dbSqlHint", "Execute live SQL queries directly over TCP/TLS and inspect result tables")}
         </span>
       </div>
 
       <div className="grid grid-cols-1 sm:grid-cols-12 gap-2">
-        <label className="sm:col-span-5 space-y-1">
-          <span className="block text-[11px] text-slate-400">{tr(dict, "dbHostLabel", "Host")}</span>
-          <input
-            value={host}
-            onChange={(e) => setHost(e.target.value)}
-            placeholder="127.0.0.1"
-            className="w-full px-2.5 py-1.5 font-mono rounded border border-slate-700 bg-slate-950 text-slate-100 outline-none focus:border-indigo-500"
-          />
-        </label>
-        <label className="sm:col-span-2 space-y-1">
-          <span className="block text-[11px] text-slate-400">{tr(dict, "dbPortLabel", "Port")}</span>
-          <input
-            type="number"
-            min={1}
-            max={65535}
-            value={port}
-            onChange={(e) => setPort(Number(e.target.value) || 0)}
-            className="w-full px-2.5 py-1.5 font-mono rounded border border-slate-700 bg-slate-950 text-slate-100 outline-none focus:border-indigo-500"
-          />
-        </label>
-        <label className="sm:col-span-3 space-y-1">
-          <span className="block text-[11px] text-slate-400">{dict.authPassword}</span>
-          <input
-            type="password"
-            value={password}
-            onChange={(e) => setPassword(e.target.value)}
-            placeholder={tr(dict, "dbOptionalPlaceholder", "Optional")}
-            className="w-full px-2.5 py-1.5 font-mono rounded border border-slate-700 bg-slate-950 text-slate-100 outline-none focus:border-indigo-500"
-          />
-        </label>
-        <label className="sm:col-span-2 space-y-1">
-          <span className="block text-[11px] text-slate-400">
-            {engine === "redis" ? tr(dict, "dbIndexLabel", "DB Index") : tr(dict, "dbNameLabel", "Database")}
-          </span>
-          <input
-            value={database}
-            onChange={(e) => setDatabase(e.target.value)}
-            placeholder={engine === "redis" ? "0" : "default"}
-            className="w-full px-2.5 py-1.5 font-mono rounded border border-slate-700 bg-slate-950 text-slate-100 outline-none focus:border-indigo-500"
-          />
-        </label>
+        {engine !== "sqlite" && (
+          <>
+            <label className="sm:col-span-5 space-y-1">
+              <span className="block text-[11px] text-slate-400">{tr(dict, "dbHostLabel", "Host")}</span>
+              <input value={host} onChange={(e) => setHost(e.target.value)} placeholder="127.0.0.1" className="w-full px-2.5 py-1.5 font-mono rounded border border-slate-700 bg-slate-950 text-slate-100 outline-none focus:border-indigo-500" />
+            </label>
+            <label className="sm:col-span-2 space-y-1">
+              <span className="block text-[11px] text-slate-400">{tr(dict, "dbPortLabel", "Port")}</span>
+              <input type="number" min={1} max={65535} value={port} onChange={(e) => setPort(Number(e.target.value) || 0)} className="w-full px-2.5 py-1.5 font-mono rounded border border-slate-700 bg-slate-950 text-slate-100 outline-none focus:border-indigo-500" />
+            </label>
+          </>
+        )}
+        {engine !== "kafka" && engine !== "dubbo" && engine !== "sqlite" && (
+          <label className="sm:col-span-3 space-y-1">
+            <span className="block text-[11px] text-slate-400">{dict.authPassword}</span>
+            <input type="password" value={password} onChange={(e) => setPassword(e.target.value)} placeholder={tr(dict, "dbOptionalPlaceholder", "Optional")} className="w-full px-2.5 py-1.5 font-mono rounded border border-slate-700 bg-slate-950 text-slate-100 outline-none focus:border-indigo-500" />
+          </label>
+        )}
+        {engine !== "kafka" && engine !== "dubbo" && (
+          <label className={engine === "sqlite" ? "sm:col-span-12 space-y-1" : "sm:col-span-2 space-y-1"}>
+            <span className="block text-[11px] text-slate-400">
+              {engine === "redis" ? tr(dict, "dbIndexLabel", "DB Index") : engine === "sqlite" ? tr(dict, "dbSqliteFileLabel", "SQLite File Path (or :memory:)") : tr(dict, "dbNameLabel", "Database")}
+            </span>
+            <input value={database} onChange={(e) => setDatabase(e.target.value)} placeholder={engine === "sqlite" ? "/path/to/app.db or :memory:" : engine === "redis" ? "0" : "default"} className="w-full px-2.5 py-1.5 font-mono rounded border border-slate-700 bg-slate-950 text-slate-100 outline-none focus:border-indigo-500" />
+          </label>
+        )}
       </div>
 
-      {(engine === "mysql" || engine === "postgres") && (
+      {engine === "kafka" && <DevToolsKafkaPanel dict={dict} host={host} port={port || 9092} onNotify={onNotify} />}
+      {engine === "dubbo" && <DevToolsDubboPanel dict={dict} host={host} port={port || 20880} onNotify={onNotify} />}
+
+      {(engine === "mysql" || engine === "postgres" || engine === "clickhouse") && (
         <div className="flex items-end gap-4 flex-wrap">
           <label className="block space-y-1">
             <span className="block text-[11px] text-slate-400">{dict.authUsername}</span>
-            <input
-              value={username}
-              onChange={(e) => setUsername(e.target.value)}
-              placeholder={engine === "postgres" ? "postgres" : "root"}
-              className="w-full sm:w-56 px-2.5 py-1.5 font-mono rounded border border-slate-700 bg-slate-950 text-slate-100 outline-none focus:border-indigo-500"
-            />
+            <input value={username} onChange={(e) => setUsername(e.target.value)} placeholder={engine === "postgres" ? "postgres" : engine === "clickhouse" ? "default" : "root"} className="w-full sm:w-56 px-2.5 py-1.5 font-mono rounded border border-slate-700 bg-slate-950 text-slate-100 outline-none focus:border-indigo-500" />
           </label>
           <label className="inline-flex items-center gap-1.5 h-8 text-slate-300 cursor-pointer">
             <input type="checkbox" checked={useTls} onChange={(e) => setUseTls(e.target.checked)} className="accent-indigo-500" />
@@ -203,6 +194,7 @@ export function DevToolsDbTab({ dict, onNotify }: DevToolsDbTabProps) {
         </div>
       )}
 
+      {engine !== "kafka" && engine !== "dubbo" && (
       <div className="space-y-2">
         {engine === "redis" && (
           <div className="flex items-center gap-1.5 flex-wrap">
@@ -238,15 +230,13 @@ export function DevToolsDbTab({ dict, onNotify }: DevToolsDbTabProps) {
                 ? "PING / GET mykey / HGETALL user:1"
                 : engine === "mongodb"
                   ? '{"ping": 1} or {"listCollections": 1}'
-                  : engine === "kafka"
-                    ? tr(dict, "dbKafkaCmdPlaceholder", "Optional filter — click Execute to fetch cluster metadata")
-                    : "SELECT 1;"
+                  : "SELECT 1;"
             }
             className="flex-1 px-3 py-1.5 font-mono rounded-md border border-slate-700 bg-slate-950 text-slate-100 outline-none focus:border-indigo-500"
           />
           <button
             type="button"
-            disabled={busy || !host.trim()}
+            disabled={busy || (engine !== "sqlite" && !host.trim())}
             onClick={() => void handleExecute()}
             className="px-3.5 py-1.5 rounded-md bg-indigo-500 hover:bg-indigo-600 disabled:opacity-40 text-white font-semibold inline-flex items-center gap-1.5 shrink-0 cursor-pointer"
           >
@@ -255,14 +245,15 @@ export function DevToolsDbTab({ dict, onNotify }: DevToolsDbTabProps) {
           </button>
         </div>
       </div>
+      )}
 
-      {errMsg && (
+      {engine !== "kafka" && engine !== "dubbo" && errMsg && (
         <div className="p-2.5 rounded-lg border border-rose-500/40 bg-rose-950/60 text-rose-300 font-mono text-[11px] break-all">
           {errMsg}
         </div>
       )}
 
-      {response && (
+      {engine !== "kafka" && engine !== "dubbo" && response && (
         <div className="rounded-lg border border-slate-800 bg-slate-950 overflow-hidden">
           <div className="px-3 py-1.5 border-b border-slate-800 flex items-center justify-between gap-2 flex-wrap text-[11px] font-mono">
             <div className="flex items-center gap-2 flex-wrap">

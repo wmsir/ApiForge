@@ -14,6 +14,7 @@ use crate::net::auth_extra::{
     build_digest_auth_header, build_hawk_auth_header, build_ntlm_type1_header,
     build_ntlm_type3_header,
 };
+use crate::net::auth_edgegrid::{build_edgegrid_auth_header, AkamaiEdgeGridCredentials};
 use crate::net::auth_oauth1::{build_oauth1_header, sign_jwt_with_alg, OAuth1Credentials};
 use crate::net::aws_sigv4::{sign_aws_sigv4, AwsSigV4Credentials};
 use crate::net::cookie_jar::{parse_response_cookies, CookieJar};
@@ -185,6 +186,16 @@ pub fn prepare_request(resolved: &HttpRequestSpec) -> Result<PreparedHttpRequest
     if let AuthConfig::AwsSigV4 { access_key, secret_key, region, service, session_token } = &resolved.auth {
         let creds = AwsSigV4Credentials { access_key, secret_key, region, service, session_token };
         sign_aws_sigv4(&method, &parsed_url, &mut headers, body.as_deref().unwrap_or(&[]), &creds);
+    }
+    if let AuthConfig::AkamaiEdgeGrid { client_token, client_secret, access_token, headers_to_sign } = &resolved.auth {
+        if !client_token.trim().is_empty() {
+            let creds = AkamaiEdgeGridCredentials {
+                client_token: client_token.clone(), client_secret: client_secret.clone(),
+                access_token: access_token.clone(), headers_to_sign: headers_to_sign.clone(), max_body: 131_072,
+            };
+            let hdr = build_edgegrid_auth_header(&creds, method.as_str(), &parsed_url, &headers, body.as_deref().unwrap_or(&[]), None, None)?;
+            if let Ok(val) = HeaderValue::from_str(&hdr) { headers.insert(AUTHORIZATION, val); }
+        }
     }
 
     Ok(PreparedHttpRequest { method, url: parsed_url, headers, body, timeout: clamped_timeout(resolved.timeout_ms) })

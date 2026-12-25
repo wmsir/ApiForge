@@ -88,6 +88,13 @@ pub enum AuthConfig {
         #[serde(default = "default_oauth1_sig")] signature_method: String,
         #[serde(default)] realm: String,
     },
+    #[serde(rename = "akamai_edgegrid", rename_all = "camelCase")]
+    AkamaiEdgeGrid {
+        client_token: String,
+        client_secret: String,
+        access_token: String,
+        #[serde(default)] headers_to_sign: String,
+    },
 }
 
 fn default_header_loc() -> String { "header".to_string() }

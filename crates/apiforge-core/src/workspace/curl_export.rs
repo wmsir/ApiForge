@@ -227,6 +227,10 @@ pub fn export_curl(req: &HttpRequestSpec, vars: &[EnvVariable], mask_secrets: bo
             parts.push("-H".into());
             parts.push(sq(&format!("Authorization: OAuth oauth_consumer_key=\"{consumer_key}\", oauth_signature_method=\"{signature_method}\", oauth_signature=\"<SIGNED_AT_RUNTIME>\"")));
         }
+        AuthConfig::AkamaiEdgeGrid { client_token, access_token, .. } => {
+            parts.push("-H".into());
+            parts.push(sq(&format!("Authorization: EG1-HMAC-SHA256 client_token={client_token};access_token={access_token};signature=<SIGNED_AT_RUNTIME>")));
+        }
         _ => {}
     }
     match &resolved.body {

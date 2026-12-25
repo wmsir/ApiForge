@@ -276,7 +276,14 @@ export function TestFlowBuilder({ dict, locale, collection, envVariables, global
       <div className="flex-1 grid grid-cols-1 lg:grid-cols-12 min-h-0 divide-y lg:divide-y-0 lg:divide-x divide-slate-800">
         <div className="lg:col-span-7 overflow-y-auto p-3 space-y-2 bg-slate-950/30 flex flex-col min-h-0">
           {viewMode === "canvas" ? (
-            <FlowCanvasView dict={dict} nodes={flow.nodes} selectedNodeId={selectedNodeId} stepOutcomes={displaySteps} onSelectNode={(id) => { setSelectedNodeId(id); setViewMode("tree"); }} />
+            <FlowCanvasView
+              dict={dict}
+              nodes={flow.nodes}
+              selectedNodeId={selectedNodeId}
+              stepOutcomes={displaySteps}
+              onSelectNode={(id) => setSelectedNodeId(id)}
+              onNodesChange={(next) => setFlow((f) => ({ ...f, nodes: next }))}
+            />
           ) : flow.nodes.length === 0 ? (
             <div className="p-8 text-center text-slate-500 border border-dashed border-slate-800 rounded-xl">
               {tr(dict, "flowEmptyHint", "Add nodes from the palette above to orchestrate requests, branches, loops, scripts, and database checks.")}

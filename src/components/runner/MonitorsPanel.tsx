@@ -1,18 +1,24 @@
-import { Activity, Bell, ChevronDown, ChevronRight, Clock, Loader2, Play, Plus, Trash2 } from "lucide-react";
+import { Activity, Bell, ChevronDown, ChevronRight, Clock, Loader2, Mail, Play, Plus, Trash2 } from "lucide-react";
 import { useEffect, useState } from "react";
 import type { UseMonitorSchedulerResult } from "../../hooks/useMonitorScheduler";
 import { formatTimeLocale, type I18nDict, type Locale } from "../../i18n";
 import type { CollectionFile } from "../../types/api";
 import type { MonitorRunRecord } from "../../types/v028";
-import type { MonitorScheduleV2 } from "../../types/v029";
+import type { MonitorScheduleV3, SmtpAlertConfig } from "../../types/v030";
 import { formatMs } from "../../utils/format";
+import { MonitorSmtpFields } from "./MonitorSmtpFields";
 
 export interface MonitorsPanelProps {
   dict: I18nDict;
   locale: Locale;
   collections: CollectionFile[];
   scheduler: UseMonitorSchedulerResult;
+  onNotify?: (msg: string) => void;
 }
+
+const DEFAULT_SMTP: SmtpAlertConfig = {
+  enabled: false, host: "", port: 587, tlsMode: "starttls", verifyTls: true, username: "", password: "", from: "", to: "",
+};
 
 const INTERVALS = [
   { sec: 30, label: "30s" },
@@ -40,13 +46,15 @@ function uptimeBadge(history: MonitorRunRecord[]): { pct: number | null; cls: st
   return { pct, cls };
 }
 
-export function MonitorsPanel({ dict, locale, collections, scheduler }: MonitorsPanelProps) {
+export function MonitorsPanel({ dict, locale, collections, scheduler, onNotify }: MonitorsPanelProps) {
+  const notify = onNotify ?? (() => undefined);
   const { monitors, runningIds, saveMonitor, deleteMonitor, runMonitorNow } = scheduler;
   const [showForm, setShowForm] = useState(false);
   const [draftName, setDraftName] = useState("");
   const [draftColId, setDraftColId] = useState(collections[0]?.id ?? "");
   const [draftInterval, setDraftInterval] = useState(300);
   const [draftWebhook, setDraftWebhook] = useState("");
+  const [draftSmtp, setDraftSmtp] = useState<SmtpAlertConfig>(DEFAULT_SMTP);
   const [draftEnabled, setDraftEnabled] = useState(true);
   const [expandedIds, setExpandedIds] = useState<Set<string>>(() => new Set());
 
@@ -57,7 +65,7 @@ export function MonitorsPanel({ dict, locale, collections, scheduler }: Monitors
   const handleCreate = () => {
     const col = collections.find((c) => c.id === draftColId) ?? collections[0];
     if (!col) return;
-    const next: MonitorScheduleV2 = {
+    const next: MonitorScheduleV3 = {
       id: `mon-${Date.now().toString(36)}`,
       name: draftName.trim() || `${col.name} (${fmtIntv(draftInterval)})`,
       collectionId: col.id,
@@ -65,11 +73,13 @@ export function MonitorsPanel({ dict, locale, collections, scheduler }: Monitors
       enabled: draftEnabled,
       alertThreshold: 1,
       webhookUrl: draftWebhook.trim() || undefined,
+      smtp: draftSmtp.enabled || draftSmtp.host.trim() ? draftSmtp : undefined,
       history: [],
     };
     void saveMonitor(next);
     setDraftName("");
     setDraftWebhook("");
+    setDraftSmtp(DEFAULT_SMTP);
     setShowForm(false);
   };
 
@@ -127,6 +137,7 @@ export function MonitorsPanel({ dict, locale, collections, scheduler }: Monitors
               className="flex-1 h-7 px-2.5 font-mono text-[11px] rounded-md border border-slate-700 bg-slate-900 text-slate-100 outline-none focus:border-indigo-500"
             />
           </div>
+          <MonitorSmtpFields dict={dict} value={draftSmtp} onChange={setDraftSmtp} onNotify={notify} />
         </div>
       )}
 
@@ -158,6 +169,11 @@ export function MonitorsPanel({ dict, locale, collections, scheduler }: Monitors
                       {mon.webhookUrl?.trim() && (
                         <span title={mon.webhookUrl} className="px-1.5 py-0.5 rounded bg-amber-950/60 border border-amber-500/30 text-amber-300 font-mono text-[9px] inline-flex items-center gap-0.5">
                           <Bell className="w-2.5 h-2.5" />Webhook
+                        </span>
+                      )}
+                      {mon.smtp?.enabled && (
+                        <span title={mon.smtp.to} className="px-1.5 py-0.5 rounded bg-indigo-950/60 border border-indigo-500/30 text-indigo-300 font-mono text-[9px] inline-flex items-center gap-0.5">
+                          <Mail className="w-2.5 h-2.5" />SMTP
                         </span>
                       )}
                     </div>
@@ -205,6 +221,7 @@ export function MonitorsPanel({ dict, locale, collections, scheduler }: Monitors
                       className="flex-1 h-6 px-2 font-mono text-[11px] rounded border border-slate-800 bg-slate-900 text-slate-200 outline-none focus:border-indigo-500"
                     />
                   </div>
+                  <MonitorSmtpFields dict={dict} value={mon.smtp ?? DEFAULT_SMTP} onChange={(nextSmtp) => void saveMonitor({ ...mon, smtp: nextSmtp })} onNotify={notify} />
                   {mon.history.length === 0 ? (
                     <div className="text-[11px] text-slate-500 py-1">{tr(dict, "monitorNoHistory", "No runs recorded yet.")}</div>
                   ) : mon.history.map((r) => (

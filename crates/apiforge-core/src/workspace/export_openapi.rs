@@ -228,6 +228,10 @@ fn register_security(
             schemes.insert("oauth1Auth".into(), json!({ "type": "apiKey", "name": "Authorization", "in": "header" }));
             operation.insert("security".into(), json!([{ "oauth1Auth": [] }]));
         }
+        AuthConfig::AkamaiEdgeGrid { .. } => {
+            schemes.insert("edgegridAuth".into(), json!({ "type": "apiKey", "name": "Authorization", "in": "header" }));
+            operation.insert("security".into(), json!([{ "edgegridAuth": [] }]));
+        }
     }
 }
 

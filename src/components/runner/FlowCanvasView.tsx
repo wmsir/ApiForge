@@ -1,7 +1,13 @@
-import { Minus, Plus, RotateCcw, Workflow } from "lucide-react";
+import { Copy, Minus, Plus, RotateCcw, Trash2, Workflow } from "lucide-react";
 import { useId, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import type { I18nDict } from "../../i18n";
 import type { FlowNode, FlowNodeType, FlowStepOutcome } from "../../types/v028";
+import {
+  duplicateFlowNode,
+  moveFlowNode,
+  removeFlowNode,
+  type FlowDropPlacement,
+} from "../../utils/flowDragOps";
 
 export interface FlowCanvasViewProps {
   dict: I18nDict;
@@ -9,6 +15,7 @@ export interface FlowCanvasViewProps {
   selectedNodeId: string | null;
   stepOutcomes: FlowStepOutcome[];
   onSelectNode: (id: string) => void;
+  onNodesChange?: (next: FlowNode[]) => void;
 }
 
 type EdgeTone = "slate" | "emerald" | "rose" | "sky";
@@ -18,15 +25,8 @@ interface CanvasEdge { id: string; d: string; tone: EdgeTone; dashed?: boolean; 
 interface NodeStatusAgg { state: "passed" | "failed" | "skipped"; runs: number; durationMs: number; status?: number }
 interface BranchCol { width: number; tone: EdgeTone; label?: string; render: (bCx: number) => { bottomY: number; exits: Anchor[] } }
 
-const NODE_W = 196;
-const NODE_H = 66;
-const H_GAP = 32;
-const V_GAP = 48;
-const PAD = 40;
-
-const tr = (dict: I18nDict, key: string, fallback: string): string =>
-  (dict as Record<string, string>)[key] || fallback;
-
+const NODE_W = 196, NODE_H = 66, H_GAP = 32, V_GAP = 48, PAD = 40;
+const tr = (dict: I18nDict, key: string, fallback: string): string => (dict as Record<string, string>)[key] || fallback;
 const TYPE_STYLE: Record<FlowNodeType, { key: string; fb: string; color: string }> = {
   request: { key: "flowNodeRequest", fb: "Request", color: "var(--color-indigo-500)" },
   condition: { key: "flowNodeCondition", fb: "IF / ELSE", color: "var(--color-amber-500)" },
@@ -36,12 +36,8 @@ const TYPE_STYLE: Record<FlowNodeType, { key: string; fb: string; color: string 
   script: { key: "flowNodeScript", fb: "Script", color: "var(--color-violet-400)" },
   parallel: { key: "flowNodeParallel", fb: "Parallel", color: "var(--color-rose-500)" },
 };
-
 const EDGE_COLOR: Record<EdgeTone, string> = {
-  slate: "var(--color-slate-500)",
-  emerald: "var(--color-emerald-400)",
-  rose: "var(--color-rose-400)",
-  sky: "var(--color-sky-400)",
+  slate: "var(--color-slate-500)", emerald: "var(--color-emerald-400)", rose: "var(--color-rose-400)", sky: "var(--color-sky-400)",
 };
 
 function measureColumns(boxes: { w: number; h: number }[]): { w: number; h: number } {
@@ -180,12 +176,19 @@ function summarizeNode(node: FlowNode): string {
 
 const clipText = (text: string, max: number): string => (text.length > max ? `${text.slice(0, max - 1)}…` : text);
 
-export function FlowCanvasView({ dict, nodes, selectedNodeId, stepOutcomes, onSelectNode }: FlowCanvasViewProps) {
+export function FlowCanvasView({
+  dict, nodes, selectedNodeId, stepOutcomes, onSelectNode, onNodesChange,
+}: FlowCanvasViewProps) {
   const uid = useId().replace(/:/g, "");
   const [zoom, setZoom] = useState(1);
   const [pan, setPan] = useState({ x: 0, y: 0 });
   const [panning, setPanning] = useState(false);
+  const [dragNodeId, setDragNodeId] = useState<string | null>(null);
+  const [dragLine, setDragLine] = useState<{ x1: number; y1: number; x2: number; y2: number } | null>(null);
+  const [dropTarget, setDropTarget] = useState<{ id: string; placement: FlowDropPlacement } | null>(null);
+  const canvasRef = useRef<HTMLDivElement | null>(null);
   const dragRef = useRef({ active: false, x: 0, y: 0, bx: 0, by: 0 });
+  const nodeDragRef = useRef<{ id: string; sx: number; sy: number; ox: number; oy: number; moved: boolean } | null>(null);
 
   const thenLabel = tr(dict, "flowThenBranch", "Then");
   const elseLabel = tr(dict, "flowElseBranch", "Else");
@@ -202,6 +205,28 @@ export function FlowCanvasView({ dict, nodes, selectedNodeId, stepOutcomes, onSe
   }, [stepOutcomes]);
 
   const clampZoom = (v: number) => Math.round(Math.min(1.8, Math.max(0.45, v)) * 100) / 100;
+  const toSvgCoords = (clientX: number, clientY: number) => {
+    const rect = canvasRef.current?.getBoundingClientRect();
+    if (!rect) return { x: 0, y: 0 };
+    return { x: (clientX - rect.left - pan.x) / zoom, y: (clientY - rect.top - pan.y) / zoom };
+  };
+
+  const hitTestDrop = (sx: number, sy: number, srcId: string): { id: string; placement: FlowDropPlacement } | null => {
+    for (const p of layout.placed) {
+      if (p.node.id === srcId) continue;
+      if (sx >= p.x - 10 && sx <= p.x + NODE_W + 10 && sy >= p.y - 10 && sy <= p.y + NODE_H + 10) {
+        const relY = sy - p.y;
+        const isContainer = p.node.type === "condition" || p.node.type === "loop" || p.node.type === "parallel";
+        if (relY < NODE_H * 0.28) return { id: p.node.id, placement: "before" };
+        if (isContainer && relY <= NODE_H * 0.78) {
+          return { id: p.node.id, placement: p.node.type === "condition" && sx > p.x + NODE_W / 2 ? "inside_else" : "inside_then" };
+        }
+        return { id: p.node.id, placement: "after" };
+      }
+    }
+    return null;
+  };
+
   const onPointerDown = (e: ReactPointerEvent<HTMLDivElement>) => {
     if (e.button !== 0 || (e.target as Element).closest("[data-flow-node]")) return;
     e.currentTarget.setPointerCapture(e.pointerId);
@@ -209,10 +234,28 @@ export function FlowCanvasView({ dict, nodes, selectedNodeId, stepOutcomes, onSe
     setPanning(true);
   };
   const onPointerMove = (e: ReactPointerEvent<HTMLDivElement>) => {
+    if (nodeDragRef.current) {
+      const nd = nodeDragRef.current;
+      if (!nd.moved && Math.hypot(e.clientX - nd.sx, e.clientY - nd.sy) > 6) {
+        nd.moved = true;
+        setDragNodeId(nd.id);
+      }
+      if (nd.moved) {
+        const pt = toSvgCoords(e.clientX, e.clientY);
+        setDragLine({ x1: nd.ox, y1: nd.oy, x2: pt.x, y2: pt.y });
+        setDropTarget(hitTestDrop(pt.x, pt.y, nd.id));
+      }
+      return;
+    }
     if (!dragRef.current.active) return;
     setPan({ x: dragRef.current.bx + (e.clientX - dragRef.current.x), y: dragRef.current.by + (e.clientY - dragRef.current.y) });
   };
-  const onPointerUp = () => { dragRef.current.active = false; setPanning(false); };
+  const onPointerUp = () => {
+    const nd = nodeDragRef.current;
+    nodeDragRef.current = null;
+    if (nd?.moved && dropTarget && onNodesChange) onNodesChange(moveFlowNode(nodes, nd.id, dropTarget.id, dropTarget.placement));
+    setDragNodeId(null); setDragLine(null); setDropTarget(null); dragRef.current.active = false; setPanning(false);
+  };
 
   if (nodes.length === 0) {
     return (
@@ -236,13 +279,19 @@ export function FlowCanvasView({ dict, nodes, selectedNodeId, stepOutcomes, onSe
           <span className="inline-flex items-center gap-1"><span className="w-2 h-2 rounded-full bg-indigo-500" />{tr(dict, "flowCanvasSelected", "Selected")}</span>
         </div>
         <div className="flex items-center gap-1">
+          {selectedNodeId && onNodesChange && (
+            <>
+              <button type="button" onClick={() => onNodesChange(duplicateFlowNode(nodes, selectedNodeId))} title={tr(dict, "duplicate", "Duplicate")} className="h-6 px-1.5 rounded border border-slate-700 bg-slate-950 text-slate-300 hover:border-indigo-500 inline-flex items-center gap-1 cursor-pointer"><Copy className="w-3 h-3" /></button>
+              <button type="button" onClick={() => onNodesChange(removeFlowNode(nodes, selectedNodeId).next)} title={tr(dict, "delete", "Delete")} className="h-6 px-1.5 rounded border border-slate-700 bg-slate-950 text-slate-300 hover:border-rose-500 hover:text-rose-400 inline-flex items-center gap-1 cursor-pointer"><Trash2 className="w-3 h-3" /></button>
+            </>
+          )}
           <button type="button" onClick={() => setZoom((z) => clampZoom(z - 0.15))} aria-label={tr(dict, "flowCanvasZoomOut", "Zoom out")} className="h-6 w-6 rounded border border-slate-700 bg-slate-950 text-slate-200 hover:border-indigo-500 inline-flex items-center justify-center cursor-pointer"><Minus className="w-3 h-3" /></button>
           <button type="button" onClick={() => { setZoom(1); setPan({ x: 0, y: 0 }); }} aria-label={tr(dict, "flowCanvasResetView", "Reset zoom and pan")} className="h-6 px-2 rounded border border-slate-700 bg-slate-950 text-slate-200 hover:border-indigo-500 font-mono inline-flex items-center gap-1 cursor-pointer"><RotateCcw className="w-3 h-3 text-slate-400" /><span>{Math.round(zoom * 100)}%</span></button>
           <button type="button" onClick={() => setZoom((z) => clampZoom(z + 0.15))} aria-label={tr(dict, "flowCanvasZoomIn", "Zoom in")} className="h-6 w-6 rounded border border-slate-700 bg-slate-950 text-slate-200 hover:border-indigo-500 inline-flex items-center justify-center cursor-pointer"><Plus className="w-3 h-3" /></button>
         </div>
       </div>
 
-      <div role="region" aria-label={tr(dict, "flowCanvasTitle", "Visual Flow Canvas")} onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={onPointerUp} onPointerCancel={onPointerUp} className={`flex-1 relative overflow-hidden ${panning ? "cursor-grabbing" : "cursor-grab"}`} style={{ backgroundImage: "radial-gradient(var(--color-slate-800) 1px, transparent 1px)", backgroundSize: "18px 18px" }}>
+      <div ref={canvasRef} role="region" aria-label={tr(dict, "flowCanvasTitle", "Visual Flow Canvas")} onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={onPointerUp} onPointerCancel={onPointerUp} className={`flex-1 relative overflow-hidden ${panning || dragNodeId ? "cursor-grabbing" : "cursor-grab"}`} style={{ backgroundImage: "radial-gradient(var(--color-slate-800) 1px, transparent 1px)", backgroundSize: "18px 18px" }}>
         <svg width="100%" height="100%" className="block w-full h-full">
           <defs>
             {(["slate", "emerald", "rose", "sky"] as const).map((tone) => (
@@ -267,11 +316,13 @@ export function FlowCanvasView({ dict, nodes, selectedNodeId, stepOutcomes, onSe
               const meta = TYPE_STYLE[node.type];
               const outcome = outcomesByNode.get(node.id);
               const selected = selectedNodeId === node.id;
-              const ringColor = outcome?.state === "failed" ? "var(--color-rose-400)" : outcome?.state === "passed" ? "var(--color-emerald-400)" : selected ? "var(--color-indigo-500)" : "var(--color-slate-700)";
-              const strokeW = selected || outcome?.state === "passed" || outcome?.state === "failed" ? 2 : 1.25;
+              const isDrop = dropTarget?.id === node.id;
+              const ringColor = isDrop ? "var(--color-amber-500)" : outcome?.state === "failed" ? "var(--color-rose-400)" : outcome?.state === "passed" ? "var(--color-emerald-400)" : selected ? "var(--color-indigo-500)" : "var(--color-slate-700)";
+              const strokeW = isDrop || selected || outcome?.state === "passed" || outcome?.state === "failed" ? 2 : 1.25;
               return (
-                <g key={node.id} data-flow-node="true" role="button" tabIndex={0} aria-label={`${tr(dict, meta.key, meta.fb)}: ${node.name}`} aria-pressed={selected} transform={`translate(${x}, ${y})`} opacity={node.enabled ? 1 : 0.5} onClick={() => onSelectNode(node.id)} onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); onSelectNode(node.id); } }} className="cursor-pointer outline-none">
+                <g key={node.id} data-flow-node="true" role="button" tabIndex={0} aria-label={`${tr(dict, meta.key, meta.fb)}: ${node.name}`} aria-pressed={selected} transform={`translate(${x}, ${y})`} opacity={dragNodeId === node.id ? 0.55 : node.enabled ? 1 : 0.5} onPointerDown={(e) => { if (e.button === 0 && onNodesChange) { e.stopPropagation(); nodeDragRef.current = { id: node.id, sx: e.clientX, sy: e.clientY, ox: x + NODE_W / 2, oy: y + NODE_H / 2, moved: false }; } }} onClick={() => { if (!dragNodeId) onSelectNode(node.id); }} onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); onSelectNode(node.id); } }} className="cursor-grab outline-none">
                   {selected && <rect x={-4} y={-4} width={NODE_W + 8} height={NODE_H + 8} rx={12} fill="none" stroke="var(--color-indigo-500)" strokeWidth={2} strokeOpacity={0.65} />}
+                  {isDrop && dropTarget && <text x={NODE_W / 2} y={dropTarget.placement === "before" ? -8 : NODE_H + 13} textAnchor="middle" fontSize={9} fontWeight={700} fill="var(--color-amber-500)">{dropTarget.placement.replace("_", " ").toUpperCase()}</text>}
                   <rect x={0} y={0} width={NODE_W} height={NODE_H} rx={9} fill="var(--color-slate-900)" stroke={ringColor} strokeWidth={strokeW} />
                   <rect x={0} y={0} width={5} height={NODE_H} rx={2.5} fill={meta.color} />
                   <text x={14} y={20} fontSize={10} fontWeight={700} fill={meta.color}>{tr(dict, meta.key, meta.fb).toUpperCase()}</text>
@@ -281,10 +332,11 @@ export function FlowCanvasView({ dict, nodes, selectedNodeId, stepOutcomes, onSe
                 </g>
               );
             })}
+            {dragLine && <path d={bezierPath(dragLine.x1, dragLine.y1, dragLine.x2, dragLine.y2)} fill="none" stroke="var(--color-amber-500)" strokeWidth={2} strokeDasharray="6 3" />}
           </g>
         </svg>
         <div className="pointer-events-none absolute bottom-2 right-2.5 text-[10px] font-mono text-slate-500">
-          {tr(dict, "flowCanvasDragHint", "Drag background to pan · Click node to inspect")} ({layout.placed.length})
+          {tr(dict, "flowCanvasDragHint", "Drag node onto another to reorder/reparent · Drag background to pan")} ({layout.placed.length})
         </div>
       </div>
     </div>

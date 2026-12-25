@@ -10,6 +10,7 @@ import { useResizablePane } from "./hooks/useResizablePane";
 import { useTelemetry } from "./hooks/useTelemetry";
 import { useThemeLocale } from "./hooks/useThemeLocale";
 import { useWorkbenchState } from "./hooks/useWorkbenchState";
+import { useWorkspacePlugins } from "./hooks/useWorkspacePlugins";
 import {
   applyScriptVarMutations,
   resolveEffectiveRequest,
@@ -24,7 +25,8 @@ export function App() {
   const { theme, setTheme, locale, setLocale } = useThemeLocale();
   const dict = getDict(locale);
   const isPreview = !api.isNativeRuntime();
-  const wb = useWorkbenchState(dict, locale);
+  const pluginStore = useWorkspacePlugins();
+  const wb = useWorkbenchState(dict, locale, pluginStore.plugins);
 
   useTelemetry(wb.settingsLoaded, wb.settings.telemetryEnabled ?? true, locale);
   useAutoUpdater(wb.settingsLoaded, wb.settings.autoCheckUpdates ?? true, dict, wb.notify);
@@ -33,12 +35,7 @@ export function App() {
   });
 
   const sidebarSearchRef = useRef<HTMLInputElement | null>(null);
-  const sidebarResize = useResizablePane({
-    storageKey: "apiforge.sidebarWidth",
-    defaultValue: 272,
-    min: 220,
-    max: 480,
-  });
+  const sidebarResize = useResizablePane({ storageKey: "apiforge.sidebarWidth", defaultValue: 272, min: 220, max: 480 });
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
   const [showEnv, setShowEnv] = useState(false);
@@ -53,12 +50,13 @@ export function App() {
   const [showPalette, setShowPalette] = useState(false);
   const [showShortcuts, setShowShortcuts] = useState(false);
   const [showGitSync, setShowGitSync] = useState(false);
+  const [showPlugins, setShowPlugins] = useState(false);
   const [devTools, setDevTools] = useState<DevToolsModalState | null>(null);
   const [pendingConfirm, setPendingConfirm] = useState<ConfirmDialogState | null>(null);
 
   const hasModalOpen = Boolean(
-    pendingConfirm || showPalette || showShortcuts || showGitSync || devTools || settingsCol ||
-      showCookieJar || showSettings || showLicense || exportColId || showImport || showEnv
+    pendingConfirm || showPalette || showShortcuts || showGitSync || showPlugins || devTools ||
+      settingsCol || showCookieJar || showSettings || showLicense || exportColId || showImport || showEnv
   );
 
   const closeImport = () => { setShowImport(false); setInitialImportContent(""); };
@@ -71,6 +69,7 @@ export function App() {
     else if (showPalette) setShowPalette(false);
     else if (showShortcuts) setShowShortcuts(false);
     else if (showGitSync) setShowGitSync(false);
+    else if (showPlugins) setShowPlugins(false);
     else if (devTools) setDevTools(null);
     else if (settingsCol) setSettingsCol(null);
     else if (showCookieJar) setShowCookieJar(false);
@@ -171,14 +170,8 @@ export function App() {
   const handleBuildDiagnostics = async (): Promise<string> => {
     const runtimeInfo = await api.getRuntimeInfo().catch(() => null);
     return buildSanitizedDiagnosticsReport({
-      appInfo: wb.appInfo,
-      runtimeInfo,
-      settings: wb.settings,
-      license: wb.license,
-      collections: wb.collections,
-      environments: wb.environments,
-      cookieCount: wb.cookieCount,
-      historyCount: wb.history.length,
+      appInfo: wb.appInfo, runtimeInfo, settings: wb.settings, license: wb.license,
+      collections: wb.collections, environments: wb.environments, cookieCount: wb.cookieCount, historyCount: wb.history.length,
     });
   };
 
@@ -289,6 +282,7 @@ export function App() {
         onOpenTypeGen={(jsonBody) => setDevTools({ tab: "types", json: jsonBody })}
         onOpenDevTools={() => setDevTools({ tab: "jwt" })}
         onOpenGitSync={() => setShowGitSync(true)}
+        onOpenPlugins={() => setShowPlugins(true)}
         onOpenShortcuts={() => setShowShortcuts(true)}
         onOpenSettings={() => setShowSettings(true)}
         onCopyCurl={handleCopyCurl}
@@ -314,7 +308,9 @@ export function App() {
         showPalette={showPalette} onClosePalette={() => setShowPalette(false)}
         showShortcuts={showShortcuts} onCloseShortcuts={() => setShowShortcuts(false)}
         showGitSync={showGitSync} onCloseGitSync={() => setShowGitSync(false)}
-        onRefreshWorkspace={async () => { await wb.refreshCollections(); await wb.refreshEnvironments(); }}
+        showPlugins={showPlugins} onClosePlugins={() => setShowPlugins(false)}
+        plugins={pluginStore.plugins} onSavePlugin={pluginStore.savePlugin} onDeletePlugin={pluginStore.deletePlugin}
+        onRefreshWorkspace={async () => { await wb.refreshCollections(); await wb.refreshEnvironments(); await pluginStore.refreshPlugins(); }}
         devTools={devTools} onCloseDevTools={() => setDevTools(null)}
         pendingConfirm={pendingConfirm} onCloseConfirm={() => setPendingConfirm(null)}
         environments={wb.environments} collections={wb.collections} history={wb.history}
