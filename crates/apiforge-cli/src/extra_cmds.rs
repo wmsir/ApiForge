@@ -160,7 +160,13 @@ fn exec_nodes(nodes: Vec<Value>, col: Arc<CollectionFile>, mut state: FlowState)
                             cfg.password = interpolate_text(&cfg.password, &state.vars); cfg.database = interpolate_text(&cfg.database, &state.vars);
                             cfg.command = interpolate_text(&cfg.command, &state.vars);
                             match execute_db_query(cfg).await {
-                                Ok(res) => { if let Some(sv) = node.get("saveVar").and_then(Value::as_str).filter(|s| !s.trim().is_empty()) { upsert_env_var(&mut state.vars, sv, &res.raw_text, false); } if !res.ok { all_ok = false; } push_step(&mut state, (&id, &name, "DB"), None, res.duration_ms, &res.banner, (res.ok, res.error)); }
+                                Ok(res) => {
+                                    if let Some(sv) = node.get("saveVar").and_then(Value::as_str).filter(|s| !s.trim().is_empty()) {
+                                        upsert_env_var(&mut state.vars, sv, &res.raw_text, false);
+                                    }
+                                    if !res.ok { all_ok = false; }
+                                    push_step(&mut state, (&id, &name, "DB"), None, res.duration_ms, &res.banner, (res.ok, res.error));
+                                }
                                 Err(e) => { all_ok = false; push_step(&mut state, (&id, &name, "DB"), None, t0.elapsed().as_millis() as u64, "", (false, Some(e.to_string()))); }
                             }
                         }
