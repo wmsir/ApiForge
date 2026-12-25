@@ -61,7 +61,16 @@ export type AuthConfig =
     }
   | { type: "digest"; username: string; password: string; realm: string; algorithm: string }
   | { type: "hawk"; id: string; key: string; algorithm: string; ext: string }
-  | { type: "ntlm"; username: string; password: string; domain: string; workstation: string };
+  | { type: "ntlm"; username: string; password: string; domain: string; workstation: string }
+  | {
+      type: "oauth1";
+      consumerKey: string;
+      consumerSecret: string;
+      token: string;
+      tokenSecret: string;
+      signatureMethod: "HMAC-SHA1" | "HMAC-SHA256" | "PLAINTEXT";
+      realm: string;
+    };
 
 export interface OAuth2TokenRequest {
   tokenUrl: string;
@@ -80,6 +89,7 @@ export interface OAuth2TokenResponse {
   tokenType: string;
   expiresIn?: number | null;
   scope?: string | null;
+  refreshToken?: string | null;
 }
 
 export type BodyConfig =

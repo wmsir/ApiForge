@@ -10,6 +10,7 @@ import type { CollectionFile, EnvVariable } from "../../types/api";
 import type { FlowNode, FlowNodeType, FlowRunReport, FlowStepOutcome, SavedTestFlow } from "../../types/v028";
 import { executeTestFlow, formatFlowReportJunit, formatFlowReportMarkdown } from "../../utils/flowEngine";
 import { formatMs, statusBadgeClass } from "../../utils/format";
+import { FlowCanvasView } from "./FlowCanvasView";
 
 export interface TestFlowBuilderProps {
   dict: I18nDict;
@@ -90,6 +91,8 @@ export function TestFlowBuilder({ dict, locale, collection, envVariables, global
   const [running, setRunning] = useState(false);
   const [liveSteps, setLiveSteps] = useState<FlowStepOutcome[]>([]);
   const [report, setReport] = useState<FlowRunReport | null>(null);
+  const [viewMode, setViewMode] = useState<"tree" | "canvas">("tree");
+  const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null);
   const cancelRef = useRef(false);
 
   const loadFlows = useCallback(async () => {
@@ -253,20 +256,28 @@ export function TestFlowBuilder({ dict, locale, collection, envVariables, global
         </div>
       </div>
 
-      <div className="px-2.5 py-1.5 border-b border-slate-800 bg-slate-950/60 flex items-center gap-1.5 flex-wrap">
-        {NODE_META.map((m) => {
-          const Icon = m.icon;
-          return (
-            <button key={m.type} type="button" onClick={() => setFlow((f) => ({ ...f, nodes: [...f.nodes, makeNode(m.type, collection)] }))} className="h-7 px-2 rounded-md border border-slate-700 bg-slate-900 text-slate-200 hover:border-indigo-500/60 inline-flex items-center gap-1 cursor-pointer">
-              <Plus className="w-3 h-3 text-indigo-400" /><Icon className="w-3 h-3 opacity-80" /><span>{tr(dict, m.key, m.fb)}</span>
-            </button>
-          );
-        })}
+      <div className="px-2.5 py-1.5 border-b border-slate-800 bg-slate-950/60 flex items-center justify-between gap-2 flex-wrap">
+        <div className="flex items-center gap-1.5 flex-wrap">
+          {NODE_META.map((m) => {
+            const Icon = m.icon;
+            return (
+              <button key={m.type} type="button" onClick={() => setFlow((f) => ({ ...f, nodes: [...f.nodes, makeNode(m.type, collection)] }))} className="h-7 px-2 rounded-md border border-slate-700 bg-slate-900 text-slate-200 hover:border-indigo-500/60 inline-flex items-center gap-1 cursor-pointer">
+                <Plus className="w-3 h-3 text-indigo-400" /><Icon className="w-3 h-3 opacity-80" /><span>{tr(dict, m.key, m.fb)}</span>
+              </button>
+            );
+          })}
+        </div>
+        <div className="flex items-center gap-1 bg-slate-900 p-0.5 rounded-md border border-slate-800 text-[11px]">
+          <button type="button" onClick={() => setViewMode("tree")} className={`px-2 py-0.5 rounded cursor-pointer ${viewMode === "tree" ? "bg-indigo-500 text-white font-semibold" : "text-slate-400 hover:text-slate-100"}`}>{tr(dict, "flowViewTree", "Tree")}</button>
+          <button type="button" onClick={() => setViewMode("canvas")} className={`px-2 py-0.5 rounded cursor-pointer ${viewMode === "canvas" ? "bg-indigo-500 text-white font-semibold" : "text-slate-400 hover:text-slate-100"}`}>{tr(dict, "flowViewCanvas", "Canvas")}</button>
+        </div>
       </div>
 
       <div className="flex-1 grid grid-cols-1 lg:grid-cols-12 min-h-0 divide-y lg:divide-y-0 lg:divide-x divide-slate-800">
-        <div className="lg:col-span-7 overflow-y-auto p-3 space-y-2 bg-slate-950/30">
-          {flow.nodes.length === 0 ? (
+        <div className="lg:col-span-7 overflow-y-auto p-3 space-y-2 bg-slate-950/30 flex flex-col min-h-0">
+          {viewMode === "canvas" ? (
+            <FlowCanvasView dict={dict} nodes={flow.nodes} selectedNodeId={selectedNodeId} stepOutcomes={displaySteps} onSelectNode={(id) => { setSelectedNodeId(id); setViewMode("tree"); }} />
+          ) : flow.nodes.length === 0 ? (
             <div className="p-8 text-center text-slate-500 border border-dashed border-slate-800 rounded-xl">
               {tr(dict, "flowEmptyHint", "Add nodes from the palette above to orchestrate requests, branches, loops, scripts, and database checks.")}
             </div>

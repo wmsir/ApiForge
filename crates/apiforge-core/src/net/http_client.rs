@@ -14,10 +14,10 @@ use crate::net::auth_extra::{
     build_digest_auth_header, build_hawk_auth_header, build_ntlm_type1_header,
     build_ntlm_type3_header,
 };
+use crate::net::auth_oauth1::{build_oauth1_header, sign_jwt_with_alg, OAuth1Credentials};
 use crate::net::aws_sigv4::{sign_aws_sigv4, AwsSigV4Credentials};
 use crate::net::cookie_jar::{parse_response_cookies, CookieJar};
 use crate::net::extractors::evaluate_extractors_with_json;
-use crate::net::jwt_sign::sign_jwt_hs256;
 use crate::net::multipart::build_multipart_body;
 use crate::net::redact::{encode_basic_auth, now_ms, redact_header_map, redact_header_value};
 use crate::workspace::env::interpolate_request;
@@ -83,10 +83,10 @@ pub fn prepare_request(resolved: &HttpRequestSpec) -> Result<PreparedHttpRequest
                 qp.append_pair(key.trim(), value);
             }
         }
-        if let AuthConfig::JwtBearer { secret, payload, in_location, query_param, .. } = &resolved.auth {
+        if let AuthConfig::JwtBearer { secret, algorithm, payload, in_location, query_param, .. } = &resolved.auth {
             if in_location == "query" && !secret.trim().is_empty() {
                 let param = if query_param.trim().is_empty() { "token" } else { query_param.trim() };
-                qp.append_pair(param, &sign_jwt_hs256(secret, payload));
+                qp.append_pair(param, &sign_jwt_with_alg(algorithm, secret, payload, Some(now_ms() / 1000))?);
             }
         }
     }
@@ -123,10 +123,10 @@ pub fn prepare_request(resolved: &HttpRequestSpec) -> Result<PreparedHttpRequest
                 headers.insert(name, val);
             }
         }
-        AuthConfig::JwtBearer { secret, payload, header_prefix, in_location, .. }
+        AuthConfig::JwtBearer { secret, algorithm, payload, header_prefix, in_location, .. }
             if in_location != "query" && !secret.trim().is_empty() =>
         {
-            let jwt = sign_jwt_hs256(secret, payload);
+            let jwt = sign_jwt_with_alg(algorithm, secret, payload, Some(now_ms() / 1000))?;
             let formatted = if header_prefix.trim().is_empty() { jwt } else { format!("{} {jwt}", header_prefix.trim()) };
             if let Ok(val) = HeaderValue::from_str(&formatted) { headers.insert(AUTHORIZATION, val); }
         }
@@ -139,6 +139,13 @@ pub fn prepare_request(resolved: &HttpRequestSpec) -> Result<PreparedHttpRequest
             if let Ok(val) = HeaderValue::from_str(&build_ntlm_type1_header(domain, workstation)) {
                 headers.insert(AUTHORIZATION, val);
             }
+        }
+        AuthConfig::OAuth1 { consumer_key, consumer_secret, token, token_secret, signature_method, realm }
+            if !consumer_key.trim().is_empty() =>
+        {
+            let creds = OAuth1Credentials { consumer_key, consumer_secret, token, token_secret, signature_method, realm };
+            let hdr = build_oauth1_header(method.as_str(), &parsed_url, &creds)?;
+            if let Ok(val) = HeaderValue::from_str(&hdr) { headers.insert(AUTHORIZATION, val); }
         }
         _ => {}
     }
@@ -192,31 +199,17 @@ pub fn build_request(
     Ok(prepare_request(&resolved)?.to_builder(client))
 }
 
-pub async fn read_response_body_capped(
-    mut response: reqwest::Response,
-    max_bytes: usize,
-) -> Result<(Vec<u8>, bool), ApiForgeError> {
-    let hint = response
-        .content_length()
-        .map(|n| (n as usize).min(max_bytes).min(1024 * 1024))
-        .unwrap_or(0);
-    let mut buf = Vec::with_capacity(hint);
-    let mut truncated = false;
-
-    while let Some(chunk) = response
-        .chunk()
-        .await
-        .map_err(|e| ApiForgeError::Http(format!("failed reading response body: {e}")))?
-    {
+pub async fn read_response_body_capped(mut response: reqwest::Response, max_bytes: usize) -> Result<(Vec<u8>, bool), ApiForgeError> {
+    let hint = response.content_length().map(|n| (n as usize).min(max_bytes).min(1024 * 1024)).unwrap_or(0);
+    let (mut buf, mut truncated) = (Vec::with_capacity(hint), false);
+    while let Some(chunk) = response.chunk().await.map_err(|e| ApiForgeError::Http(format!("failed reading response body: {e}")))? {
         if buf.len().saturating_add(chunk.len()) > max_bytes {
-            let remaining = max_bytes.saturating_sub(buf.len());
-            buf.extend_from_slice(&chunk[..remaining]);
+            buf.extend_from_slice(&chunk[..max_bytes.saturating_sub(buf.len())]);
             truncated = true;
             break;
         }
         buf.extend_from_slice(&chunk);
     }
-
     Ok((buf, truncated))
 }
 

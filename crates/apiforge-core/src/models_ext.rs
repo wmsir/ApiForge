@@ -240,6 +240,23 @@ pub struct OAuth2TokenRequest {
     pub verify_tls: bool,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OAuth2RefreshRequest {
+    pub token_url: String,
+    #[serde(default)]
+    pub client_id: String,
+    #[serde(default)]
+    pub client_secret: String,
+    pub refresh_token: String,
+    #[serde(default)]
+    pub scope: String,
+    #[serde(default)]
+    pub env_variables: Vec<EnvVariable>,
+    #[serde(default = "default_true_ext")]
+    pub verify_tls: bool,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct OAuth2TokenResponse {
@@ -249,6 +266,8 @@ pub struct OAuth2TokenResponse {
     pub expires_in: Option<u64>,
     #[serde(default)]
     pub scope: Option<String>,
+    #[serde(default)]
+    pub refresh_token: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

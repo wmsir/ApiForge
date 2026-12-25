@@ -230,7 +230,8 @@ impl OAuth2PkceManager {
             .filter(|s| !s.is_empty()).unwrap_or("Bearer").to_string();
         let expires_in = json.get("expires_in").and_then(|v| v.as_u64().or_else(|| v.as_str().and_then(|s| s.parse().ok())));
         let scope = json.get("scope").and_then(Value::as_str).map(|s| s.trim().to_string()).filter(|s| !s.is_empty());
-        Ok(OAuth2TokenResponse { access_token, token_type, expires_in, scope })
+        let refresh_token = json.get("refresh_token").and_then(Value::as_str).map(|s| s.trim().to_string()).filter(|s| !s.is_empty());
+        Ok(OAuth2TokenResponse { access_token, token_type, expires_in, scope, refresh_token })
     }
 
     pub fn cancel(&self, session_id: &str) {

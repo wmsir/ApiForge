@@ -22,6 +22,10 @@ pub struct ClientCertConfig {
     pub key_pem_path: String,
     #[serde(default)]
     pub ca_pem_path: String,
+    #[serde(default)]
+    pub p12_path: String,
+    #[serde(default)]
+    pub p12_passphrase: String,
     #[serde(default = "default_true")]
     pub enabled: bool,
 }
@@ -101,16 +105,32 @@ fn read_validated_pem(path_str: &str, label: &str) -> Result<Vec<u8>, ApiForgeEr
     Ok(bytes)
 }
 
-/// Builds an HTTP client configured with a PEM client identity and optional custom root CA.
+/// Builds an HTTP client configured with a PEM or PKCS#12 client identity and optional custom root CA.
 pub fn build_mtls_client(
     cert: &ClientCertConfig, follow_redirects: bool, verify_tls: bool,
 ) -> Result<Client, ApiForgeError> {
-    let cert_pem = read_validated_pem(&cert.cert_pem_path, "client certificate PEM")?;
-    let key_pem = read_validated_pem(&cert.key_pem_path, "client private key PEM")?;
-    let mut combined = Vec::with_capacity(cert_pem.len() + key_pem.len() + 1);
-    combined.extend_from_slice(&cert_pem);
-    combined.push(b'\n');
-    combined.extend_from_slice(&key_pem);
+    build_mtls_client_inner(cert, follow_redirects, verify_tls, false)
+}
+
+/// Builds a direct (`no_proxy`) mTLS HTTP client for the MITM proxy to prevent proxy loops.
+pub fn build_mtls_proxy_client(cert: &ClientCertConfig) -> Result<Client, ApiForgeError> {
+    build_mtls_client_inner(cert, true, true, true)
+}
+
+fn build_mtls_client_inner(
+    cert: &ClientCertConfig, follow_redirects: bool, verify_tls: bool, no_proxy: bool,
+) -> Result<Client, ApiForgeError> {
+    let combined = if !cert.p12_path.trim().is_empty() {
+        crate::net::p12_loader::load_pkcs12_as_pem(Path::new(cert.p12_path.trim()), &cert.p12_passphrase)?
+    } else {
+        let cert_pem = read_validated_pem(&cert.cert_pem_path, "client certificate PEM")?;
+        let key_pem = read_validated_pem(&cert.key_pem_path, "client private key PEM")?;
+        let mut buf = Vec::with_capacity(cert_pem.len() + key_pem.len() + 1);
+        buf.extend_from_slice(&cert_pem);
+        buf.push(b'\n');
+        buf.extend_from_slice(&key_pem);
+        buf
+    };
 
     let identity = Identity::from_pem(&combined)
         .map_err(|e| ApiForgeError::InvalidInput(format!("invalid client PEM identity: {e}")))?;
@@ -121,6 +141,7 @@ pub fn build_mtls_client(
         .pool_idle_timeout(POOL_IDLE_TIMEOUT)
         .user_agent(concat!("ApiForge/", env!("CARGO_PKG_VERSION")))
         .identity(identity);
+    if no_proxy { builder = builder.no_proxy(); }
 
     if !cert.ca_pem_path.trim().is_empty() {
         let ca_pem = read_validated_pem(&cert.ca_pem_path, "custom CA PEM")?;
@@ -144,7 +165,8 @@ mod tests {
     fn mk_cert(id: &str, pattern: &str, enabled: bool) -> ClientCertConfig {
         ClientCertConfig {
             id: id.into(), label: id.into(), host_pattern: pattern.into(),
-            cert_pem_path: String::new(), key_pem_path: String::new(), ca_pem_path: String::new(), enabled,
+            cert_pem_path: String::new(), key_pem_path: String::new(), ca_pem_path: String::new(),
+            p12_path: String::new(), p12_passphrase: String::new(), enabled,
         }
     }
 

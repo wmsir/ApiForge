@@ -3,6 +3,7 @@ import { useState } from "react";
 import type { I18nDict } from "../../i18n";
 import { extractErrorMessage, fetchOAuth2Token } from "../../services/tauriBridge";
 import type { EnvVariable, OAuth2TokenRequest } from "../../types/api";
+import { OAuth2RefreshBar } from "./OAuth1AndRefreshFields";
 
 interface OAuth2TokenPanelProps {
   dict: I18nDict;
@@ -172,6 +173,16 @@ export function OAuth2TokenPanel({
           <span>{busy ? dict.oauth2Fetching : dict.oauth2FetchToken}</span>
         </button>
       </div>
+
+      <OAuth2RefreshBar
+        dict={dict}
+        tokenUrl={tokenUrl}
+        clientId={clientId}
+        clientSecret={clientSecret}
+        verifyTls={verifyTls}
+        onApplyToken={onApplyToken}
+        onNotify={onNotify}
+      />
     </div>
   );
 }

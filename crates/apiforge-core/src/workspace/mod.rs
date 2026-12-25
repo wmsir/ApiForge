@@ -6,6 +6,7 @@ pub mod export;
 mod export_http_file;
 mod export_openapi;
 mod export_postman;
+pub mod git_ops;
 pub mod import;
 mod import_har;
 mod import_http_file;

@@ -224,6 +224,7 @@ pub(crate) async fn dispatch_protocol_command(
             let mut next = state.settings.get();
             next.client_certs = a.certs;
             let saved = state.settings.save(next)?;
+            state.proxy.set_client_certs(saved.client_certs.clone());
             to_val(saved.client_certs)
         })()),
         _ => None,

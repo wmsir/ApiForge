@@ -161,6 +161,8 @@ function prepareRequest(req: HttpRequestSpec, vars: EnvVariable[], maskSecrets: 
     headers.push({ key: "Authorization", value: `Hawk id="${resolved.auth.id}", mac="<HAWK_SIGNED_AT_RUNTIME>"`, enabled: true });
   } else if (resolved.auth.type === "ntlm") {
     headers.push({ key: "Authorization", value: `NTLM <NEGOTIATE_FOR_${resolved.auth.username || "USER"}>`, enabled: true });
+  } else if (resolved.auth.type === "oauth1") {
+    headers.push({ key: "Authorization", value: `OAuth oauth_consumer_key="${resolved.auth.consumerKey}", oauth_signature_method="${resolved.auth.signatureMethod}", oauth_signature="<SIGNED_AT_RUNTIME>"`, enabled: true });
   }
 
   let bodyText = "";

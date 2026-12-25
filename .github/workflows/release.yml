@@ -149,6 +149,9 @@ jobs:
           Copy-Item "$base/nsis/*.exe" "dist-release/"
           Get-ChildItem "$base/nsis" -Filter "*.sig" -ErrorAction SilentlyContinue | ForEach-Object { Copy-Item $_.FullName "dist-release/" }
           Copy-Item "$base/msi/*.msi" "dist-release/"
+          cargo build --release -p apiforge-cli --target x86_64-pc-windows-msvc
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Copy-Item "target/x86_64-pc-windows-msvc/release/apiforge-cli.exe" "dist-release/ApiForge_CLI_${env:VERSION}_windows-x64.exe"
           Get-ChildItem dist-release
 
       - name: Build macOS arm64 & x64 bundles
@@ -185,6 +188,8 @@ jobs:
             else
               tar -C "$base/macos" -czf "dist-release/ApiForge_${VERSION}_${arch}.app.tar.gz" "ApiForge.app"
             fi
+            cargo build --release -p apiforge-cli --target "$target"
+            cp "target/${target}/release/apiforge-cli" "dist-release/ApiForge_CLI_${VERSION}_macos-${arch}"
           done
           ls -lh dist-release
 
@@ -219,6 +224,8 @@ jobs:
           if [ -f "${apps[0]}.sig" ]; then
             cp "${apps[0]}.sig" "dist-release/ApiForge_${VERSION}_amd64.AppImage.sig"
           fi
+          cargo build --release -p apiforge-cli --target x86_64-unknown-linux-gnu
+          cp "target/x86_64-unknown-linux-gnu/release/apiforge-cli" "dist-release/ApiForge_CLI_${VERSION}_linux-amd64"
           ls -lh dist-release
 
       - uses: actions/upload-artifact@v4

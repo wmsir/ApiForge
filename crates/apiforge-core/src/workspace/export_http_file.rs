@@ -114,6 +114,9 @@ pub(crate) fn export_http_file(col: &CollectionFile, mask_secrets: bool) -> Stri
             AuthConfig::Ntlm { username, domain, .. } => {
                 out.push_str(&format!("# Auth: NTLM ({domain}\\{username})\n"));
             }
+            AuthConfig::OAuth1 { consumer_key, signature_method, .. } => {
+                out.push_str(&format!("# Auth: OAuth 1.0a ({signature_method}, consumerKey={consumer_key})\n"));
+            }
             _ => {}
         }
 

@@ -29,6 +29,7 @@ use crate::net::proxy_tunnel::{write_simple_response, ProxyContext};
 use crate::net::redact::sanitize_header_value;
 use crate::net::reverse_proxy::ReverseProxyManager;
 use crate::net::sys_proxy::SystemProxyGuard;
+use crate::net::tls_certs::ClientCertConfig;
 use crate::settings::default_proxy_exclude_hosts;
 
 const MAX_PROXY_CONNS: usize = 64;
@@ -51,6 +52,7 @@ pub struct ProxyService {
     ca: Arc<ProxyCaManager>,
     breakpoints: Arc<BreakpointManager>,
     scripts: Arc<ProxyScriptManager>,
+    client_certs: Arc<RwLock<Vec<ClientCertConfig>>>,
     reverse_proxy: Arc<ReverseProxyManager>,
     sys_proxy: SystemProxyGuard,
     last_entry_cb: Mutex<Option<EntryCallback>>,
@@ -72,6 +74,7 @@ impl ProxyService {
             rules: Arc::new(RwLock::new(loaded_rules)),
             breakpoints: Arc::new(BreakpointManager::default()),
             scripts: Arc::new(ProxyScriptManager::default()),
+            client_certs: Arc::new(RwLock::new(Vec::new())),
             reverse_proxy: Arc::new(ReverseProxyManager::default()),
             sys_proxy: SystemProxyGuard::default(),
             last_entry_cb: Mutex::new(None),
@@ -80,6 +83,10 @@ impl ProxyService {
 
     pub fn set_exclude_hosts(&self, hosts: Vec<String>) {
         if let Ok(mut guard) = self.exclude_hosts.write() { *guard = hosts; }
+    }
+
+    pub fn set_client_certs(&self, certs: Vec<ClientCertConfig>) {
+        if let Ok(mut guard) = self.client_certs.write() { *guard = certs; }
     }
 
     pub fn exclude_hosts(&self) -> Vec<String> {
@@ -162,6 +169,7 @@ impl ProxyService {
             ca: Arc::clone(&self.ca),
             breakpoints: Arc::clone(&self.breakpoints),
             scripts: Arc::clone(&self.scripts),
+            client_certs: Arc::clone(&self.client_certs),
             mitm_enabled,
             callback: cb,
         }))

@@ -1,9 +1,11 @@
-import { CheckCircle2, Minimize2, Sparkles, Wand2, XCircle } from "lucide-react";
-import { useMemo } from "react";
+import { CheckCircle2, FileCode2, Minimize2, Sparkles, Wand2, XCircle } from "lucide-react";
+import { useEffect, useMemo, useState } from "react";
 import type { I18nDict } from "../../i18n";
-import type { BodyConfig, HttpRequestSpec } from "../../types/api";
+import { listWorkspaceAssets } from "../../services/v028Bridge";
+import type { BodyConfig, HttpRequestSpec, JsonSchemaModel } from "../../types/api";
 import { RAW_CONTENT_TYPES } from "../../utils/httpHeadersCatalog";
 import { generateSmartMockJson } from "../../utils/jsonFaker";
+import { generateMockFromSchema } from "../../utils/schemaValidator";
 import { KeyValueEditor } from "../KeyValueEditor";
 import { MultipartEditor } from "./MultipartEditor";
 
@@ -15,6 +17,11 @@ interface BodyEditorProps {
 }
 
 export function BodyEditor({ dict, request, onChange, onNotify }: BodyEditorProps) {
+  const [schemas, setSchemas] = useState<JsonSchemaModel[]>([]);
+  useEffect(() => {
+    void listWorkspaceAssets<JsonSchemaModel>("schemas").then(setSchemas).catch(() => undefined);
+  }, []);
+
   const setBodyMode = (mode: BodyConfig["mode"]) => {
     if (mode === "none") onChange({ ...request, body: { mode: "none" } });
     else if (mode === "json") onChange({ ...request, body: { mode: "json", content: "{\n  \n}" } });
@@ -56,6 +63,19 @@ export function BodyEditor({ dict, request, onChange, onNotify }: BodyEditorProp
     }
   };
 
+  const handleApplySchema = (schemaId: string) => {
+    if (body.mode !== "json" || !schemaId) return;
+    const found = schemas.find((s) => s.id === schemaId);
+    if (!found) return;
+    try {
+      const mock = generateMockFromSchema(found.schema);
+      onChange({ ...request, body: { mode: "json", content: mock } });
+      onNotify?.(`${(dict as Record<string, string>).bodySchemaApplied || "Filled from Schema"}: ${found.name}`);
+    } catch {
+      onNotify?.(dict.jsonInvalid);
+    }
+  };
+
   return (
     <div className="space-y-2.5 h-full flex flex-col">
       <div className="flex items-center justify-between gap-2 flex-wrap">
@@ -89,6 +109,26 @@ export function BodyEditor({ dict, request, onChange, onNotify }: BodyEditorProp
                 {jsonValidation.valid ? <CheckCircle2 className="w-3 h-3" /> : <XCircle className="w-3 h-3" />}
                 <span>{jsonValidation.valid ? dict.jsonValid : dict.jsonInvalid}</span>
               </span>
+            )}
+            {schemas.length > 0 && (
+              <label className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded border border-slate-700 bg-slate-950 text-[11px] text-slate-300">
+                <FileCode2 className="w-3 h-3 text-indigo-400 shrink-0" />
+                <select
+                  aria-label={(dict as Record<string, string>).bodyPickSchema || "Fill from Schema ($ref)"}
+                  value=""
+                  onChange={(e) => handleApplySchema(e.target.value)}
+                  className="bg-transparent text-[11px] text-indigo-300 outline-none cursor-pointer max-w-32"
+                >
+                  <option value="" className="bg-slate-900">
+                    {(dict as Record<string, string>).bodyPickSchema || "$ref / Schema"}
+                  </option>
+                  {schemas.map((s) => (
+                    <option key={s.id} value={s.id} className="bg-slate-900 text-slate-100">
+                      {s.name}
+                    </option>
+                  ))}
+                </select>
+              </label>
             )}
             <button
               type="button"

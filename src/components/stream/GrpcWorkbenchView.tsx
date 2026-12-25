@@ -1,13 +1,16 @@
 import {
-  FileCode2, Play, Radio, RefreshCw, Save, Trash2, Upload,
+  FileCode2, Play, Radio, RefreshCw, Save, Send, Square, Trash2, Upload,
 } from "lucide-react";
-import { type ChangeEvent, useEffect, useState } from "react";
+import { type ChangeEvent, useEffect, useRef, useState } from "react";
 import type { I18nDict } from "../../i18n";
 import { grpcInvokeUnary, grpcParseProto } from "../../services/protocolBridge";
 import { extractErrorMessage } from "../../services/tauriBridge";
 import {
   deleteWorkspaceAsset, grpcInvokeStream, grpcReflectServices, listWorkspaceAssets, saveWorkspaceAsset,
 } from "../../services/v028Bridge";
+import {
+  grpcStreamClose, grpcStreamHalfClose, grpcStreamOpen, grpcStreamSend,
+} from "../../services/v029Bridge";
 import type { EnvVariable, KeyValueItem } from "../../types/api";
 import type { GrpcInvokeResponse, ProtoSchema } from "../../types/protocols";
 import type { GrpcStreamFrame, SavedGrpcSpec } from "../../types/v028";
@@ -61,9 +64,13 @@ export function GrpcWorkbenchView({ dict, envVariables, onNotify }: GrpcWorkbenc
   const [respTab, setRespTab] = useState<"json" | "frames" | "trailers" | "hex">("json");
   const [savedList, setSavedList] = useState<SavedGrpcSpec[]>([]);
   const [activeSavedId, setActiveSavedId] = useState("");
+  const [bidiSessionId, setBidiSessionId] = useState<string | null>(null);
+  const [bidiHalfClosed, setBidiHalfClosed] = useState(false);
+  const bidiRef = useRef<string | null>(null);
 
   useEffect(() => {
     void listWorkspaceAssets<SavedGrpcSpec>("grpc").then(setSavedList).catch(() => undefined);
+    return () => { if (bidiRef.current) void grpcStreamClose(bidiRef.current); };
   }, []);
 
   const activeService = schema?.services.find((s) => s.name === serviceName) ?? null;
@@ -145,6 +152,35 @@ export function GrpcWorkbenchView({ dict, envVariables, onNotify }: GrpcWorkbenc
       }
     } catch (err) { onNotify(extractErrorMessage(err)); }
     finally { setInvoking(false); }
+  };
+
+  const handleBidiOpen = async () => {
+    if (!endpoint.trim() || !serviceName || !methodName || bidiSessionId) return;
+    setStreamFrames([]); setRespTab("frames");
+    try {
+      const fullService = schema?.package ? `${schema.package}.${serviceName}` : serviceName;
+      const resolvedMeta = metadata.map((m) => ({ ...m, key: interpolateTemplate(m.key, envVariables), value: interpolateTemplate(m.value, envVariables) }));
+      const sid = await grpcStreamOpen(
+        { endpoint: interpolateTemplate(endpoint.trim(), envVariables), protoSource, protoImports, serviceName: fullService, methodName, metadata: resolvedMeta, verifyTls: true },
+        (frame) => setStreamFrames((prev) => [...prev, frame])
+      );
+      bidiRef.current = sid; setBidiSessionId(sid); setBidiHalfClosed(false);
+      onNotify(tr(dict, "grpcBidiOpened", "Bidirectional gRPC stream opened"));
+    } catch (err) { onNotify(extractErrorMessage(err)); }
+  };
+  const handleBidiSend = async () => {
+    if (!bidiSessionId) return;
+    try { await grpcStreamSend({ sessionId: bidiSessionId, messageJson: interpolateTemplate(requestJson, envVariables) }); onNotify(tr(dict, "grpcBidiSent", "Message pushed to gRPC stream")); }
+    catch (err) { onNotify(extractErrorMessage(err)); }
+  };
+  const handleBidiHalfClose = async () => {
+    if (!bidiSessionId) return;
+    try { await grpcStreamHalfClose(bidiSessionId); setBidiHalfClosed(true); } catch (err) { onNotify(extractErrorMessage(err)); }
+  };
+  const handleBidiClose = async () => {
+    if (!bidiSessionId) return;
+    const sid = bidiSessionId; bidiRef.current = null; setBidiSessionId(null); setBidiHalfClosed(false);
+    await grpcStreamClose(sid).catch(() => undefined);
   };
 
   const handleSavePreset = async () => {
@@ -241,9 +277,22 @@ export function GrpcWorkbenchView({ dict, envVariables, onNotify }: GrpcWorkbenc
             </div>
           </div>
           <textarea value={protoSource} onChange={(e) => setProtoSource(e.target.value)} rows={7} spellCheck={false} className="w-full p-2.5 text-xs font-mono rounded-lg border border-slate-700 bg-slate-950 text-slate-100 outline-none focus:border-indigo-500 resize-y" />
-          <div className="flex items-center justify-between">
+          <div className="flex items-center justify-between gap-2 flex-wrap">
             <span className="text-xs font-medium text-slate-300">{tr(dict, "grpcRequestJson", "Request JSON")}</span>
-            <button type="button" onClick={() => { try { setRequestJson(JSON.stringify(JSON.parse(requestJson), null, 2)); } catch { onNotify(dict.jsonInvalid); } }} className="px-2 py-0.5 text-[11px] rounded border border-slate-700 text-slate-300 hover:text-slate-100 cursor-pointer">{dict.beautifyJson}</button>
+            <div className="flex items-center gap-1.5 flex-wrap">
+              {!bidiSessionId ? (
+                <button type="button" disabled={!serviceName || !methodName} onClick={() => void handleBidiOpen()} className="px-2 py-0.5 text-[11px] rounded border border-emerald-500/40 bg-emerald-950/60 text-emerald-300 hover:bg-emerald-600 hover:text-white disabled:opacity-40 inline-flex items-center gap-1 cursor-pointer">
+                  <Radio className="w-3 h-3" /><span>{tr(dict, "grpcBidiOpen", "Open Bidi")}</span>
+                </button>
+              ) : (
+                <>
+                  <button type="button" disabled={bidiHalfClosed} onClick={() => void handleBidiSend()} className="px-2 py-0.5 text-[11px] rounded bg-indigo-500 hover:bg-indigo-600 disabled:opacity-40 text-white inline-flex items-center gap-1 cursor-pointer"><Send className="w-3 h-3" /><span>{tr(dict, "grpcBidiSend", "Push Msg")}</span></button>
+                  <button type="button" disabled={bidiHalfClosed} onClick={() => void handleBidiHalfClose()} className="px-2 py-0.5 text-[11px] rounded border border-amber-500/40 bg-amber-950/60 text-amber-300 disabled:opacity-40 cursor-pointer">{tr(dict, "grpcBidiHalfClose", "Half-Close")}</button>
+                  <button type="button" onClick={() => void handleBidiClose()} className="px-2 py-0.5 text-[11px] rounded border border-rose-500/40 bg-rose-950/60 text-rose-300 inline-flex items-center gap-1 cursor-pointer"><Square className="w-3 h-3" /><span>{tr(dict, "grpcBidiClose", "Close")}</span></button>
+                </>
+              )}
+              <button type="button" onClick={() => { try { setRequestJson(JSON.stringify(JSON.parse(requestJson), null, 2)); } catch { onNotify(dict.jsonInvalid); } }} className="px-2 py-0.5 text-[11px] rounded border border-slate-700 text-slate-300 hover:text-slate-100 cursor-pointer">{dict.beautifyJson}</button>
+            </div>
           </div>
           <textarea value={requestJson} onChange={(e) => setRequestJson(e.target.value)} rows={6} spellCheck={false} className="flex-1 min-h-24 w-full p-2.5 text-xs font-mono rounded-lg border border-slate-700 bg-slate-950 text-slate-100 outline-none focus:border-indigo-500" />
         </div>

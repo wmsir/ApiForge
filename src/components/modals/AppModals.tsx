@@ -17,6 +17,7 @@ import { CookieJarModal } from "./CookieJarModal";
 import { DevToolsModal, type DevToolsTab } from "./DevToolsModal";
 import { EnvModal } from "./EnvModal";
 import { ExportModal } from "./ExportModal";
+import { GitSyncModal } from "./GitSyncModal";
 import { ImportModal } from "./ImportModal";
 import { LicenseModal } from "./LicenseModal";
 import { SettingsModal } from "./SettingsModal";
@@ -51,6 +52,9 @@ interface AppModalsProps {
   onClosePalette: () => void;
   showShortcuts: boolean;
   onCloseShortcuts: () => void;
+  showGitSync: boolean;
+  onCloseGitSync: () => void;
+  onRefreshWorkspace: () => Promise<void>;
   devTools: DevToolsModalState | null;
   onCloseDevTools: () => void;
   pendingConfirm: ConfirmDialogState | null;
@@ -173,6 +177,14 @@ export function AppModals(p: AppModalsProps) {
         />
       )}
       {p.showShortcuts && <ShortcutsModal dict={p.dict} onClose={p.onCloseShortcuts} />}
+      {p.showGitSync && (
+        <GitSyncModal
+          dict={p.dict}
+          onRefreshWorkspace={p.onRefreshWorkspace}
+          onNotify={p.onNotify}
+          onClose={p.onCloseGitSync}
+        />
+      )}
       {p.devTools && (
         <DevToolsModal
           dict={p.dict}

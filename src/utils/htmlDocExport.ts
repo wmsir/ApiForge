@@ -50,6 +50,7 @@ function maskAuth(auth: AuthConfig, envVars: EnvVariable[], maskSecrets: boolean
     case "digest": return `Digest Auth (${auth.algorithm}, user: ${sanitizeText(auth.username, envVars, maskSecrets)})`;
     case "hawk": return `Hawk Auth (${auth.algorithm}, id: ${sanitizeText(auth.id, envVars, maskSecrets)})`;
     case "ntlm": return `NTLM Auth (domain: ${auth.domain}, user: ${sanitizeText(auth.username, envVars, maskSecrets)})`;
+    case "oauth1": return `OAuth 1.0a (${auth.signatureMethod}, consumerKey: ${sanitizeText(auth.consumerKey, envVars, maskSecrets)})`;
   }
 }
 

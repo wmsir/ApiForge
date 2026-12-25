@@ -1,4 +1,5 @@
 import type { RefObject } from "react";
+import type { UseMonitorSchedulerResult } from "../hooks/useMonitorScheduler";
 import type { useWorkbenchState } from "../hooks/useWorkbenchState";
 import type { I18nDict, Locale } from "../i18n";
 import type { CollectionFile, HttpRequestSpec } from "../types/api";
@@ -14,6 +15,7 @@ interface AppWorkspaceAreaProps {
   dict: I18nDict;
   locale: Locale;
   wb: WorkbenchApi;
+  monitorScheduler: UseMonitorSchedulerResult;
   sidebarWidthPx: number;
   sidebarDragging: boolean;
   sidebarCollapsed: boolean;
@@ -36,6 +38,7 @@ interface AppWorkspaceAreaProps {
   onInspectJwt: (token: string) => void;
   onOpenTypeGen: (jsonBody: string) => void;
   onOpenDevTools: () => void;
+  onOpenGitSync: () => void;
   onOpenShortcuts: () => void;
   onOpenSettings: () => void;
   onCopyCurl: () => Promise<boolean>;
@@ -54,6 +57,7 @@ export function AppWorkspaceArea(p: AppWorkspaceAreaProps) {
           onModeChange={wb.setMode}
           license={wb.license}
           onOpenDevTools={p.onOpenDevTools}
+          onOpenGitSync={p.onOpenGitSync}
           onOpenShortcuts={p.onOpenShortcuts}
           onOpenSettings={p.onOpenSettings}
         />
@@ -104,6 +108,7 @@ export function AppWorkspaceArea(p: AppWorkspaceAreaProps) {
             dict={dict}
             locale={locale}
             wb={wb}
+            monitorScheduler={p.monitorScheduler}
             onCloseTab={p.onCloseTab}
             onOpenCookieJar={p.onOpenCookieJar}
             onOpenEnvModal={p.onOpenEnvModal}
@@ -135,6 +140,7 @@ export function AppWorkspaceArea(p: AppWorkspaceAreaProps) {
         onOpenCookieJar={p.onOpenCookieJar}
         workspacePath={wb.workspacePath}
         onChooseWorkspace={() => void wb.chooseWorkspace()}
+        onOpenGitSync={p.onOpenGitSync}
         activeEnvName={wb.activeEnvName}
         globalsCount={wb.globalVars.length}
         onOpenEnvModal={p.onOpenEnvModal}

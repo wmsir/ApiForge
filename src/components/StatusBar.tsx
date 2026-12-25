@@ -1,4 +1,4 @@
-import { Cookie, FolderOpen, Keyboard, PanelLeft, Terminal, Wrench } from "lucide-react";
+import { Cookie, FolderOpen, GitBranch, Keyboard, PanelLeft, Terminal, Wrench } from "lucide-react";
 import type { I18nDict } from "../i18n";
 
 interface StatusBarProps {
@@ -11,6 +11,7 @@ interface StatusBarProps {
   onOpenCookieJar: () => void;
   workspacePath: string;
   onChooseWorkspace: () => void;
+  onOpenGitSync: () => void;
   activeEnvName: string;
   globalsCount: number;
   onOpenEnvModal: () => void;
@@ -31,6 +32,7 @@ export function StatusBar({
   onOpenCookieJar,
   workspacePath,
   onChooseWorkspace,
+  onOpenGitSync,
   activeEnvName,
   globalsCount,
   onOpenEnvModal,
@@ -38,7 +40,7 @@ export function StatusBar({
   onToggleSidebar,
   onOpenDevTools,
   onOpenShortcuts,
-  appVersion = "0.2.8",
+  appVersion = "0.2.9",
 }: StatusBarProps) {
   return (
     <footer className="h-7 shrink-0 border-t border-slate-800 bg-slate-900 px-2.5 flex items-center justify-between gap-2 text-[11px] text-slate-400 select-none">
@@ -78,6 +80,16 @@ export function StatusBar({
           <Cookie className="w-3 h-3 text-amber-400" />
           <span>{dict.cookieJarButton}</span>
           {cookieCount > 0 && <span className="font-mono text-indigo-400">({cookieCount})</span>}
+        </button>
+
+        <button
+          type="button"
+          onClick={onOpenGitSync}
+          title={(dict as Record<string, string>).gitSyncTitle || "Git Sync"}
+          className="px-1.5 py-0.5 rounded hover:bg-slate-800 hover:text-emerald-300 flex items-center gap-1 cursor-pointer"
+        >
+          <GitBranch className="w-3 h-3 text-emerald-400 shrink-0" />
+          <span className="hidden sm:inline">Git</span>
         </button>
 
         <button

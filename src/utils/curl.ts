@@ -303,6 +303,8 @@ export function buildCurlClient(
   } else if (resolved.auth.type === "ntlm") {
     const u = resolved.auth.domain.trim() ? `${resolved.auth.domain.trim()}\\${resolved.auth.username}` : resolved.auth.username;
     parts.push("--ntlm", "-u", shellQuote(`${u}:${maskSecrets ? "[REDACTED]" : resolved.auth.password}`));
+  } else if (resolved.auth.type === "oauth1") {
+    parts.push("-H", shellQuote(`Authorization: OAuth oauth_consumer_key="${resolved.auth.consumerKey}", oauth_signature_method="${resolved.auth.signatureMethod}", oauth_signature="<SIGNED_AT_RUNTIME>"`));
   }
 
   if (resolved.body.mode === "json") {

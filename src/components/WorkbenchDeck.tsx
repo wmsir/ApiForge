@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import type { UseMonitorSchedulerResult } from "../hooks/useMonitorScheduler";
 import type { I18nDict, Locale } from "../i18n";
 import type { useWorkbenchState } from "../hooks/useWorkbenchState";
 import type { WorkbenchMode } from "../types/api";
@@ -16,6 +17,7 @@ interface WorkbenchDeckProps {
   dict: I18nDict;
   locale: Locale;
   wb: WorkbenchApi;
+  monitorScheduler: UseMonitorSchedulerResult;
   onCloseTab: (tabId: string) => void;
   onOpenCookieJar: () => void;
   onOpenEnvModal: () => void;
@@ -32,6 +34,7 @@ export function WorkbenchDeck({
   dict,
   locale,
   wb,
+  monitorScheduler,
   onCloseTab,
   onOpenCookieJar,
   onOpenEnvModal,
@@ -105,6 +108,7 @@ export function WorkbenchDeck({
             activeCollectionId={wb.activeCollectionId}
             envVariables={wb.activeEnvVars}
             globalVars={wb.globalVars}
+            monitorScheduler={monitorScheduler}
             onRefreshEnvs={wb.refreshEnvironments}
             onNotify={wb.notify}
           />

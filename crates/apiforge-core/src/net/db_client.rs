@@ -9,6 +9,7 @@ use crate::error::ApiForgeError;
 
 const MAX_RESP_BYTES: usize = 4 * 1024 * 1024;
 fn default_timeout_ms() -> u64 { 10_000 }
+fn default_true() -> bool { true }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -27,6 +28,10 @@ pub struct DbQueryRequest {
     pub command: String,
     #[serde(default = "default_timeout_ms")]
     pub timeout_ms: u64,
+    #[serde(default)]
+    pub use_tls: bool,
+    #[serde(default = "default_true")]
+    pub verify_tls: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -177,6 +182,8 @@ pub async fn execute_db_query(req: DbQueryRequest) -> Result<DbQueryResponse, Ap
         "redis" => execute_redis(&req, if req.port == 0 { 6379 } else { req.port }, timeout, started).await,
         "mysql" => crate::net::db_mysql::execute_mysql_query(&req, if req.port == 0 { 3306 } else { req.port }, timeout, started).await,
         "postgres" | "postgresql" => crate::net::db_postgres::execute_postgres_query(&req, if req.port == 0 { 5432 } else { req.port }, timeout, started).await,
+        "mongodb" | "mongo" => crate::net::extra_protocols::execute_mongodb_cmd(&req, if req.port == 0 { 27017 } else { req.port }, timeout, started).await,
+        "kafka" => crate::net::extra_protocols::probe_kafka_broker(&req, if req.port == 0 { 9092 } else { req.port }, timeout, started).await,
         _ => Err(ApiForgeError::InvalidInput(format!("unsupported database engine: {engine}"))),
     }
 }
@@ -209,7 +216,8 @@ mod tests {
         });
         let resp = execute_db_query(DbQueryRequest {
             engine: "redis".into(), host: "127.0.0.1".into(), port: r_port, username: String::new(),
-            password: "secret".into(), database: String::new(), command: "HGETALL app".into(), timeout_ms: 3000,
+            password: "secret".into(), database: String::new(), command: "HGETALL app".into(),
+            timeout_ms: 3000, use_tls: false, verify_tls: true,
         }).await.expect("redis");
         assert!(resp.ok && resp.result == json!(["name", "ApiForge"]));
     }

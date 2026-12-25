@@ -2,15 +2,20 @@ use tauri::ipc::Channel;
 use tauri::State;
 
 use crate::error::ApiForgeError;
-use crate::models::OAuth2TokenResponse;
+use crate::models::{OAuth2RefreshRequest, OAuth2TokenResponse};
 use crate::net::db_client::{execute_db_query, DbQueryRequest, DbQueryResponse};
+use crate::net::extra_protocols::{
+    execute_mqtt_action as core_mqtt_action, MqttActionRequest, MqttActionResponse,
+};
 use crate::net::grpc_advanced::{
     grpc_reflect_services as reflect_grpc_services, invoke_grpc_stream, GrpcReflectRequest,
     GrpcStreamFrame, GrpcStreamRequest,
 };
+use crate::net::grpc_bidi::{GrpcBidiOpenRequest, GrpcBidiSendRequest};
 use crate::net::grpc_client::{
     invoke_grpc_unary, parse_proto, GrpcInvokeRequest, GrpcInvokeResponse,
 };
+use crate::net::oauth2::refresh_oauth2_token as core_refresh_oauth2_token;
 use crate::net::oauth2_pkce::{
     OAuth2PkceCompleteRequest, OAuth2PkceStart, OAuth2PkceStartRequest,
 };
@@ -19,6 +24,11 @@ use crate::net::socket_client::{SocketConnectRequest, SocketFrame, SocketSendReq
 use crate::net::tls_certs::ClientCertConfig;
 use crate::state::AppState;
 use crate::workspace::assets_store::{delete_asset, list_assets, save_asset};
+use crate::workspace::git_ops::{
+    git_workspace_commit as core_git_commit, git_workspace_diff as core_git_diff,
+    git_workspace_status as core_git_status, git_workspace_sync as core_git_sync,
+    GitStatusSummary,
+};
 
 #[tauri::command]
 pub fn grpc_parse_proto(proto_source: String) -> ProtoSchema {
@@ -140,5 +150,60 @@ pub fn save_client_certs(
     let mut next = state.settings.get();
     next.client_certs = certs;
     let saved = state.settings.save(next)?;
+    state.proxy.set_client_certs(saved.client_certs.clone());
     Ok(saved.client_certs)
+}
+
+#[tauri::command]
+pub async fn grpc_stream_open(
+    state: State<'_, AppState>,
+    request: GrpcBidiOpenRequest,
+    on_frame: Channel<GrpcStreamFrame>,
+) -> Result<String, ApiForgeError> {
+    state.grpc_bidi.open(request, move |frame| { let _ = on_frame.send(frame); }).await
+}
+
+#[tauri::command]
+pub fn grpc_stream_send(state: State<'_, AppState>, request: GrpcBidiSendRequest) -> Result<(), ApiForgeError> {
+    state.grpc_bidi.send(request)
+}
+
+#[tauri::command]
+pub fn grpc_stream_half_close(state: State<'_, AppState>, session_id: String) -> Result<(), ApiForgeError> {
+    state.grpc_bidi.half_close(&session_id)
+}
+
+#[tauri::command]
+pub fn grpc_stream_close(state: State<'_, AppState>, session_id: String) {
+    state.grpc_bidi.close(&session_id);
+}
+
+#[tauri::command]
+pub async fn mqtt_execute_action(request: MqttActionRequest) -> Result<MqttActionResponse, ApiForgeError> {
+    core_mqtt_action(request).await
+}
+
+#[tauri::command]
+pub async fn refresh_oauth2_token(request: OAuth2RefreshRequest) -> Result<OAuth2TokenResponse, ApiForgeError> {
+    core_refresh_oauth2_token(&request).await
+}
+
+#[tauri::command]
+pub fn git_workspace_status(state: State<'_, AppState>) -> Result<GitStatusSummary, ApiForgeError> {
+    core_git_status(&state.workspace_root())
+}
+
+#[tauri::command]
+pub fn git_workspace_diff(state: State<'_, AppState>, file_path: Option<String>) -> Result<String, ApiForgeError> {
+    core_git_diff(&state.workspace_root(), file_path.as_deref())
+}
+
+#[tauri::command]
+pub fn git_workspace_commit(state: State<'_, AppState>, message: String) -> Result<String, ApiForgeError> {
+    core_git_commit(&state.workspace_root(), &message)
+}
+
+#[tauri::command]
+pub fn git_workspace_sync(state: State<'_, AppState>, action: String) -> Result<String, ApiForgeError> {
+    core_git_sync(&state.workspace_root(), &action)
 }

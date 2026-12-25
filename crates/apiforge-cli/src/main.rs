@@ -1,36 +1,43 @@
-use std::collections::HashSet;
+mod extra_cmds;
+
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use apiforge_core::license::write_atomic_path;
-use apiforge_core::models::{
-    CollectionFile, CollectionRunRequest, CollectionRunStepResult, EnvVariable, EnvironmentsFile,
-    ExportFormat, MockRule,
-};
+use apiforge_core::models::{CollectionFile, CollectionRunRequest, ExportFormat, MockRule};
 use apiforge_core::net::mock_server::{generate_rules_from_collection, MockService};
-use apiforge_core::net::runner::CollectionRunner;
-use apiforge_core::net::runner_report::{format_junit_xml, format_markdown_report, ReportSummary};
+use apiforge_core::net::runner::{upsert_env_var, CollectionRunner};
 use apiforge_core::workspace::export::export_collection;
+use extra_cmds::{load_env_profile, render_reports};
 
 const VERSION: &str = env!("CARGO_PKG_VERSION");
 
 #[derive(Debug, PartialEq, Eq)]
 struct RunOpts {
-    collection: PathBuf, env: Option<PathBuf>, profile: Option<String>,
+    collection: PathBuf, env: Option<PathBuf>, profile: Option<String>, data: Option<PathBuf>,
     iterations: usize, delay_ms: u64, bail: bool, junit: Option<PathBuf>, markdown: Option<PathBuf>,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+struct FlowOpts {
+    flow: PathBuf, collection: PathBuf, env: Option<PathBuf>, profile: Option<String>,
+    junit: Option<PathBuf>, markdown: Option<PathBuf>,
 }
 
 #[derive(Debug, PartialEq, Eq)]
 struct ExportOpts { collection: PathBuf, format: ExportFormat, output: Option<PathBuf>, no_mask: bool }
 
 #[derive(Debug, PartialEq, Eq)]
-enum Command { Help, Version, Run(RunOpts), Validate(PathBuf), Export(ExportOpts), Mock { rules: PathBuf, port: u16 } }
+enum Command { Help, Version, Run(RunOpts), Flow(FlowOpts), Validate(PathBuf), Export(ExportOpts), Mock { rules: PathBuf, port: u16 } }
 
 fn usage_text() -> &'static str {
-    "ApiForge CLI — Headless API collection runner, validator, exporter & mock server\n\n\
+    "ApiForge CLI — Headless API collection & flow runner, validator, exporter & mock server\n\n\
 Usage:\n\
-  apiforge-cli run <collection.yaml> [--env <env.yaml>] [--profile <name>]\n\
+  apiforge-cli run <collection.yaml> [--env <env.yaml>] [--profile <name>] [--data <csv|json>]\n\
                    [--iterations N] [--delay-ms N] [--bail] [--junit <path>] [--markdown <path>]\n\
+  apiforge-cli flow <flow.yaml> --collection <collection.yaml> [--env <env.yaml>] [--profile <name>]\n\
+                    [--junit <path>] [--markdown <path>]\n\
   apiforge-cli validate <collection.yaml>\n\
   apiforge-cli export <collection.yaml> --format <markdown|postman|openapi|http> [-o <path>] [--no-mask]\n\
   apiforge-cli mock <rules.yaml> [--port 9099]\n\
@@ -63,12 +70,13 @@ fn parse_args(args: &[String]) -> Result<Command, String> {
             Ok(Command::Validate(PathBuf::from(file)))
         }
         "run" => {
-            let mut o = RunOpts { collection: PathBuf::new(), env: None, profile: None, iterations: 1, delay_ms: 0, bail: false, junit: None, markdown: None };
+            let mut o = RunOpts { collection: PathBuf::new(), env: None, profile: None, data: None, iterations: 1, delay_ms: 0, bail: false, junit: None, markdown: None };
             let mut i = 1usize;
             while i < args.len() {
                 match args[i].as_str() {
                     "--env" => o.env = Some(PathBuf::from(next_arg(args, &mut i, "--env")?)),
                     "--profile" => o.profile = Some(next_arg(args, &mut i, "--profile")?),
+                    "--data" | "-d" => o.data = Some(PathBuf::from(next_arg(args, &mut i, "--data")?)),
                     "--iterations" => { let v = next_arg(args, &mut i, "--iterations")?; o.iterations = v.parse::<usize>().map_err(|_| format!("invalid --iterations: {v}"))?.clamp(1, 1000); }
                     "--delay-ms" => { let v = next_arg(args, &mut i, "--delay-ms")?; o.delay_ms = v.parse::<u64>().map_err(|_| format!("invalid --delay-ms: {v}"))?; }
                     "--bail" => o.bail = true,
@@ -82,6 +90,27 @@ fn parse_args(args: &[String]) -> Result<Command, String> {
             }
             if o.collection.as_os_str().is_empty() { return Err("run requires <collection.yaml>".into()); }
             Ok(Command::Run(o))
+        }
+        "flow" => {
+            let mut o = FlowOpts { flow: PathBuf::new(), collection: PathBuf::new(), env: None, profile: None, junit: None, markdown: None };
+            let mut i = 1usize;
+            while i < args.len() {
+                match args[i].as_str() {
+                    "--collection" | "-c" => o.collection = PathBuf::from(next_arg(args, &mut i, "--collection")?),
+                    "--env" => o.env = Some(PathBuf::from(next_arg(args, &mut i, "--env")?)),
+                    "--profile" => o.profile = Some(next_arg(args, &mut i, "--profile")?),
+                    "--junit" => o.junit = Some(PathBuf::from(next_arg(args, &mut i, "--junit")?)),
+                    "--markdown" => o.markdown = Some(PathBuf::from(next_arg(args, &mut i, "--markdown")?)),
+                    f if f.starts_with('-') => return Err(format!("unknown flag for flow: {f}")),
+                    pos if o.flow.as_os_str().is_empty() => o.flow = PathBuf::from(pos),
+                    extra => return Err(format!("unexpected argument: {extra}")),
+                }
+                i += 1;
+            }
+            if o.flow.as_os_str().is_empty() || o.collection.as_os_str().is_empty() {
+                return Err("flow requires <flow.yaml> and --collection <collection.yaml>".into());
+            }
+            Ok(Command::Flow(o))
         }
         "export" => {
             let (mut col, mut fmt, mut out, mut no_mask, mut i) = (PathBuf::new(), None, None, false, 1usize);
@@ -123,23 +152,6 @@ fn load_collection(path: &Path) -> Result<CollectionFile, String> {
     serde_yaml::from_str(&raw).map_err(|e| format!("invalid collection YAML {}: {e}", path.display()))
 }
 
-fn load_env_vars(path: &Path, profile_name: Option<&str>) -> Result<Vec<EnvVariable>, String> {
-    let raw = std::fs::read_to_string(path).map_err(|e| format!("failed to read {}: {e}", path.display()))?;
-    let envs: EnvironmentsFile = serde_yaml::from_str(&raw).map_err(|e| format!("invalid environments YAML {}: {e}", path.display()))?;
-    let mut merged = envs.globals.clone();
-    let profile = if let Some(w) = profile_name {
-        Some(envs.profiles.iter().find(|p| p.name.eq_ignore_ascii_case(w) || p.id.eq_ignore_ascii_case(w)).ok_or_else(|| format!("environment profile not found: {w}"))?)
-    } else {
-        envs.profiles.iter().find(|p| p.id == envs.active_id).or_else(|| envs.profiles.first())
-    };
-    if let Some(p) = profile {
-        for v in &p.variables {
-            if let Some(ex) = merged.iter_mut().find(|g| g.key == v.key) { *ex = v.clone(); } else { merged.push(v.clone()); }
-        }
-    }
-    Ok(merged)
-}
-
 fn validate_collection(col: &CollectionFile) -> Vec<String> {
     const METHODS: &[&str] = &["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"];
     let mut issues = Vec::new();
@@ -154,18 +166,6 @@ fn validate_collection(col: &CollectionFile) -> Vec<String> {
         if req.url.matches("{{").count() != req.url.matches("}}").count() { issues.push(format!("{lbl}: unbalanced template braces in URL")); }
     }
     issues
-}
-
-fn render_reports(name: &str, steps: &[CollectionRunStepResult], duration_ms: u64) -> (String, String) {
-    let (total_steps, passed_steps) = (steps.len(), steps.iter().filter(|s| s.passed).count());
-    let failed_steps = total_steps.saturating_sub(passed_steps);
-    let total_assertions: usize = steps.iter().map(|s| s.assertions.len()).sum();
-    let passed_assertions: usize = steps.iter().flat_map(|s| s.assertions.iter()).filter(|a| a.passed).count();
-    let md = format_markdown_report(&ReportSummary {
-        collection_name: name, cancelled: false, total_steps, passed_steps, failed_steps,
-        total_assertions, passed_assertions, total_duration_ms: duration_ms, steps,
-    });
-    (md, format_junit_xml(name, total_steps, failed_steps, duration_ms, steps))
 }
 
 fn load_mock_rules(path: &Path) -> Result<Vec<MockRule>, String> {
@@ -185,28 +185,40 @@ fn fail_usage(msg: impl std::fmt::Display) -> ExitCode { eprintln!("Error: {msg}
 async fn run_command(opts: RunOpts) -> ExitCode {
     let col = match load_collection(&opts.collection) { Ok(c) => c, Err(e) => return fail_usage(e) };
     let env_vars = match &opts.env {
-        Some(p) => match load_env_vars(p, opts.profile.as_deref()) { Ok(v) => v, Err(e) => return fail_usage(e) },
+        Some(p) => match load_env_profile(p, opts.profile.as_deref()) { Ok(v) => v, Err(e) => return fail_usage(e) },
         None => Vec::new(),
+    };
+    let data_rows: Vec<HashMap<String, String>> = match &opts.data {
+        Some(p) => match extra_cmds::load_dataset_rows(p) {
+            Ok(r) if !r.is_empty() => r,
+            Ok(_) => vec![HashMap::new()],
+            Err(e) => return fail_usage(e),
+        },
+        None => vec![HashMap::new()],
     };
     let runner = CollectionRunner::default();
     let (mut all_steps, mut total_ms, mut failed_any) = (Vec::new(), 0u64, false);
-    for iter in 1..=opts.iterations {
-        let req = CollectionRunRequest {
-            collection_id: col.id.clone(), collection_name: col.name.clone(),
-            requests: col.requests.clone(), selected_request_ids: Vec::new(),
-            env_variables: env_vars.clone(), delay_ms: opts.delay_ms,
-            stop_on_failure: opts.bail, persist_extracted_vars: false,
-            collection_auth: Some(col.auth.clone()), collection_headers: Some(col.headers.clone()),
-        };
-        let report = match runner.run(req, |p| {
-            let tag = if p.passed { "PASS" } else { "FAIL" };
-            let st = p.status.map(|c| c.to_string()).unwrap_or_else(|| "ERR".into());
-            eprintln!("[iter {iter}/{}] [{}/{}] {tag} {} ({st}, {} ms)", opts.iterations, p.step_index + 1, p.total_steps, p.request_name, p.duration_ms);
-        }).await { Ok(r) => r, Err(e) => return fail_usage(e) };
-        total_ms = total_ms.saturating_add(report.total_duration_ms);
-        if report.failed_steps > 0 { failed_any = true; }
-        for mut step in report.steps { step.step_index = all_steps.len(); all_steps.push(step); }
-        if opts.bail && failed_any { break; }
+    'outer: for iter in 1..=opts.iterations {
+        for (row_idx, row) in data_rows.iter().enumerate() {
+            let mut merged_env = env_vars.clone();
+            for (k, v) in row { upsert_env_var(&mut merged_env, k, v, false); }
+            let req = CollectionRunRequest {
+                collection_id: col.id.clone(), collection_name: col.name.clone(),
+                requests: col.requests.clone(), selected_request_ids: Vec::new(),
+                env_variables: merged_env, delay_ms: opts.delay_ms,
+                stop_on_failure: opts.bail, persist_extracted_vars: false,
+                collection_auth: Some(col.auth.clone()), collection_headers: Some(col.headers.clone()),
+            };
+            let report = match runner.run(req, |p| {
+                let tag = if p.passed { "PASS" } else { "FAIL" };
+                let st = p.status.map(|c| c.to_string()).unwrap_or_else(|| "ERR".into());
+                eprintln!("[iter {iter}/{} row {}/{}] [{}/{}] {tag} {} ({st}, {} ms)", opts.iterations, row_idx + 1, data_rows.len(), p.step_index + 1, p.total_steps, p.request_name, p.duration_ms);
+            }).await { Ok(r) => r, Err(e) => return fail_usage(e) };
+            total_ms = total_ms.saturating_add(report.total_duration_ms);
+            if report.failed_steps > 0 { failed_any = true; }
+            for mut step in report.steps { step.step_index = all_steps.len(); all_steps.push(step); }
+            if opts.bail && failed_any { break 'outer; }
+        }
     }
     let (md, xml) = render_reports(&col.name, &all_steps, total_ms);
     if let Some(p) = &opts.junit { if let Err(e) = write_atomic_path(p, xml.as_bytes()) { return fail_usage(e); } }
@@ -227,6 +239,7 @@ async fn main() -> ExitCode {
         Command::Help => { print!("{}", usage_text()); ExitCode::SUCCESS }
         Command::Version => { println!("apiforge-cli {VERSION}"); ExitCode::SUCCESS }
         Command::Run(opts) => run_command(opts).await,
+        Command::Flow(o) => extra_cmds::run_flow_file(&o.flow, &o.collection, o.env.as_deref(), o.profile.as_deref(), o.junit.as_deref(), o.markdown.as_deref()).await,
         Command::Validate(path) => match load_collection(&path) {
             Ok(col) => {
                 let issues = validate_collection(&col);
@@ -271,7 +284,7 @@ async fn main() -> ExitCode {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use apiforge_core::models::{AuthConfig, BodyConfig, HttpRequestSpec};
+    use apiforge_core::models::{AuthConfig, BodyConfig, CollectionRunStepResult, HttpRequestSpec};
 
     fn sv(items: &[&str]) -> Vec<String> { items.iter().map(|s| (*s).to_string()).collect() }
 
@@ -280,11 +293,15 @@ mod tests {
         assert_eq!(parse_args(&sv(&["--help"])), Ok(Command::Help));
         assert_eq!(parse_args(&sv(&["--version"])), Ok(Command::Version));
         assert_eq!(
-            parse_args(&sv(&["run", "c.yaml", "--env", "e.yaml", "--profile", "staging", "--iterations", "3", "--delay-ms", "50", "--bail", "--junit", "out.xml", "--markdown", "out.md"])),
+            parse_args(&sv(&["run", "c.yaml", "--env", "e.yaml", "--profile", "staging", "--data", "d.csv", "--iterations", "3", "--delay-ms", "50", "--bail", "--junit", "out.xml", "--markdown", "out.md"])),
             Ok(Command::Run(RunOpts {
-                collection: PathBuf::from("c.yaml"), env: Some(PathBuf::from("e.yaml")), profile: Some("staging".into()),
+                collection: PathBuf::from("c.yaml"), env: Some(PathBuf::from("e.yaml")), profile: Some("staging".into()), data: Some(PathBuf::from("d.csv")),
                 iterations: 3, delay_ms: 50, bail: true, junit: Some(PathBuf::from("out.xml")), markdown: Some(PathBuf::from("out.md")),
             }))
+        );
+        assert_eq!(
+            parse_args(&sv(&["flow", "f.yaml", "--collection", "c.yaml", "--junit", "f.xml"])),
+            Ok(Command::Flow(FlowOpts { flow: PathBuf::from("f.yaml"), collection: PathBuf::from("c.yaml"), env: None, profile: None, junit: Some(PathBuf::from("f.xml")), markdown: None }))
         );
         assert_eq!(parse_args(&sv(&["validate", "api.yaml"])), Ok(Command::Validate(PathBuf::from("api.yaml"))));
         assert_eq!(

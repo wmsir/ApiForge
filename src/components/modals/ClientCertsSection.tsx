@@ -23,6 +23,8 @@ function createEmptyCert(index: number): ClientCertConfig {
     certPemPath: "",
     keyPemPath: "",
     caPemPath: "",
+    p12Path: "",
+    p12Passphrase: "",
     enabled: true,
   };
 }
@@ -71,7 +73,7 @@ export function ClientCertsSection({ dict, onNotify }: ClientCertsSectionProps) 
 
   const handleBrowse = async (
     id: string,
-    field: "certPemPath" | "keyPemPath" | "caPemPath"
+    field: "certPemPath" | "keyPemPath" | "caPemPath" | "p12Path"
   ) => {
     try {
       const picked = await pickLocalFile();
@@ -215,6 +217,11 @@ export function ClientCertsSection({ dict, onNotify }: ClientCertsSectionProps) 
                     label: tr(dict, "clientCertCaPath", "Custom CA (.pem, optional)"),
                     placeholder: "/path/to/custom-ca.pem",
                   },
+                  {
+                    field: "p12Path" as const,
+                    label: tr(dict, "clientCertP12Path", "PKCS#12 (.p12/.pfx)"),
+                    placeholder: "/path/to/client.p12 (optional, overrides PEM)",
+                  },
                 ] as const
               ).map((row) => (
                 <div key={row.field} className="flex items-center gap-1.5">
@@ -222,7 +229,7 @@ export function ClientCertsSection({ dict, onNotify }: ClientCertsSectionProps) 
                     {row.label}
                   </span>
                   <input
-                    value={cert[row.field]}
+                    value={cert[row.field] ?? ""}
                     onChange={(e) => updateCert(cert.id, { [row.field]: e.target.value })}
                     placeholder={row.placeholder}
                     aria-label={row.label}
@@ -238,6 +245,21 @@ export function ClientCertsSection({ dict, onNotify }: ClientCertsSectionProps) 
                   </button>
                 </div>
               ))}
+              {(cert.p12Path ?? "").trim().length > 0 && (
+                <div className="flex items-center gap-1.5">
+                  <span className="w-32 shrink-0 text-[11px] text-slate-400 truncate">
+                    {tr(dict, "clientCertP12Pass", "PKCS#12 Passphrase")}
+                  </span>
+                  <input
+                    type="password"
+                    value={cert.p12Passphrase ?? ""}
+                    onChange={(e) => updateCert(cert.id, { p12Passphrase: e.target.value })}
+                    placeholder={tr(dict, "dbOptionalPlaceholder", "Optional")}
+                    aria-label={tr(dict, "clientCertP12Pass", "PKCS#12 Passphrase")}
+                    className="flex-1 min-w-0 px-2 py-1 font-mono text-[11px] rounded border border-slate-700 bg-slate-950 text-slate-100 outline-none focus:border-indigo-500"
+                  />
+                </div>
+              )}
             </div>
           ))}
         </div>

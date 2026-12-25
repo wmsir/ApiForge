@@ -79,6 +79,15 @@ pub enum AuthConfig {
         #[serde(default)]
         workstation: String,
     },
+    #[serde(rename = "oauth1", rename_all = "camelCase")]
+    OAuth1 {
+        consumer_key: String,
+        consumer_secret: String,
+        #[serde(default)] token: String,
+        #[serde(default)] token_secret: String,
+        #[serde(default = "default_oauth1_sig")] signature_method: String,
+        #[serde(default)] realm: String,
+    },
 }
 
 fn default_header_loc() -> String { "header".to_string() }
@@ -87,6 +96,7 @@ fn default_jwt_prefix() -> String { "Bearer".to_string() }
 fn default_jwt_query_param() -> String { "token".to_string() }
 fn default_digest_alg() -> String { "MD5".to_string() }
 fn default_hawk_alg() -> String { "sha256".to_string() }
+fn default_oauth1_sig() -> String { "HMAC-SHA1".to_string() }
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default, PartialEq, Eq)]
 #[serde(tag = "mode", rename_all = "snake_case")]

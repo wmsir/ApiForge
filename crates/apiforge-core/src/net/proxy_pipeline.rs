@@ -3,7 +3,6 @@ use std::time::{Duration, Instant};
 
 use reqwest::header::{HeaderMap, HeaderName, HeaderValue};
 use tokio::io::{AsyncRead, AsyncWrite, AsyncWriteExt};
-use tokio::net::TcpStream;
 
 use crate::models::{KeyValueItem, ProxyTrafficEntry};
 use crate::models_proxy::{BreakpointPauseEvent, GatewayAction, ProxyRulesBundle, ProxyScriptEvalEvent};
@@ -18,7 +17,8 @@ use crate::net::proxy_tunnel::{
     stream_upstream_response, write_custom_response, write_simple_response, ProxyContext,
     MAX_PREVIEW_BYTES,
 };
-use crate::net::proxy_ws_capture::{relay_and_capture_websocket, CapturedWsFrame};
+use crate::net::proxy_ws_capture::CapturedWsFrame;
+use crate::net::proxy_wss::handle_ws_or_wss_upgrade;
 use crate::net::redact::{
     now_ms, redact_header_value, redact_url_query, sanitize_header_name, sanitize_header_value,
 };
@@ -60,9 +60,12 @@ pub(crate) async fn execute_http_pipeline<S>(
         }
     }
 
-    // Intercept HTTP WebSocket upgrade (`Upgrade: websocket`) for live WS frame capture
-    if protocol == "http" && req.headers.iter().any(|(k, v)| k.eq_ignore_ascii_case("upgrade") && v.eq_ignore_ascii_case("websocket")) {
-        handle_http_ws_upgrade(stream, req, full_url, req_host, process_name, excluded, started, ctx).await;
+    // Intercept HTTP (`ws://`) & HTTPS MITM (`wss://`) WebSocket upgrades for live frame capture
+    if matches!(protocol, "http" | "https-mitm")
+        && req.headers.iter().any(|(k, v)| k.eq_ignore_ascii_case("upgrade") && v.eq_ignore_ascii_case("websocket"))
+    {
+        let use_tls = protocol == "https-mitm";
+        handle_ws_or_wss_upgrade(stream, req, full_url, req_host, process_name, excluded, started, use_tls, ctx).await;
         return;
     }
 
@@ -166,7 +169,7 @@ pub(crate) async fn execute_http_pipeline<S>(
         || (BreakpointManager::matches_rule(&rules.breakpoint_rules, "response", &cur_method, &cur_url) && ctx.breakpoints.has_listener())
         || extra_cors || rules.throttle.enabled;
 
-    let http_client = ctx.upstream_client();
+    let http_client = ctx.upstream_client_for_url(&cur_url);
     let upstream = http_client.request(method, &cur_url).timeout(PROXY_UPSTREAM_TIMEOUT).headers(forward_headers).body(cur_body).send().await;
 
     let (status_code, redacted_resp_headers, preview_buf, size_bytes) = match upstream {
@@ -241,35 +244,6 @@ pub(crate) async fn execute_http_pipeline<S>(
 
     if !excluded {
         record_entry(&ctx, protocol, cur_method, cur_url, req_host, process_name, status_code, started, redacted_req_headers, redacted_resp_headers, req_body_preview, preview_bytes(&preview_buf), size_bytes, tags, vec![]);
-    }
-}
-
-#[allow(clippy::too_many_arguments)]
-async fn handle_http_ws_upgrade<S: AsyncRead + AsyncWrite + Unpin>(
-    stream: &mut S, req: ParsedHttpRequest, full_url: String, req_host: String,
-    process_name: String, excluded: bool, started: Instant, ctx: Arc<ProxyContext>,
-) {
-    let Ok(parsed) = url::Url::parse(&full_url) else {
-        write_simple_response(stream, 400, "Bad Request", "Invalid WebSocket URL").await;
-        return;
-    };
-    let port = parsed.port_or_known_default().unwrap_or(80);
-    let dest = format!("{}:{port}", parsed.host_str().unwrap_or(&req_host));
-    let Ok(Ok(mut upstream)) = tokio::time::timeout(Duration::from_secs(10), TcpStream::connect(&dest)).await else {
-        write_simple_response(stream, 502, "Bad Gateway", "WebSocket upstream connect failed").await;
-        return;
-    };
-    let path_q = match parsed.query() { Some(q) => format!("{}?{q}", parsed.path()), None => parsed.path().to_string() };
-    let mut wire = format!("{} {path_q} HTTP/1.1\r\n", req.method);
-    for (k, v) in &req.headers {
-        if !k.eq_ignore_ascii_case("proxy-connection") { wire.push_str(&format!("{k}: {v}\r\n")); }
-    }
-    wire.push_str("\r\n");
-    if upstream.write_all(wire.as_bytes()).await.is_err() { return; }
-    let (tx, rx, frames) = relay_and_capture_websocket(stream, &mut upstream).await;
-    if !excluded {
-        let summary = format!("WebSocket session ({} frames, tx {tx} B, rx {rx} B)", frames.len());
-        record_entry(&ctx, "websocket", req.method, full_url, req_host, process_name, 101, started, redact_headers(&req.headers), vec![], String::new(), summary, tx.saturating_add(rx) as usize, vec!["websocket".into()], frames);
     }
 }
 

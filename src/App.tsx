@@ -5,6 +5,7 @@ import type { ConfirmDialogState } from "./components/modals/ConfirmModal";
 import { TopBar } from "./components/TopBar";
 import { useAppBindings } from "./hooks/useAppBindings";
 import { useAutoUpdater } from "./hooks/useAutoUpdater";
+import { useMonitorScheduler } from "./hooks/useMonitorScheduler";
 import { useResizablePane } from "./hooks/useResizablePane";
 import { useTelemetry } from "./hooks/useTelemetry";
 import { useThemeLocale } from "./hooks/useThemeLocale";
@@ -27,6 +28,9 @@ export function App() {
 
   useTelemetry(wb.settingsLoaded, wb.settings.telemetryEnabled ?? true, locale);
   useAutoUpdater(wb.settingsLoaded, wb.settings.autoCheckUpdates ?? true, dict, wb.notify);
+  const monitorScheduler = useMonitorScheduler({
+    collections: wb.collections, envVariables: wb.activeEnvVars, globalVars: wb.globalVars, onNotify: wb.notify,
+  });
 
   const sidebarSearchRef = useRef<HTMLInputElement | null>(null);
   const sidebarResize = useResizablePane({
@@ -48,11 +52,12 @@ export function App() {
   const [showCookieJar, setShowCookieJar] = useState(false);
   const [showPalette, setShowPalette] = useState(false);
   const [showShortcuts, setShowShortcuts] = useState(false);
+  const [showGitSync, setShowGitSync] = useState(false);
   const [devTools, setDevTools] = useState<DevToolsModalState | null>(null);
   const [pendingConfirm, setPendingConfirm] = useState<ConfirmDialogState | null>(null);
 
   const hasModalOpen = Boolean(
-    pendingConfirm || showPalette || showShortcuts || devTools || settingsCol ||
+    pendingConfirm || showPalette || showShortcuts || showGitSync || devTools || settingsCol ||
       showCookieJar || showSettings || showLicense || exportColId || showImport || showEnv
   );
 
@@ -65,6 +70,7 @@ export function App() {
     if (pendingConfirm) setPendingConfirm(null);
     else if (showPalette) setShowPalette(false);
     else if (showShortcuts) setShowShortcuts(false);
+    else if (showGitSync) setShowGitSync(false);
     else if (devTools) setDevTools(null);
     else if (settingsCol) setSettingsCol(null);
     else if (showCookieJar) setShowCookieJar(false);
@@ -235,6 +241,7 @@ export function App() {
         dict={dict}
         locale={locale}
         wb={wb}
+        monitorScheduler={monitorScheduler}
         sidebarWidthPx={sidebarResize.value}
         sidebarDragging={sidebarResize.dragging}
         sidebarCollapsed={sidebarCollapsed}
@@ -281,6 +288,7 @@ export function App() {
         onInspectJwt={(token) => setDevTools({ tab: "jwt", jwt: token })}
         onOpenTypeGen={(jsonBody) => setDevTools({ tab: "types", json: jsonBody })}
         onOpenDevTools={() => setDevTools({ tab: "jwt" })}
+        onOpenGitSync={() => setShowGitSync(true)}
         onOpenShortcuts={() => setShowShortcuts(true)}
         onOpenSettings={() => setShowSettings(true)}
         onCopyCurl={handleCopyCurl}
@@ -305,6 +313,8 @@ export function App() {
         showCookieJar={showCookieJar} onCloseCookieJar={() => setShowCookieJar(false)}
         showPalette={showPalette} onClosePalette={() => setShowPalette(false)}
         showShortcuts={showShortcuts} onCloseShortcuts={() => setShowShortcuts(false)}
+        showGitSync={showGitSync} onCloseGitSync={() => setShowGitSync(false)}
+        onRefreshWorkspace={async () => { await wb.refreshCollections(); await wb.refreshEnvironments(); }}
         devTools={devTools} onCloseDevTools={() => setDevTools(null)}
         pendingConfirm={pendingConfirm} onCloseConfirm={() => setPendingConfirm(null)}
         environments={wb.environments} collections={wb.collections} history={wb.history}

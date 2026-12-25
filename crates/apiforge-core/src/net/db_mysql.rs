@@ -1,18 +1,20 @@
 use std::time::{Duration, Instant};
 
 use serde_json::{json, Map, Value};
-use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 use tokio::net::TcpStream;
 
 use crate::error::ApiForgeError;
 use crate::net::aws_sigv4::sha256;
 use crate::net::db_client::{DbQueryRequest, DbQueryResponse};
+use crate::net::db_tls::{negotiate_mysql_tls, DbStream};
 
 const MAX_PACKET_BYTES: usize = 4 * 1024 * 1024;
 const MAX_ROWS: usize = 500;
 const MAX_COLS: usize = 1024;
 const CAP_CONNECT_WITH_DB: u32 = 0x0000_0008;
 const CAP_PROTOCOL_41: u32 = 0x0000_0200;
+const CAP_SSL: u32 = 0x0000_0800;
 const CAP_SECURE_CONNECTION: u32 = 0x0000_8000;
 const CAP_PLUGIN_AUTH: u32 = 0x0008_0000;
 
@@ -63,7 +65,7 @@ fn auth_scramble(plugin: &str, password: &str, scramble: &[u8]) -> Result<Vec<u8
     }
 }
 
-async fn read_pkt(stream: &mut TcpStream, timeout: Duration) -> Result<(u8, Vec<u8>), ApiForgeError> {
+async fn read_pkt<S: AsyncRead + Unpin>(stream: &mut S, timeout: Duration) -> Result<(u8, Vec<u8>), ApiForgeError> {
     let mut hdr = [0u8; 4];
     tokio::time::timeout(timeout, stream.read_exact(&mut hdr)).await
         .map_err(|_| ApiForgeError::Stream("MySQL read timed out".into()))?
@@ -79,7 +81,7 @@ async fn read_pkt(stream: &mut TcpStream, timeout: Duration) -> Result<(u8, Vec<
     Ok((hdr[3], payload))
 }
 
-async fn write_pkt(stream: &mut TcpStream, seq: u8, payload: &[u8], timeout: Duration) -> Result<(), ApiForgeError> {
+async fn write_pkt<S: AsyncWrite + Unpin>(stream: &mut S, seq: u8, payload: &[u8], timeout: Duration) -> Result<(), ApiForgeError> {
     if payload.len() >= 0x00ff_ffff { return Err(ApiForgeError::InvalidInput("MySQL payload too large".into())); }
     let l = payload.len();
     let mut frame = Vec::with_capacity(4 + l);
@@ -172,18 +174,28 @@ pub async fn execute_mysql_query(
     req: &DbQueryRequest, port: u16, timeout: Duration, started: Instant,
 ) -> Result<DbQueryResponse, ApiForgeError> {
     let host = req.host.trim();
-    let mut stream = tokio::time::timeout(timeout, TcpStream::connect((host, port))).await
+    let mut tcp = tokio::time::timeout(timeout, TcpStream::connect((host, port))).await
         .map_err(|_| ApiForgeError::Stream("MySQL TCP connect timed out".into()))?
         .map_err(|e| ApiForgeError::Stream(format!("MySQL connect failed: {e}")))?;
-    let (greet_seq, greet_pkt) = read_pkt(&mut stream, timeout).await?;
+    let (greet_seq, greet_pkt) = read_pkt(&mut tcp, timeout).await?;
     if greet_pkt.first() == Some(&0xff) {
         let (c, m) = parse_err_pkt(&greet_pkt);
         return Ok(mysql_err(format!("MySQL ({host}:{port})"), started, "", c, m));
     }
     let hs = parse_handshake(&greet_pkt)?;
-    let banner = format!("MySQL v{} — {}", hs.proto_ver, hs.server_ver);
+    let banner = format!("MySQL v{} — {}{}", hs.proto_ver, hs.server_ver, if req.use_tls { " [TLS]" } else { "" });
     let db = req.database.trim();
-    let client_caps = CAP_PROTOCOL_41 | CAP_SECURE_CONNECTION | (hs.caps & CAP_PLUGIN_AUTH) | if db.is_empty() { 0 } else { CAP_CONNECT_WITH_DB };
+    let mut client_caps = CAP_PROTOCOL_41 | CAP_SECURE_CONNECTION | (hs.caps & CAP_PLUGIN_AUTH) | if db.is_empty() { 0 } else { CAP_CONNECT_WITH_DB };
+    let (mut stream, next_seq) = if req.use_tls {
+        if (hs.caps & CAP_SSL) == 0 {
+            return Ok(mysql_err(banner, started, &hs.server_ver, 0, "MySQL server does not advertise TLS support".into()));
+        }
+        client_caps |= CAP_SSL;
+        let tls_s = negotiate_mysql_tls(tcp, greet_seq.wrapping_add(1), client_caps, MAX_PACKET_BYTES as u32, host, req.verify_tls, timeout).await?;
+        (tls_s, greet_seq.wrapping_add(2))
+    } else {
+        (DbStream::Plain(tcp), greet_seq.wrapping_add(1))
+    };
     let auth_bytes = auth_scramble(&hs.plugin, &req.password, &hs.scramble)?;
     let mut hs_resp = Vec::with_capacity(128);
     hs_resp.extend_from_slice(&client_caps.to_le_bytes());
@@ -193,7 +205,7 @@ pub async fn execute_mysql_query(
     hs_resp.push(auth_bytes.len() as u8); hs_resp.extend_from_slice(&auth_bytes);
     if !db.is_empty() { hs_resp.extend_from_slice(db.as_bytes()); hs_resp.push(0); }
     if (client_caps & CAP_PLUGIN_AUTH) != 0 { hs_resp.extend_from_slice(hs.plugin.as_bytes()); hs_resp.push(0); }
-    write_pkt(&mut stream, greet_seq.wrapping_add(1), &hs_resp, timeout).await?;
+    write_pkt(&mut stream, next_seq, &hs_resp, timeout).await?;
 
     for _ in 0..4 {
         let (seq, pkt) = read_pkt(&mut stream, timeout).await?;
@@ -208,6 +220,9 @@ pub async fn execute_mysql_query(
                 write_pkt(&mut stream, seq.wrapping_add(1), &reply, timeout).await?;
             }
             Some(0x01) if pkt.get(1) == Some(&0x03) => continue,
+            Some(0x01) if req.use_tls => {
+                write_pkt(&mut stream, seq.wrapping_add(1), &[req.password.as_bytes(), &[0]].concat(), timeout).await?;
+            }
             Some(0x01) => return Ok(mysql_err(banner, started, &hs.server_ver, 0, "caching_sha2_password full auth requires TLS".into())),
             other => return Err(ApiForgeError::Stream(format!("unexpected MySQL auth packet: {other:?}"))),
         }
@@ -311,7 +326,8 @@ mod tests {
         });
         let req = DbQueryRequest {
             engine: "mysql".into(), host: "127.0.0.1".into(), port, username: "root".into(),
-            password: "pw".into(), database: "app".into(), command: "SELECT id, name FROM apps".into(), timeout_ms: 3000,
+            password: "pw".into(), database: "app".into(), command: "SELECT id, name FROM apps".into(),
+            timeout_ms: 3000, use_tls: false, verify_tls: true,
         };
         let resp = execute_mysql_query(&req, port, Duration::from_secs(3), Instant::now()).await.expect("query");
         assert!(resp.ok && resp.result["rowCount"] == json!(1) && resp.result["serverVersion"] == json!("8.0.36-test"));

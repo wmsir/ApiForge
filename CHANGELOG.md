@@ -4,6 +4,29 @@ All notable changes to **ApiForge (棱镜接口)** will be documented in this fi
 
 ## [Unreleased]
 
+## [0.2.9] - 2026-12-25
+
+### Added — Complete Parity Finish: DB TLS, MongoDB/MQTT/Kafka, OAuth 1.0a & RS256/ES256 JWT, gRPC Bidi Stream, WSS MITM, PKCS#12, Git Sync, SDK Gen, DAG Canvas & Multi-Platform CLI Release
+- **MySQL / PostgreSQL TLS + MongoDB, MQTT 3.1.1 & Kafka Protocol Debuggers (`db_tls.rs`, `extra_protocols.rs`, `DevToolsDbTab.tsx`, `DevToolsMqttTab.tsx`)**:
+  - Upgraded MySQL (`CLIENT_SSL` `SSLRequest` + `caching_sha2_password` full TLS auth) and PostgreSQL (`SSLRequest` STARTTLS) SQL clients with optional TLS encryption & certificate verification toggles.
+  - Added pure-Rust **MongoDB `OP_MSG` (BSON)** JSON command runner (`ping`, `find`, `listCollections`), **Kafka MetadataRequest v0** cluster broker & topic partition inspector, and **MQTT 3.1.1** Publish / Subscribe debugger (TCP & MQTTS TLS) inside Dev Toolkit.
+- **Enterprise Auth Complete: OAuth 1.0a, Asymmetric JWT & OAuth 2.0 Refresh Token (`auth_oauth1.rs`, `oauth2.rs`, `OAuth1AndRefreshFields.tsx`, `JwtBearerFields.tsx`)**:
+  - Added RFC 5849 **OAuth 1.0a** signing (`HMAC-SHA1` / `HMAC-SHA256` / `PLAINTEXT`) across HTTP requests, Collection inheritance, cURL, 13-language CodeGen, HTML Docs, and Postman/OpenAPI exports.
+  - Upgraded **JWT Bearer** auto-signing to support **`HS256` / `HS384` / `HS512` / `RS256` / `ES256`** (PEM private key signing).
+  - Added **OAuth 2.0 Refresh Token** (`grant_type=refresh_token`) exchange bar inside the OAuth 2.0 panel and captured `refresh_token` in token responses.
+- **Interactive gRPC Bidirectional Streaming, HTTPS MITM `wss://` Capture, Proxy mTLS, PKCS#12 & Terminal Env Helper (`grpc_bidi.rs`, `proxy_wss.rs`, `p12_loader.rs`, `ProxyTerminalEnvCard.tsx`)**:
+  - Added persistent interactive **gRPC Bidirectional / Client Streaming** (`Open Bidi` → `Push Msg` → `Half-Close` → `Close`) over HTTP/2 alongside unary & server-streaming modes.
+  - Extended MITM proxy WebSocket capture to **TLS-encrypted `wss://`** connections (`wss-mitm`), added automatic **per-host upstream mTLS client certificate** selection in the proxy, added **PKCS#12 (`.p12`/`.pfx`) + passphrase** mTLS loader, and added a 1-click **Terminal & CLI Proxy Env Helper** (`Bash/Zsh`, `PowerShell`, `CMD`, `Node/Python/Go`).
+- **Built-in Local Git Sync, Full-Collection Client SDK Generator, Body `$ref` Schema Picker, Global Monitors + Webhooks & SVG DAG Flow Canvas (`git_ops.rs`, `GitSyncModal.tsx`, `sdkGenerator.ts`, `useMonitorScheduler.ts`, `monitorAlerts.ts`, `FlowCanvasView.tsx`)**:
+  - Added 1-click **Local Git Sync** modal (branch/ahead/behind status, file list, colorized unified diff, stage+commit, `pull --ff-only`, `push`, and `git init`) accessible from the Activity Rail and Status Bar.
+  - Added **Full-Collection Client SDK Generator** (**TypeScript `fetch`**, **Python `requests.Session`**, **Go `net/http`**) in ExportModal and a 1-click **`$ref / Schema`** mock-fill picker in the JSON Body Editor.
+  - Upgraded **Scheduled Monitors** to run globally in the background across all workbench tabs, persist to workspace **`monitors/*.yaml`**, and dispatch automatic **Webhook Alerts** (Feishu/Lark, DingTalk, WeCom, Slack, and generic JSON).
+  - Added an interactive zoom/pan **SVG DAG Visual Flow Canvas** (`Tree | Canvas` toggle) inside Visual Test Flow Builder.
+- **Headless CLI Upgrades & Multi-Platform Binary Packaging (`crates/apiforge-cli/src/extra_cmds.rs`, `.github/workflows/release.yml`)**:
+  - Added **`--data <csv|json>`** data-driven execution to `apiforge-cli run` and a new **`apiforge-cli flow <flow.yaml> --collection <col.yaml>`** headless flow runner with JUnit XML & Markdown reporting.
+  - Packaged standalone **`apiforge-cli`** release binaries for Windows x64, macOS arm64/x64, and Linux amd64 alongside every desktop release.
+- **17-Locale Parity**: Synchronized all 79 new UI keys (898 total keys) natively across all 17 supported locales.
+
 ## [0.2.8] - 2026-12-25
 
 ### Added — Ultimate Full Parity: Real SQL Execution, mTLS, gRPC Reflection/Streaming, Python/H2/UDP Proxy, Visual Flows, Monitors, HTML Docs & Headless CLI

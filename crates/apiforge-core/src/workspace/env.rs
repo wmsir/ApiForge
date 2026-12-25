@@ -212,6 +212,11 @@ pub fn interpolate_request(req: &HttpRequestSpec, vars: &[EnvVariable]) -> HttpR
             username: interpolate_text(username, vars), password: interpolate_text(password, vars),
             domain: interpolate_text(domain, vars), workstation: interpolate_text(workstation, vars),
         },
+        AuthConfig::OAuth1 { consumer_key, consumer_secret, token, token_secret, signature_method, realm } => AuthConfig::OAuth1 {
+            consumer_key: interpolate_text(consumer_key, vars), consumer_secret: interpolate_text(consumer_secret, vars),
+            token: interpolate_text(token, vars), token_secret: interpolate_text(token_secret, vars),
+            signature_method: signature_method.clone(), realm: interpolate_text(realm, vars),
+        },
     };
 
     let body = match &req.body {
@@ -312,25 +317,21 @@ pub fn request_has_dynamic_vars(req: &HttpRequestSpec) -> bool {
         AuthConfig::Ntlm { username, password, domain, workstation } => {
             text_has_dynamic_var(username) || text_has_dynamic_var(password) || text_has_dynamic_var(domain) || text_has_dynamic_var(workstation)
         }
+        AuthConfig::OAuth1 { consumer_key, consumer_secret, token, token_secret, realm, .. } => {
+            text_has_dynamic_var(consumer_key) || text_has_dynamic_var(consumer_secret)
+                || text_has_dynamic_var(token) || text_has_dynamic_var(token_secret) || text_has_dynamic_var(realm)
+        }
     };
-    if auth_dyn {
-        return true;
-    }
+    if auth_dyn { return true; }
     match &req.body {
         BodyConfig::None => false,
         BodyConfig::Json { content } => text_has_dynamic_var(content),
-        BodyConfig::Raw { content, content_type } => {
-            text_has_dynamic_var(content) || text_has_dynamic_var(content_type)
-        }
+        BodyConfig::Raw { content, content_type } => text_has_dynamic_var(content) || text_has_dynamic_var(content_type),
         BodyConfig::Form { fields } => kv_dynamic(fields),
         BodyConfig::Multipart { fields } => fields.iter().filter(|f| f.enabled).any(|f| {
-            text_has_dynamic_var(&f.key)
-                || text_has_dynamic_var(&f.value)
-                || text_has_dynamic_var(&f.content_type)
+            text_has_dynamic_var(&f.key) || text_has_dynamic_var(&f.value) || text_has_dynamic_var(&f.content_type)
         }),
-        BodyConfig::Graphql { query, variables } => {
-            text_has_dynamic_var(query) || text_has_dynamic_var(variables)
-        }
+        BodyConfig::Graphql { query, variables } => text_has_dynamic_var(query) || text_has_dynamic_var(variables),
     }
 }
 

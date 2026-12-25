@@ -224,6 +224,10 @@ fn register_security(
             schemes.insert("ntlmAuth".into(), json!({ "type": "http", "scheme": "negotiate" }));
             operation.insert("security".into(), json!([{ "ntlmAuth": [] }]));
         }
+        AuthConfig::OAuth1 { .. } => {
+            schemes.insert("oauth1Auth".into(), json!({ "type": "apiKey", "name": "Authorization", "in": "header" }));
+            operation.insert("security".into(), json!([{ "oauth1Auth": [] }]));
+        }
     }
 }
 

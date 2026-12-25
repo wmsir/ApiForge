@@ -17,23 +17,39 @@ interface JwtBearerFieldsProps {
 }
 
 export function JwtBearerFields({ dict, value, onChange }: JwtBearerFieldsProps) {
+  const alg = value.algorithm || "HS256";
+  const isAsymmetric = alg === "RS256" || alg === "ES256";
   return (
     <div className="space-y-2">
       <div className="grid grid-cols-3 gap-2">
-        <input
-          type="password"
-          value={value.secret}
-          onChange={(e) => onChange({ ...value, secret: e.target.value })}
-          placeholder={dict.jwtSecretPlaceholder}
-          className="col-span-2 px-3 py-1.5 text-xs font-mono rounded-md border border-slate-700 bg-slate-950 text-slate-100 outline-none focus:border-indigo-500"
-        />
+        {isAsymmetric ? (
+          <textarea
+            rows={3}
+            value={value.secret}
+            onChange={(e) => onChange({ ...value, secret: e.target.value })}
+            placeholder="-----BEGIN PRIVATE KEY-----&#10;...&#10;-----END PRIVATE KEY-----"
+            className="col-span-2 px-3 py-1.5 text-xs font-mono rounded-md border border-slate-700 bg-slate-950 text-slate-100 outline-none focus:border-indigo-500 resize-y"
+          />
+        ) : (
+          <input
+            type="password"
+            value={value.secret}
+            onChange={(e) => onChange({ ...value, secret: e.target.value })}
+            placeholder={dict.jwtSecretPlaceholder}
+            className="col-span-2 px-3 py-1.5 text-xs font-mono rounded-md border border-slate-700 bg-slate-950 text-slate-100 outline-none focus:border-indigo-500"
+          />
+        )}
         <select
           aria-label="JWT Algorithm"
-          value={value.algorithm || "HS256"}
+          value={alg}
           onChange={(e) => onChange({ ...value, algorithm: e.target.value })}
-          className="px-2 py-1.5 text-xs font-mono rounded-md border border-slate-700 bg-slate-950 text-slate-100 outline-none focus:border-indigo-500"
+          className="px-2 py-1.5 text-xs font-mono rounded-md border border-slate-700 bg-slate-950 text-slate-100 outline-none focus:border-indigo-500 h-9"
         >
           <option value="HS256">HS256</option>
+          <option value="HS384">HS384</option>
+          <option value="HS512">HS512</option>
+          <option value="RS256">RS256 (PEM)</option>
+          <option value="ES256">ES256 (PEM)</option>
         </select>
       </div>
 

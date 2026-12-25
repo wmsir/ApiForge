@@ -8,6 +8,8 @@ export interface ClientCertConfig {
   certPemPath: string;
   keyPemPath: string;
   caPemPath: string;
+  p12Path?: string;
+  p12Passphrase?: string;
   enabled: boolean;
 }
 
@@ -16,7 +18,8 @@ export type WorkspaceAssetKind =
   | "grpc"
   | "sockets"
   | "flows"
-  | "proxy_sessions";
+  | "proxy_sessions"
+  | "monitors";
 
 export interface SavedGrpcSpec {
   id: string;
@@ -152,6 +155,7 @@ export interface MonitorSchedule {
   intervalSec: number;
   enabled: boolean;
   alertThreshold: number;
+  webhookUrl?: string;
   lastRunAt?: number;
   history: MonitorRunRecord[];
 }

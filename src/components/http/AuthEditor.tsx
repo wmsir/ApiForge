@@ -5,6 +5,7 @@ import type { AuthConfig, EnvVariable, HttpRequestSpec } from "../../types/api";
 import { AwsSigV4Fields } from "./AwsSigV4Fields";
 import { DigestAuthFields, HawkAuthFields, NtlmAuthFields, OAuth2PkceSection } from "./ExtraAuthFields";
 import { JwtBearerFields } from "./JwtBearerFields";
+import { OAuth1AuthFields } from "./OAuth1AndRefreshFields";
 import { OAuth2TokenPanel } from "./OAuth2TokenPanel";
 
 interface AuthEditorProps {
@@ -48,6 +49,14 @@ export function AuthEditor({
       onChange({ ...request, auth: { type: "hawk", id: "", key: "", algorithm: "sha256", ext: "" } });
     else if (type === "ntlm")
       onChange({ ...request, auth: { type: "ntlm", username: "", password: "", domain: "", workstation: "" } });
+    else if (type === "oauth1")
+      onChange({
+        ...request,
+        auth: {
+          type: "oauth1", consumerKey: "", consumerSecret: "", token: "", tokenSecret: "",
+          signatureMethod: "HMAC-SHA1", realm: "",
+        },
+      });
     else onChange({ ...request, auth: { type: "api_key", key: "X-API-Key", value: "", in_location: "header" } });
   };
 
@@ -60,6 +69,7 @@ export function AuthEditor({
     { kind: "api_key", label: dict.authApiKey },
     { kind: "aws_sigv4", label: dict.authAwsSigV4 },
     { kind: "jwt_bearer", label: dict.authJwtBearer },
+    { kind: "oauth1", label: "OAuth 1.0a" },
     { kind: "digest", label: "Digest" },
     { kind: "hawk", label: "Hawk" },
     { kind: "ntlm", label: "NTLM" },
@@ -180,6 +190,10 @@ export function AuthEditor({
 
       {auth.type === "ntlm" && (
         <NtlmAuthFields dict={dict} value={auth} onChange={(next) => onChange({ ...request, auth: next })} />
+      )}
+
+      {auth.type === "oauth1" && (
+        <OAuth1AuthFields dict={dict} value={auth} onChange={(next) => onChange({ ...request, auth: next })} />
       )}
 
       <div className="pt-1 border-t border-slate-800/80 space-y-2">

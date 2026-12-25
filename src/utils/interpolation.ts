@@ -243,9 +243,19 @@ export function interpolateRequestSpec(
                         domain: interpolateTemplate(req.auth.domain, vars, options),
                         workstation: interpolateTemplate(req.auth.workstation, vars, options),
                       }
-                    : req.auth.type === "inherit"
-                      ? { type: "inherit" as const }
-                      : { type: "none" as const };
+                    : req.auth.type === "oauth1"
+                      ? {
+                          type: "oauth1" as const,
+                          consumerKey: interpolateTemplate(req.auth.consumerKey, vars, options),
+                          consumerSecret: interpolateTemplate(req.auth.consumerSecret, vars, options),
+                          token: interpolateTemplate(req.auth.token, vars, options),
+                          tokenSecret: interpolateTemplate(req.auth.tokenSecret, vars, options),
+                          signatureMethod: req.auth.signatureMethod,
+                          realm: interpolateTemplate(req.auth.realm, vars, options),
+                        }
+                      : req.auth.type === "inherit"
+                        ? { type: "inherit" as const }
+                        : { type: "none" as const };
 
   const body =
     req.body.mode === "json"

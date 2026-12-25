@@ -238,6 +238,9 @@ fn append_md_auth(md: &mut String, auth: &AuthConfig, mask_secrets: bool) {
         AuthConfig::Ntlm { username, domain, .. } => {
             md.push_str(&format!("**Auth**: NTLM (`{domain}\\{username}`)\n\n"));
         }
+        AuthConfig::OAuth1 { consumer_key, signature_method, .. } => {
+            md.push_str(&format!("**Auth**: OAuth 1.0a `{signature_method}` (`{consumer_key}`)\n\n"));
+        }
     }
 }
 

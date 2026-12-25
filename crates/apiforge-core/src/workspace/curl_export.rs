@@ -223,6 +223,10 @@ pub fn export_curl(req: &HttpRequestSpec, vars: &[EnvVariable], mask_secrets: bo
             parts.push("-u".into());
             parts.push(sq(&format!("{user}:{}", mask_val(password, mask_secrets))));
         }
+        AuthConfig::OAuth1 { consumer_key, signature_method, .. } => {
+            parts.push("-H".into());
+            parts.push(sq(&format!("Authorization: OAuth oauth_consumer_key=\"{consumer_key}\", oauth_signature_method=\"{signature_method}\", oauth_signature=\"<SIGNED_AT_RUNTIME>\"")));
+        }
         _ => {}
     }
     match &resolved.body {

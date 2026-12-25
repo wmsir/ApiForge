@@ -4,6 +4,7 @@ import { fmt, type I18nDict } from "../../i18n";
 import { copyTextToClipboard, extractErrorMessage, saveTextWithDialog } from "../../services/tauriBridge";
 import type { CaCertInfo, ReverseProxyRule, ReverseProxyRuntimeStatus, UpstreamProxyConfig } from "../../types/api";
 import { generateQrSvg } from "../../utils/qrCode";
+import { ProxyTerminalEnvCard } from "./ProxyTerminalEnvCard";
 import { ProxyUpstreamSection } from "./ProxyUpstreamSection";
 
 export function ProxyReverseTab({
@@ -272,6 +273,7 @@ export function ProxyCertAndMobileTab({
         </div>
       </div>
       </div>
+      <ProxyTerminalEnvCard dict={dict} proxyPort={proxyPort} caCertPath={caInfo.certPath} onNotify={onNotify} />
       <ProxyUpstreamSection dict={dict} config={upstreamProxy} onChange={onUpstreamChange} onSave={onSaveUpstream} />
     </div>
   );

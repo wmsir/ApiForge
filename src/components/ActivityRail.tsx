@@ -3,6 +3,7 @@ import {
   Cpu,
   Crown,
   Gauge,
+  GitBranch,
   Globe,
   Keyboard,
   ListChecks,
@@ -20,6 +21,7 @@ interface ActivityRailProps {
   onModeChange: (mode: WorkbenchMode) => void;
   license: LicenseStatus;
   onOpenDevTools: () => void;
+  onOpenGitSync: () => void;
   onOpenShortcuts: () => void;
   onOpenSettings: () => void;
 }
@@ -30,6 +32,7 @@ export function ActivityRail({
   onModeChange,
   license,
   onOpenDevTools,
+  onOpenGitSync,
   onOpenShortcuts,
   onOpenSettings,
 }: ActivityRailProps) {
@@ -85,6 +88,16 @@ export function ActivityRail({
       </div>
 
       <div className="flex flex-col items-center gap-1 w-full px-1 pt-2 border-t border-slate-800/80">
+        <button
+          type="button"
+          onClick={onOpenGitSync}
+          title={(dict as Record<string, string>).gitSyncTitle || "Git Sync"}
+          aria-label={(dict as Record<string, string>).gitSyncTitle || "Git Sync"}
+          className="w-full py-1.5 rounded-lg text-slate-400 hover:text-emerald-400 hover:bg-slate-800/70 flex flex-col items-center gap-0.5 cursor-pointer"
+        >
+          <GitBranch className="w-4 h-4" />
+          <span className="text-[9px] leading-tight truncate max-w-full px-0.5">Git</span>
+        </button>
         <button
           type="button"
           onClick={onOpenDevTools}

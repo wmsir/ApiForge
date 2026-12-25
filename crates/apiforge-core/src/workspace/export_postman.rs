@@ -220,6 +220,17 @@ fn build_postman_auth(auth: &AuthConfig, mask_secrets: bool) -> Option<Value> {
                 { "key": "workstation", "value": workstation, "type": "string" }
             ]
         })),
+        AuthConfig::OAuth1 { consumer_key, consumer_secret, token, token_secret, signature_method, realm } => Some(json!({
+            "type": "oauth1",
+            "oauth1": [
+                { "key": "consumerKey", "value": consumer_key, "type": "string" },
+                { "key": "consumerSecret", "value": mask_value_if_needed(consumer_secret, mask_secrets), "type": "string" },
+                { "key": "token", "value": token, "type": "string" },
+                { "key": "tokenSecret", "value": mask_value_if_needed(token_secret, mask_secrets), "type": "string" },
+                { "key": "signatureMethod", "value": signature_method, "type": "string" },
+                { "key": "realm", "value": realm, "type": "string" }
+            ]
+        })),
     }
 }
 

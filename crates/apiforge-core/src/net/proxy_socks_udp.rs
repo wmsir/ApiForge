@@ -189,7 +189,8 @@ mod tests {
             client: reqwest::Client::new(), entries: Arc::clone(&entries),
             exclude_hosts: Arc::new(RwLock::new(Vec::new())), rules: Arc::new(RwLock::new(ProxyRulesBundle::default())),
             ca: Arc::new(ProxyCaManager::new(None)), breakpoints: Arc::new(BreakpointManager::default()),
-            scripts: Arc::new(ProxyScriptManager::default()), mitm_enabled: false, callback: Arc::new(|_| {}),
+            scripts: Arc::new(ProxyScriptManager::default()), client_certs: Arc::new(RwLock::new(Vec::new())),
+            mitm_enabled: false, callback: Arc::new(|_| {}),
         });
         let ctrl_listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let ctrl_addr = ctrl_listener.local_addr().unwrap();

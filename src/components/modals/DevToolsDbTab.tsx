@@ -10,10 +10,12 @@ export interface DevToolsDbTabProps {
   onNotify: (msg: string) => void;
 }
 
-const ENGINES: readonly { id: DbEngine; label: string; defaultPort: number }[] = [
-  { id: "redis", label: "Redis", defaultPort: 6379 },
-  { id: "mysql", label: "MySQL", defaultPort: 3306 },
-  { id: "postgres", label: "PostgreSQL", defaultPort: 5432 },
+const ENGINES: readonly { id: DbEngine; label: string; defaultPort: number; defaultCmd: string }[] = [
+  { id: "redis", label: "Redis", defaultPort: 6379, defaultCmd: "PING" },
+  { id: "mysql", label: "MySQL", defaultPort: 3306, defaultCmd: "SELECT 1;" },
+  { id: "postgres", label: "PostgreSQL", defaultPort: 5432, defaultCmd: "SELECT 1;" },
+  { id: "mongodb", label: "MongoDB", defaultPort: 27017, defaultCmd: '{"ping": 1}' },
+  { id: "kafka", label: "Kafka", defaultPort: 9092, defaultCmd: "" },
 ];
 
 const REDIS_QUICK_CMDS = ["PING", "INFO server", "KEYS *", "GET key"] as const;
@@ -31,6 +33,8 @@ export function DevToolsDbTab({ dict, onNotify }: DevToolsDbTabProps) {
   const [password, setPassword] = useState("");
   const [database, setDatabase] = useState("0");
   const [command, setCommand] = useState("PING");
+  const [useTls, setUseTls] = useState(false);
+  const [verifyTls, setVerifyTls] = useState(true);
   const [busy, setBusy] = useState(false);
   const [response, setResponse] = useState<DbQueryResponse | null>(null);
   const [errMsg, setErrMsg] = useState<string | null>(null);
@@ -46,9 +50,11 @@ export function DevToolsDbTab({ dict, onNotify }: DevToolsDbTabProps) {
   const handleEngineChange = (nextEngine: DbEngine) => {
     const spec = ENGINES.find((item) => item.id === nextEngine);
     setEngine(nextEngine);
-    if (spec) setPort(spec.defaultPort);
-    setDatabase(nextEngine === "redis" ? "0" : "");
-    setCommand(nextEngine === "redis" ? "PING" : "SELECT 1;");
+    if (spec) {
+      setPort(spec.defaultPort);
+      setCommand(spec.defaultCmd);
+    }
+    setDatabase(nextEngine === "redis" ? "0" : nextEngine === "mongodb" ? "admin" : "");
     setErrMsg(null);
   };
 
@@ -67,6 +73,8 @@ export function DevToolsDbTab({ dict, onNotify }: DevToolsDbTabProps) {
         password: password || undefined,
         database: database.trim() || undefined,
         command: cmdText,
+        useTls: (engine === "mysql" || engine === "postgres") ? useTls : false,
+        verifyTls,
       });
       setResponse(res);
       if (!res.ok && res.error) setErrMsg(res.error);
@@ -119,7 +127,11 @@ export function DevToolsDbTab({ dict, onNotify }: DevToolsDbTabProps) {
         <span className="text-[11px] text-slate-400">
           {engine === "redis"
             ? tr(dict, "dbRedisHint", "Run Redis RESP2 commands directly over local/remote TCP")
-            : tr(dict, "dbSqlHint", "Execute live SQL queries directly over TCP and inspect result tables")}
+            : engine === "mongodb"
+              ? tr(dict, "dbMongoHint", "Run MongoDB JSON commands (ping, find, listCollections) via BSON OP_MSG")
+              : engine === "kafka"
+                ? tr(dict, "dbKafkaHint", "Inspect Kafka cluster brokers and topic partitions via MetadataRequest")
+                : tr(dict, "dbSqlHint", "Execute live SQL queries directly over TCP/TLS and inspect result tables")}
         </span>
       </div>
 
@@ -167,16 +179,28 @@ export function DevToolsDbTab({ dict, onNotify }: DevToolsDbTabProps) {
         </label>
       </div>
 
-      {engine !== "redis" && (
-        <label className="block space-y-1">
-          <span className="block text-[11px] text-slate-400">{dict.authUsername}</span>
-          <input
-            value={username}
-            onChange={(e) => setUsername(e.target.value)}
-            placeholder={engine === "postgres" ? "postgres" : "root"}
-            className="w-full sm:w-64 px-2.5 py-1.5 font-mono rounded border border-slate-700 bg-slate-950 text-slate-100 outline-none focus:border-indigo-500"
-          />
-        </label>
+      {(engine === "mysql" || engine === "postgres") && (
+        <div className="flex items-end gap-4 flex-wrap">
+          <label className="block space-y-1">
+            <span className="block text-[11px] text-slate-400">{dict.authUsername}</span>
+            <input
+              value={username}
+              onChange={(e) => setUsername(e.target.value)}
+              placeholder={engine === "postgres" ? "postgres" : "root"}
+              className="w-full sm:w-56 px-2.5 py-1.5 font-mono rounded border border-slate-700 bg-slate-950 text-slate-100 outline-none focus:border-indigo-500"
+            />
+          </label>
+          <label className="inline-flex items-center gap-1.5 h-8 text-slate-300 cursor-pointer">
+            <input type="checkbox" checked={useTls} onChange={(e) => setUseTls(e.target.checked)} className="accent-indigo-500" />
+            <span>{tr(dict, "dbUseTls", "TLS (SSL)")}</span>
+          </label>
+          {useTls && (
+            <label className="inline-flex items-center gap-1.5 h-8 text-slate-300 cursor-pointer">
+              <input type="checkbox" checked={verifyTls} onChange={(e) => setVerifyTls(e.target.checked)} className="accent-indigo-500" />
+              <span>{dict.reqVerifyTls}</span>
+            </label>
+          )}
+        </div>
       )}
 
       <div className="space-y-2">
@@ -209,7 +233,15 @@ export function DevToolsDbTab({ dict, onNotify }: DevToolsDbTabProps) {
                 void handleExecute();
               }
             }}
-            placeholder={engine === "redis" ? "PING / GET mykey / HGETALL user:1" : "SELECT 1;"}
+            placeholder={
+              engine === "redis"
+                ? "PING / GET mykey / HGETALL user:1"
+                : engine === "mongodb"
+                  ? '{"ping": 1} or {"listCollections": 1}'
+                  : engine === "kafka"
+                    ? tr(dict, "dbKafkaCmdPlaceholder", "Optional filter — click Execute to fetch cluster metadata")
+                    : "SELECT 1;"
+            }
             className="flex-1 px-3 py-1.5 font-mono rounded-md border border-slate-700 bg-slate-950 text-slate-100 outline-none focus:border-indigo-500"
           />
           <button

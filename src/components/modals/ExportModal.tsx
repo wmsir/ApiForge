@@ -4,7 +4,10 @@ import type { I18nDict } from "../../i18n";
 import * as api from "../../services/tauriBridge";
 import type { CollectionFile, ExportFormat, ExportSpecResult } from "../../types/api";
 import { generateInteractiveHtmlDoc } from "../../utils/htmlDocExport";
+import { generateCollectionSdk } from "../../utils/sdkGenerator";
 import { SpecDiffView } from "./SpecDiffView";
+
+type ExtendedExportFormat = ExportFormat | "html_doc" | "sdk_ts" | "sdk_py" | "sdk_go";
 
 interface ExportModalProps {
   dict: I18nDict;
@@ -26,7 +29,7 @@ export function ExportModal({
     initialCollectionId || collections[0]?.id || ""
   );
   const [modalTab, setModalTab] = useState<"export" | "diff">("export");
-  const [format, setFormat] = useState<ExportFormat | "html_doc">("markdown");
+  const [format, setFormat] = useState<ExtendedExportFormat>("markdown");
   const [maskSecrets, setMaskSecrets] = useState(true);
   const [result, setResult] = useState<ExportSpecResult | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -52,6 +55,15 @@ export function ExportModal({
         const html = generateInteractiveHtmlDoc(selectedCol, [], maskSecrets);
         const stem = selectedCol.name.toLowerCase().replace(/[^a-z0-9]+/g, "-") || "api-docs";
         setResult({ format: "markdown", suggestedFilename: `${stem}-docs.html`, mimeType: "text/html", content: html });
+      }
+      setLoading(false);
+      return;
+    }
+    if (format === "sdk_ts" || format === "sdk_py" || format === "sdk_go") {
+      if (selectedCol) {
+        const lang = format === "sdk_ts" ? "typescript" : format === "sdk_py" ? "python" : "go";
+        const sdk = generateCollectionSdk(selectedCol, lang, [], maskSecrets);
+        setResult({ format: "markdown", suggestedFilename: sdk.filename, mimeType: "text/plain", content: sdk.content });
       }
       setLoading(false);
       return;
@@ -97,12 +109,15 @@ export function ExportModal({
     }
   };
 
-  const formats: { id: ExportFormat | "html_doc"; label: string }[] = [
+  const formats: { id: ExtendedExportFormat; label: string }[] = [
     { id: "markdown", label: dict.exportFormatMarkdown },
     { id: "html_doc", label: dict.exportFormatHtmlDoc },
     { id: "postman_v21", label: dict.exportFormatPostman },
     { id: "open_api30", label: dict.exportFormatOpenApi },
     { id: "http_file", label: dict.exportFormatHttpFile },
+    { id: "sdk_ts", label: "TS SDK" },
+    { id: "sdk_py", label: "Python SDK" },
+    { id: "sdk_go", label: "Go SDK" },
   ];
 
   return (
@@ -167,7 +182,7 @@ export function ExportModal({
               ))}
             </select>
 
-            <div className="flex items-center gap-1.5">
+            <div className="flex items-center gap-1.5 flex-wrap">
               {formats.map((f) => (
                 <button
                   key={f.id}

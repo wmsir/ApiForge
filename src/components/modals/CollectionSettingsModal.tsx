@@ -5,6 +5,7 @@ import type { AuthConfig, CollectionFile, KeyValueItem } from "../../types/api";
 import { AwsSigV4Fields } from "../http/AwsSigV4Fields";
 import { DigestAuthFields, HawkAuthFields, NtlmAuthFields } from "../http/ExtraAuthFields";
 import { JwtBearerFields } from "../http/JwtBearerFields";
+import { OAuth1AuthFields } from "../http/OAuth1AndRefreshFields";
 import { KeyValueEditor } from "../KeyValueEditor";
 
 interface CollectionSettingsModalProps {
@@ -21,6 +22,7 @@ type CollectionAuthType =
   | "api_key"
   | "aws_sigv4"
   | "jwt_bearer"
+  | "oauth1"
   | "digest"
   | "hawk"
   | "ntlm";
@@ -56,6 +58,8 @@ export function CollectionSettingsModal({
       setAuth({ type: "hawk", id: "", key: "", algorithm: "sha256", ext: "" });
     else if (kind === "ntlm")
       setAuth({ type: "ntlm", username: "", password: "", domain: "", workstation: "" });
+    else if (kind === "oauth1")
+      setAuth({ type: "oauth1", consumerKey: "", consumerSecret: "", token: "", tokenSecret: "", signatureMethod: "HMAC-SHA1", realm: "" });
     else setAuth({ type: "api_key", key: "X-API-Key", value: "", in_location: "header" });
   };
 
@@ -66,6 +70,7 @@ export function CollectionSettingsModal({
     { kind: "api_key", label: dict.authApiKey },
     { kind: "aws_sigv4", label: dict.authAwsSigV4 },
     { kind: "jwt_bearer", label: dict.authJwtBearer },
+    { kind: "oauth1", label: "OAuth 1.0a" },
     { kind: "digest", label: "Digest" },
     { kind: "hawk", label: "Hawk" },
     { kind: "ntlm", label: "NTLM" },
@@ -205,6 +210,9 @@ export function CollectionSettingsModal({
             )}
             {auth.type === "ntlm" && (
               <NtlmAuthFields dict={dict} value={auth} onChange={setAuth} />
+            )}
+            {auth.type === "oauth1" && (
+              <OAuth1AuthFields dict={dict} value={auth} onChange={setAuth} />
             )}
           </section>
 

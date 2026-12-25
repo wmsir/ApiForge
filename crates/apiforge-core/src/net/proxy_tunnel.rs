@@ -13,6 +13,7 @@ use crate::net::proxy_ca_install::build_upstream_proxy_client;
 use crate::net::proxy_http::{is_host_excluded, validate_connect_target, ParsedHttpRequest};
 use crate::net::proxy_script::ProxyScriptManager;
 use crate::net::redact::{now_ms, redact_header_value, sanitize_header_name, sanitize_header_value};
+use crate::net::tls_certs::{build_mtls_proxy_client, match_client_cert, ClientCertConfig};
 
 const MAX_BUFFER: usize = 500;
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
@@ -28,6 +29,7 @@ pub(crate) struct ProxyContext {
     pub ca: Arc<ProxyCaManager>,
     pub breakpoints: Arc<BreakpointManager>,
     pub scripts: Arc<ProxyScriptManager>,
+    pub client_certs: Arc<RwLock<Vec<ClientCertConfig>>>,
     pub mitm_enabled: bool,
     pub callback: Arc<dyn Fn(ProxyTrafficEntry) + Send + Sync>,
 }
@@ -48,6 +50,26 @@ impl ProxyContext {
         } else {
             self.client.clone()
         }
+    }
+
+    pub fn upstream_client_for_url(&self, target_url: &str) -> reqwest::Client {
+        let up = self.snapshot_rules().upstream_proxy;
+        if !up.enabled {
+            if let Ok(parsed) = url::Url::parse(target_url) {
+                if parsed.scheme().eq_ignore_ascii_case("https") {
+                    if let Some(host) = parsed.host_str() {
+                        let matched = self.client_certs.read().ok()
+                            .and_then(|certs| match_client_cert(&certs, host, parsed.port_or_known_default()).cloned());
+                        if let Some(cert) = matched {
+                            if let Ok(client) = build_mtls_proxy_client(&cert) {
+                                return client;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        self.upstream_client()
     }
 
     pub fn record(&self, entry: ProxyTrafficEntry) {

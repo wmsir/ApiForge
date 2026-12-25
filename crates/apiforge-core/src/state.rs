@@ -8,6 +8,7 @@ use crate::mcp::server::McpServerService;
 use crate::models::HistoryEntry;
 use crate::net::benchmark::BenchmarkManager;
 use crate::net::cookie_jar::CookieJar;
+use crate::net::grpc_bidi::GrpcBidiManager;
 use crate::net::mock_server::MockService;
 use crate::net::oauth2_pkce::OAuth2PkceManager;
 use crate::net::proxy::ProxyService;
@@ -173,6 +174,7 @@ pub struct AppState {
     pub ws: Arc<WebSocketManager>,
     pub sse: Arc<SseManager>,
     pub sockets: Arc<SocketManager>,
+    pub grpc_bidi: Arc<GrpcBidiManager>,
     pub pkce: Arc<OAuth2PkceManager>,
     pub benchmark: Arc<BenchmarkManager>,
     pub runner: Arc<CollectionRunner>,
@@ -204,7 +206,9 @@ impl AppState {
             }
         }
         let proxy = ProxyService::new(config_dir.clone());
-        proxy.set_exclude_hosts(settings.get().proxy_exclude_hosts);
+        let snap = settings.get();
+        proxy.set_exclude_hosts(snap.proxy_exclude_hosts);
+        proxy.set_client_certs(snap.client_certs);
         let initial_history = load_history(config_dir.as_deref());
         let history_dir = config_dir.clone();
         Self {
@@ -219,6 +223,7 @@ impl AppState {
             ws: Arc::new(WebSocketManager::default()),
             sse: Arc::new(SseManager::default()),
             sockets: Arc::new(SocketManager::default()),
+            grpc_bidi: Arc::new(GrpcBidiManager::default()),
             pkce: Arc::new(OAuth2PkceManager::default()),
             benchmark: Arc::new(BenchmarkManager::default()),
             runner: Arc::new(CollectionRunner::default()),
@@ -326,6 +331,7 @@ impl AppState {
         self.ws.disconnect_all();
         self.sse.disconnect_all();
         self.sockets.disconnect_all();
+        self.grpc_bidi.close_all();
         self.benchmark.cancel_all();
         self.runner.cancel_all();
         self.mcp_server.stop();

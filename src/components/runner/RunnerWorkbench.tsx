@@ -1,5 +1,6 @@
 import { Clock, GitBranch, ListChecks, Play, Square } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
+import type { UseMonitorSchedulerResult } from "../../hooks/useMonitorScheduler";
 import type { I18nDict, Locale } from "../../i18n";
 import * as api from "../../services/tauriBridge";
 import type {
@@ -26,6 +27,7 @@ interface RunnerWorkbenchProps {
   activeCollectionId: string;
   envVariables: EnvVariable[];
   globalVars?: EnvVariable[];
+  monitorScheduler: UseMonitorSchedulerResult;
   onRefreshEnvs: () => Promise<void>;
   onNotify: (msg: string) => void;
 }
@@ -37,6 +39,7 @@ export function RunnerWorkbench({
   activeCollectionId,
   envVariables,
   globalVars = [],
+  monitorScheduler,
   onRefreshEnvs,
   onNotify,
 }: RunnerWorkbenchProps) {
@@ -288,7 +291,7 @@ export function RunnerWorkbench({
       {runnerMode === "flow" ? (
         <TestFlowBuilder dict={dict} locale={locale} collection={collection} envVariables={envVariables} globalVars={globalVars} onNotify={onNotify} />
       ) : runnerMode === "monitors" ? (
-        <MonitorsPanel dict={dict} locale={locale} collections={collections} envVariables={envVariables} globalVars={globalVars} onNotify={onNotify} />
+        <MonitorsPanel dict={dict} locale={locale} collections={collections} scheduler={monitorScheduler} />
       ) : (
         <>
           <RunnerDatasetBar dict={dict} iterations={iterations} onIterationsChange={setIterations} dataset={dataset} onDatasetChange={setDataset} disabled={running} />

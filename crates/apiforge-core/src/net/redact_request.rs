@@ -135,6 +135,14 @@ pub fn redact_request_for_history(
             domain: domain.clone(),
             workstation: workstation.clone(),
         },
+        AuthConfig::OAuth1 { consumer_key, consumer_secret, token, token_secret, signature_method, realm } => AuthConfig::OAuth1 {
+            consumer_key: redact_secrets_in_text(consumer_key, env_vars),
+            consumer_secret: if consumer_secret.is_empty() { String::new() } else { REDACTED_VALUE.to_string() },
+            token: redact_secrets_in_text(token, env_vars),
+            token_secret: if token_secret.is_empty() { String::new() } else { REDACTED_VALUE.to_string() },
+            signature_method: signature_method.clone(),
+            realm: realm.clone(),
+        },
     };
     let body = match &request.body {
         BodyConfig::None => BodyConfig::None,

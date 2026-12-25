@@ -1,13 +1,14 @@
 use std::time::{Duration, Instant};
 
 use serde_json::{json, Map, Value};
-use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 use tokio::net::TcpStream;
 
 use crate::error::ApiForgeError;
 use crate::net::auth_extra::md5;
 use crate::net::aws_sigv4::{hex_lower, hmac_sha256, sha256};
 use crate::net::db_client::{DbQueryRequest, DbQueryResponse};
+use crate::net::db_tls::{negotiate_pg_tls, DbStream};
 
 const MAX_MSG_BYTES: usize = 4 * 1024 * 1024;
 const MAX_ROWS: usize = 500;
@@ -58,7 +59,7 @@ fn pg_md5_password(user: &str, password: &str, salt: &[u8; 4]) -> String {
     format!("md5{}", hex_lower(&md5(&[inner.as_bytes(), salt].concat())))
 }
 
-async fn write_msg(stream: &mut TcpStream, tag: u8, payload: &[u8], timeout: Duration) -> Result<(), ApiForgeError> {
+async fn write_msg<S: AsyncWrite + Unpin>(stream: &mut S, tag: u8, payload: &[u8], timeout: Duration) -> Result<(), ApiForgeError> {
     let mut buf = Vec::with_capacity(5 + payload.len());
     buf.push(tag);
     buf.extend_from_slice(&((payload.len() + 4) as u32).to_be_bytes());
@@ -68,7 +69,7 @@ async fn write_msg(stream: &mut TcpStream, tag: u8, payload: &[u8], timeout: Dur
         .map_err(|e| ApiForgeError::Stream(format!("PostgreSQL write failed: {e}")))
 }
 
-async fn read_msg(stream: &mut TcpStream, timeout: Duration) -> Result<(u8, Vec<u8>), ApiForgeError> {
+async fn read_msg<S: AsyncRead + Unpin>(stream: &mut S, timeout: Duration) -> Result<(u8, Vec<u8>), ApiForgeError> {
     let mut hdr = [0u8; 5];
     tokio::time::timeout(timeout, stream.read_exact(&mut hdr)).await
         .map_err(|_| ApiForgeError::Stream("PostgreSQL read timed out".into()))?
@@ -183,10 +184,15 @@ pub async fn execute_postgres_query(
     let host = req.host.trim();
     let user = if req.username.trim().is_empty() { "postgres" } else { req.username.trim() };
     let db = if req.database.trim().is_empty() { user } else { req.database.trim() };
-    let base_banner = format!("PostgreSQL ({host}:{port})");
-    let mut stream = tokio::time::timeout(timeout, TcpStream::connect((host, port))).await
+    let base_banner = format!("PostgreSQL ({host}:{port}){}", if req.use_tls { " [TLS]" } else { "" });
+    let tcp = tokio::time::timeout(timeout, TcpStream::connect((host, port))).await
         .map_err(|_| ApiForgeError::Stream("PostgreSQL TCP connect timed out".into()))?
         .map_err(|e| ApiForgeError::Stream(format!("PostgreSQL connect failed: {e}")))?;
+    let mut stream = if req.use_tls {
+        negotiate_pg_tls(tcp, host, req.verify_tls, timeout).await?
+    } else {
+        DbStream::Plain(tcp)
+    };
 
     let mut startup = vec![0u8; 4];
     startup.extend_from_slice(&196_608u32.to_be_bytes());
@@ -250,7 +256,7 @@ pub async fn execute_postgres_query(
         }
     }
 
-    let banner = if server_ver.is_empty() { base_banner } else { format!("PostgreSQL {server_ver} ({host}:{port})") };
+    let banner = if server_ver.is_empty() { base_banner } else { format!("PostgreSQL {server_ver} ({host}:{port}){}", if req.use_tls { " [TLS]" } else { "" }) };
     let sql = req.command.trim();
     if sql.is_empty() {
         let _ = write_msg(&mut stream, b'X', &[], Duration::from_millis(500)).await;
@@ -316,7 +322,8 @@ mod tests {
         });
         let req = DbQueryRequest {
             engine: "postgres".into(), host: "127.0.0.1".into(), port, username: "alice".into(),
-            password: "pw".into(), database: "app".into(), command: "SELECT 42 AS id, NULL AS note".into(), timeout_ms: 3000,
+            password: "pw".into(), database: "app".into(), command: "SELECT 42 AS id, NULL AS note".into(),
+            timeout_ms: 3000, use_tls: false, verify_tls: true,
         };
         let resp = execute_postgres_query(&req, port, Duration::from_secs(3), Instant::now()).await.expect("pg");
         assert!(resp.ok && resp.result["rowCount"] == json!(1) && resp.result["commandTag"] == json!("SELECT 1"));
