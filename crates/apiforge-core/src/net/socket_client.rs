@@ -106,6 +106,7 @@ fn make_frame(sid: &str, proto: &str, dir: &str, enc: &str, payload: String, raw
 fn build_tls_client_config() -> Result<Arc<ClientConfig>, ApiForgeError> {
     let mut roots = RootCertStore::empty();
     roots.extend(webpki_roots::TLS_SERVER_ROOTS.iter().cloned());
+    #[allow(deprecated)]
     let provider = Arc::new(rustls::crypto::ring::default_provider());
     let cfg = ClientConfig::builder_with_provider(provider)
         .with_protocol_versions(&[&rustls::version::TLS13, &rustls::version::TLS12])

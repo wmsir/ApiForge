@@ -199,16 +199,19 @@ impl OAuth2PkceManager {
             .map_err(|_| ApiForgeError::Http("OAuth2 callback listener closed unexpectedly".into()))?
             .map_err(ApiForgeError::Http)?;
 
-        let mut form = url::form_urlencoded::Serializer::new(String::new());
-        form.append_pair("grant_type", "authorization_code").append_pair("code", &code)
-            .append_pair("redirect_uri", &session.redirect_uri).append_pair("client_id", req.client_id.trim())
-            .append_pair("code_verifier", &session.code_verifier);
-        if !req.client_secret.is_empty() { form.append_pair("client_secret", &req.client_secret); }
+        let form_body = {
+            let mut form = url::form_urlencoded::Serializer::new(String::new());
+            form.append_pair("grant_type", "authorization_code").append_pair("code", &code)
+                .append_pair("redirect_uri", &session.redirect_uri).append_pair("client_id", req.client_id.trim())
+                .append_pair("code_verifier", &session.code_verifier);
+            if !req.client_secret.is_empty() { form.append_pair("client_secret", &req.client_secret); }
+            form.finish()
+        };
 
         let client = shared_client_with_tls(true, req.verify_tls)?;
         let resp = client.post(token_url)
             .header(CONTENT_TYPE, "application/x-www-form-urlencoded").header(ACCEPT, "application/json")
-            .timeout(TOKEN_EXCHANGE_TIMEOUT).body(form.finish()).send().await
+            .timeout(TOKEN_EXCHANGE_TIMEOUT).body(form_body).send().await
             .map_err(|e| ApiForgeError::Http(format!("OAuth2 PKCE token exchange failed: {e}")))?;
         let status = resp.status().as_u16();
         let (bytes, _) = read_response_body_capped(resp, MAX_TOKEN_BODY_BYTES).await?;

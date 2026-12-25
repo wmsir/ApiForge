@@ -7,9 +7,10 @@ use tauri::{AppHandle, Emitter, State};
 use crate::error::ApiForgeError;
 use crate::models::{
     BenchmarkConfig, BenchmarkProgress, BenchmarkReport, BreakpointDecision, BreakpointPauseEvent,
-    CaCertInfo, MockRule, MockServerStatus, ProxyRulesBundle, ProxyScriptEvalResult,
-    ProxyStartOptions, ProxyStatus, ProxyTrafficEntry, ReverseProxyRule, ReverseProxyRuntimeStatus,
+    CaCertInfo, MockRule, MockServerStatus, ProxyRulesBundle, ProxyStartOptions, ProxyStatus,
+    ProxyTrafficEntry, ReverseProxyRule, ReverseProxyRuntimeStatus,
 };
+use crate::net::proxy_script::ProxyScriptEvalResult;
 use crate::state::AppState;
 
 pub const PROXY_ENTRY_EVENT: &str = "apiforge://proxy-entry";

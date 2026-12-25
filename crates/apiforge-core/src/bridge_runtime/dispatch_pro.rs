@@ -5,9 +5,10 @@ use serde_json::{json, Value};
 
 use crate::error::ApiForgeError;
 use crate::models::{
-    BenchmarkConfig, BreakpointDecision, MockRule, ProxyRulesBundle, ProxyScriptEvalResult,
-    ProxyStartOptions, ReverseProxyRule,
+    BenchmarkConfig, BreakpointDecision, MockRule, ProxyRulesBundle, ProxyStartOptions,
+    ReverseProxyRule,
 };
+use crate::net::proxy_script::ProxyScriptEvalResult;
 use crate::net::http_exec::apply_runtime_http_settings;
 use crate::net::mock_server::generate_rules_from_collection;
 use crate::state::AppState;
