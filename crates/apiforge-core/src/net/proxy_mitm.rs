@@ -79,7 +79,7 @@ pub(crate) async fn handle_connect_with_mitm(
         }
     }
 
-    if !ctx.mitm_enabled || ctx.is_excluded(&host) {
+    if !ctx.mitm_enabled || ctx.is_excluded(&host) || (!req.body.is_empty() && req.body[0] != 0x16) {
         handle_connect_tunnel(stream, req, ctx).await;
         return;
     }
@@ -97,6 +97,24 @@ pub(crate) async fn handle_connect_with_mitm(
         return;
     }
     let _ = stream.flush().await;
+
+    // Peek first byte: only decrypt real TLS ClientHello (0x16); fall back to raw TCP relay otherwise.
+    let mut first = [0u8; 1];
+    let is_tls = matches!(
+        tokio::time::timeout(std::time::Duration::from_secs(5), stream.peek(&mut first)).await,
+        Ok(Ok(1)) if first[0] == 0x16
+    );
+    if !is_tls {
+        if let Ok(Ok(mut upstream)) = tokio::time::timeout(
+            std::time::Duration::from_secs(10),
+            TcpStream::connect(&req.target),
+        )
+        .await
+        {
+            let _ = tokio::io::copy_bidirectional(&mut stream, &mut upstream).await;
+        }
+        return;
+    }
 
     let acceptor = TlsAcceptor::from(server_cfg);
     let Ok(mut tls_stream) = acceptor.accept(stream).await else {

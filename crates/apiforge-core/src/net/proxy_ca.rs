@@ -131,6 +131,7 @@ impl ProxyCaManager {
             issue_leaf_cert(&clean_host, &b.ca_cert, &b.ca_key, &b.ca_der)?
         };
 
+        #[allow(deprecated)]
         let provider = Arc::new(rustls::crypto::ring::default_provider());
         let mut cfg = ServerConfig::builder_with_provider(provider)
             .with_protocol_versions(&[&rustls::version::TLS13, &rustls::version::TLS12])

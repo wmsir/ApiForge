@@ -208,7 +208,7 @@ impl ProxyService {
         self.start_with_options(
             ProxyStartOptions {
                 port,
-                mitm_enabled: true,
+                mitm_enabled: false,
                 lan_enabled: false,
                 system_proxy: false,
             },

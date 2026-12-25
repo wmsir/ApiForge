@@ -61,7 +61,7 @@ impl ReverseProxyManager {
         }
     }
 
-    pub async fn sync_rules(
+    pub(crate) async fn sync_rules(
         &self,
         rules: Vec<ReverseProxyRule>,
         ctx: Arc<ProxyContext>,
