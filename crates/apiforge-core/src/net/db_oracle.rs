@@ -295,7 +295,7 @@ mod tests {
         });
         let req = DbQueryRequest {
             engine: "oracle".into(), host: "127.0.0.1".into(), port, username: String::new(), password: String::new(),
-            database: "ORCLPDB1".into(), command: String::new(), timeout_ms: 3000, use_tls: false, verify_tls: true,
+            database: "ORCLPDB1".into(), command: String::new(), timeout_ms: 3000, use_tls: false, verify_tls: true, ssh_tunnel_id: String::new(),
         };
         let resp = execute_oracle_query(&req, port, Duration::from_secs(3), Instant::now()).await.expect("oracle");
         assert!(resp.ok && resp.result["ttcVersion"] == json!(6));

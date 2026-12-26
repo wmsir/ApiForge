@@ -1,22 +1,17 @@
 #[path = "db_mssql_types.rs"]
 pub mod db_mssql_types;
-
 use std::pin::Pin;
 use std::task::{Context, Poll};
 use std::time::{Duration, Instant};
-
 use rustls_pki_types::ServerName;
 use serde_json::{json, Map, Value};
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt, ReadBuf};
 use tokio::net::TcpStream;
-use tokio_rustls::client::TlsStream;
-use tokio_rustls::TlsConnector;
-
+use tokio_rustls::{client::TlsStream, TlsConnector};
 use crate::error::ApiForgeError;
 use crate::net::db_client::{DbQueryRequest, DbQueryResponse};
 use crate::net::db_tls::build_db_tls_config;
-use db_mssql_types::{decode_tds_value, decode_utf16le, parse_colmetadata, ru16, ru64, utf16le_bytes, TdsCol};
-
+use db_mssql_types::{decode_tds_value, decode_utf16le, ntlm_type1_bytes, ntlm_type3_bytes, parse_colmetadata, parse_ntlm_identity, ru16, ru64, utf16le_bytes, TdsCol};
 const TDS_MAX_PKT: usize = 4096;
 const MAX_MSG_BYTES: usize = 4 * 1024 * 1024;
 const MAX_ROWS: usize = 500;
@@ -170,25 +165,38 @@ pub fn parse_prelogin_reply(payload: &[u8]) -> (String, u8) {
     (ver, enc)
 }
 
-/// Builds a TDS 7.4 `Login7` payload with UTF-16LE fields and obfuscated password.
-pub fn build_login7_payload(host: &str, user: &str, pass: &str, server: &str, db: &str) -> Vec<u8> {
+/// Builds a TDS 7.4 `Login7` payload with optional NTLM SSPI integrated security token.
+pub fn build_login7_with_sspi(host: &str, user: &str, pass: &str, server: &str, db: &str, sspi: Option<&[u8]>) -> Vec<u8> {
     let mut hdr = [0u8; 94];
     hdr[4..8].copy_from_slice(&0x7400_0004u32.to_le_bytes());
     hdr[8..12].copy_from_slice(&(TDS_MAX_PKT as u32).to_le_bytes());
     hdr[12..16].copy_from_slice(&1u32.to_le_bytes());
     hdr[16..20].copy_from_slice(&std::process::id().to_le_bytes());
-    hdr[24] = 0xE0; hdr[25] = 0x03;
+    hdr[24] = 0xE0;
+    hdr[25] = if sspi.is_some() { 0x83 } else { 0x03 };
     hdr[32..36].copy_from_slice(&0x0000_0409u32.to_le_bytes());
     let mut var = Vec::new();
-    let (hb, ub, pb, ab, sb, dbb) = (utf16le_bytes(host), utf16le_bytes(user), obfuscate_tds_password(pass), utf16le_bytes("ApiForge"), utf16le_bytes(server), utf16le_bytes(db));
+    let (hb, ab, sb, dbb) = (utf16le_bytes(host), utf16le_bytes("ApiForge"), utf16le_bytes(server), utf16le_bytes(db));
+    let (ub, pb) = if sspi.is_some() { (Vec::new(), Vec::new()) } else { (utf16le_bytes(user), obfuscate_tds_password(pass)) };
     let empty: &[u8] = &[];
-    for (slot, b) in [(36usize, hb.as_slice()), (40, ub.as_slice()), (44, pb.as_slice()), (48, ab.as_slice()), (52, sb.as_slice()), (60, ab.as_slice()), (64, empty), (68, dbb.as_slice()), (78, empty), (82, empty), (86, empty)] {
+    for (slot, b, is_bytes) in [
+        (36usize, hb.as_slice(), false), (40, ub.as_slice(), false), (44, pb.as_slice(), false),
+        (48, ab.as_slice(), false), (52, sb.as_slice(), false), (60, ab.as_slice(), false),
+        (64, empty, false), (68, dbb.as_slice(), false), (78, sspi.unwrap_or(empty), true),
+        (82, empty, false), (86, empty, false),
+    ] {
         hdr[slot..slot + 2].copy_from_slice(&((94 + var.len()) as u16).to_le_bytes());
-        hdr[slot + 2..slot + 4].copy_from_slice(&((b.len() / 2) as u16).to_le_bytes());
+        let len_field = if is_bytes { b.len() } else { b.len() / 2 };
+        hdr[slot + 2..slot + 4].copy_from_slice(&(len_field as u16).to_le_bytes());
         var.extend_from_slice(b);
     }
     hdr[0..4].copy_from_slice(&((94 + var.len()) as u32).to_le_bytes());
     [&hdr[..], &var[..]].concat()
+}
+
+/// Builds a TDS 7.4 `Login7` payload with UTF-16LE fields and obfuscated password.
+pub fn build_login7_payload(host: &str, user: &str, pass: &str, server: &str, db: &str) -> Vec<u8> {
+    build_login7_with_sspi(host, user, pass, server, db, None)
 }
 
 fn build_sql_batch_payload(sql: &str) -> Vec<u8> {
@@ -232,15 +240,27 @@ async fn read_tds_msg<S: AsyncRead + Unpin>(s: &mut S, timeout: Duration) -> Res
     Ok(out)
 }
 
-struct ParsedTokens { columns: Vec<String>, rows: Vec<Value>, errors: Vec<String>, server_info: String, affected: u64, login_ok: bool }
+struct ParsedTokens {
+    columns: Vec<String>, rows: Vec<Value>, result_sets: Vec<Value>,
+    errors: Vec<String>, server_info: String, affected: u64, login_ok: bool, sspi_token: Option<Vec<u8>>,
+}
 
 fn parse_token_stream(buf: &[u8]) -> ParsedTokens {
-    let mut out = ParsedTokens { columns: Vec::new(), rows: Vec::new(), errors: Vec::new(), server_info: String::new(), affected: 0, login_ok: false };
-    let (mut p, mut meta) = (0usize, Vec::<TdsCol>::new());
+    let mut out = ParsedTokens {
+        columns: Vec::new(), rows: Vec::new(), result_sets: Vec::new(),
+        errors: Vec::new(), server_info: String::new(), affected: 0, login_ok: false, sspi_token: None,
+    };
+    let (mut p, mut meta, mut cur_cols, mut cur_rows) = (0usize, Vec::<TdsCol>::new(), Vec::<String>::new(), Vec::<Value>::new());
     while p < buf.len() {
         let tok = buf[p]; p += 1;
         match tok {
-            0x81 => if let Some(c) = parse_colmetadata(buf, &mut p) { out.columns = c.iter().map(|x| x.name.clone()).collect(); meta = c; } else { break; },
+            0x81 => {
+                if !cur_cols.is_empty() || !cur_rows.is_empty() {
+                    out.result_sets.push(json!({ "columns": cur_cols, "rows": cur_rows, "rowCount": cur_rows.len() }));
+                    cur_cols = Vec::new(); cur_rows = Vec::new();
+                }
+                if let Some(c) = parse_colmetadata(buf, &mut p) { cur_cols = c.iter().map(|x| x.name.clone()).collect(); meta = c; } else { break; }
+            }
             0xD1 | 0xD2 => {
                 let bmp = if tok == 0xD2 { let bl = meta.len().div_ceil(8); let Some(s) = buf.get(p..p + bl) else { break; }; p += bl; Some(s.to_vec()) } else { None };
                 let (mut map, mut ok) = (Map::with_capacity(meta.len()), true);
@@ -250,7 +270,12 @@ fn parse_token_stream(buf: &[u8]) -> ParsedTokens {
                     map.insert(col.name.clone(), v);
                 }
                 if !ok { break; }
-                if out.rows.len() < MAX_ROWS { out.rows.push(Value::Object(map)); }
+                if cur_rows.len() < MAX_ROWS { cur_rows.push(Value::Object(map)); }
+            }
+            0xED => {
+                let Some(len) = ru16(buf, &mut p).map(usize::from) else { break; };
+                if let Some(d) = buf.get(p..p + len) { out.sspi_token = Some(d.to_vec()); }
+                p = p.saturating_add(len).min(buf.len());
             }
             0xAD => {
                 let Some(len) = ru16(buf, &mut p).map(usize::from) else { break; };
@@ -275,23 +300,33 @@ fn parse_token_stream(buf: &[u8]) -> ParsedTokens {
             _ => break,
         }
     }
+    if !cur_cols.is_empty() || !cur_rows.is_empty() { out.result_sets.push(json!({ "columns": cur_cols, "rows": cur_rows, "rowCount": cur_rows.len() })); }
+    if let Some(first) = out.result_sets.first() {
+        out.columns = first["columns"].as_array().map(|a| a.iter().filter_map(|v| v.as_str().map(str::to_string)).collect()).unwrap_or_default();
+        out.rows = first["rows"].as_array().cloned().unwrap_or_default();
+    }
     out
 }
 
-/// Executes a SQL Server TDS 7.4 query over TCP or TDS-framed TLS.
+/// Executes a SQL Server TDS 7.4 query over TCP or TDS-framed TLS, with optional NTLMv2 SSPI.
 pub async fn execute_mssql_query(req: &DbQueryRequest, port: u16, timeout: Duration, started: Instant) -> Result<DbQueryResponse, ApiForgeError> {
     let (host, target_port) = (req.host.trim(), if port == 0 { 1433 } else { port });
     let mut tcp = tokio::time::timeout(timeout, TcpStream::connect((host, target_port))).await
         .map_err(|_| ApiForgeError::Stream("SQL Server TCP connect timed out".into()))?
         .map_err(|e| ApiForgeError::Stream(format!("SQL Server connect failed: {e}")))?;
-
     write_tds_msg(&mut tcp, 0x12, &build_prelogin_payload(req.use_tls), timeout).await?;
     let (pre_ver, srv_enc) = parse_prelogin_reply(&read_tds_msg(&mut tcp, timeout).await?);
     let mut stream = if (req.use_tls && srv_enc != 0x02) || srv_enc == 0x03 { upgrade_tds_tls(tcp, host, req.verify_tls, timeout).await? } else { MssqlStream::Plain(tcp) };
     let banner = format!("SQL Server TDS 7.4 ({host}:{target_port}){}", if matches!(stream, MssqlStream::Tls(_)) { " [TLS]" } else { "" });
-
-    write_tds_msg(&mut stream, 0x10, &build_login7_payload("ApiForge", req.username.trim(), &req.password, host, req.database.trim()), timeout).await?;
-    let ltok = parse_token_stream(&read_tds_msg(&mut stream, timeout).await?);
+    let ntlm = parse_ntlm_identity(req.username.trim());
+    let sspi_t1 = match &ntlm { Some((dom, _)) => Some(ntlm_type1_bytes(dom)?), None => None };
+    let login7 = build_login7_with_sspi("ApiForge", req.username.trim(), &req.password, host, req.database.trim(), sspi_t1.as_deref());
+    write_tds_msg(&mut stream, 0x10, &login7, timeout).await?;
+    let mut ltok = parse_token_stream(&read_tds_msg(&mut stream, timeout).await?);
+    if let (Some((dom, usr)), Some(ch)) = (&ntlm, ltok.sspi_token.as_deref()) {
+        write_tds_msg(&mut stream, 0x11, &ntlm_type3_bytes(ch, usr, &req.password, dom)?, timeout).await?;
+        ltok = parse_token_stream(&read_tds_msg(&mut stream, timeout).await?);
+    }
     if !ltok.errors.is_empty() && !ltok.login_ok {
         let err = ltok.errors.join("; ");
         return Ok(DbQueryResponse { ok: false, engine: "mssql".into(), duration_ms: started.elapsed().as_millis() as u64, banner, result: json!({ "mssqlError": err }), raw_text: err.clone(), error: Some(err) });
@@ -301,7 +336,8 @@ pub async fn execute_mssql_query(req: &DbQueryRequest, port: u16, timeout: Durat
     let res = parse_token_stream(&read_tds_msg(&mut stream, timeout).await?);
     let err = if res.errors.is_empty() { None } else { Some(res.errors.join("; ")) };
     let ver = if !ltok.server_info.is_empty() { ltok.server_info } else { pre_ver };
-    let result = json!({ "columns": res.columns, "rows": res.rows, "rowCount": res.rows.len(), "affectedRows": res.affected, "serverVersion": ver });
+    let mut result = json!({ "columns": res.columns, "rows": res.rows, "rowCount": res.rows.len(), "affectedRows": res.affected, "serverVersion": ver });
+    if res.result_sets.len() > 1 { if let Some(obj) = result.as_object_mut() { obj.insert("resultSets".into(), Value::Array(res.result_sets)); } }
     let raw_text = serde_json::to_string_pretty(&result).unwrap_or_else(|_| result.to_string());
     Ok(DbQueryResponse { ok: err.is_none(), engine: "mssql".into(), duration_ms: started.elapsed().as_millis() as u64, banner, result, raw_text, error: err })
 }

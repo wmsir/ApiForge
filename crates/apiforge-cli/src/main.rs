@@ -15,7 +15,8 @@ use apiforge_core::net::mock_server::{generate_rules_from_collection, MockServic
 use apiforge_core::net::runner::upsert_env_var;
 use apiforge_core::workspace::env::{interpolate_text, redact_secrets_in_text};
 use apiforge_core::workspace::export::export_collection;
-use cli_script::{eval_post_script, eval_pre_script, ScriptEvalContext};
+use cli_script::{eval_post_script_async, eval_pre_script, ScriptEvalContext};
+use cli_webhook::SmtpAlertOpts;
 use extra_cmds::{load_env_profile, notify_webhook_if_configured, render_reports, FlowRunConfig};
 
 const VERSION: &str = env!("CARGO_PKG_VERSION");
@@ -24,13 +25,14 @@ const VERSION: &str = env!("CARGO_PKG_VERSION");
 struct RunOpts {
     collection: PathBuf, env: Option<PathBuf>, profile: Option<String>, data: Option<PathBuf>,
     iterations: usize, delay_ms: u64, bail: bool, junit: Option<PathBuf>, markdown: Option<PathBuf>,
-    webhook: Option<String>, webhook_on_fail: bool,
+    webhook: Option<String>, webhook_on_fail: bool, smtp: SmtpAlertOpts,
 }
 
 #[derive(Debug, PartialEq, Eq)]
 struct FlowOpts {
     flow: PathBuf, collection: PathBuf, env: Option<PathBuf>, profile: Option<String>,
     junit: Option<PathBuf>, markdown: Option<PathBuf>, webhook: Option<String>, webhook_on_fail: bool,
+    smtp: SmtpAlertOpts,
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -44,9 +46,9 @@ fn usage_text() -> &'static str {
 Usage:\n\
   apiforge-cli run <collection.yaml> [--env <env.yaml>] [--profile <name>] [--data <csv|json>]\n\
                    [--iterations N] [--delay-ms N] [--bail] [--junit <path>] [--markdown <path>]\n\
-                   [--webhook <url>] [--webhook-on-fail]\n\
+                   [--webhook <url>] [--webhook-on-fail] [--smtp-host <h> --smtp-port <p> --smtp-to <addr>]\n\
   apiforge-cli flow <flow.yaml> --collection <collection.yaml> [--env <env.yaml>] [--profile <name>]\n\
-                    [--junit <path>] [--markdown <path>] [--webhook <url>] [--webhook-on-fail]\n\
+                    [--junit <path>] [--markdown <path>] [--webhook <url>] [--webhook-on-fail] [--smtp-host <h> ...]\n\
   apiforge-cli validate <collection.yaml>\n\
   apiforge-cli export <collection.yaml> --format <markdown|postman|openapi|http> [-o <path>] [--no-mask]\n\
   apiforge-cli mock <rules.yaml> [--port 9099]\n\
@@ -56,6 +58,19 @@ Usage:\n\
 fn next_arg(args: &[String], idx: &mut usize, flag: &str) -> Result<String, String> {
     *idx += 1;
     args.get(*idx).cloned().ok_or_else(|| format!("missing value for {flag}"))
+}
+
+fn parse_smtp_flag(args: &[String], i: &mut usize, smtp: &mut SmtpAlertOpts) -> Result<bool, String> {
+    match args[*i].as_str() {
+        "--smtp-host" => smtp.host = Some(next_arg(args, i, "--smtp-host")?),
+        "--smtp-port" => { let v = next_arg(args, i, "--smtp-port")?; smtp.port = Some(v.parse::<u16>().map_err(|_| format!("invalid --smtp-port: {v}"))?); }
+        "--smtp-user" => smtp.user = Some(next_arg(args, i, "--smtp-user")?),
+        "--smtp-pass" => smtp.pass = Some(next_arg(args, i, "--smtp-pass")?),
+        "--smtp-from" => smtp.from = Some(next_arg(args, i, "--smtp-from")?),
+        "--smtp-to" => smtp.to = Some(next_arg(args, i, "--smtp-to")?),
+        _ => return Ok(false),
+    }
+    Ok(true)
 }
 
 fn parse_export_format(raw: &str) -> Result<ExportFormat, String> {
@@ -79,9 +94,10 @@ fn parse_args(args: &[String]) -> Result<Command, String> {
             Ok(Command::Validate(PathBuf::from(file)))
         }
         "run" => {
-            let mut o = RunOpts { collection: PathBuf::new(), env: None, profile: None, data: None, iterations: 1, delay_ms: 0, bail: false, junit: None, markdown: None, webhook: None, webhook_on_fail: false };
+            let mut o = RunOpts { collection: PathBuf::new(), env: None, profile: None, data: None, iterations: 1, delay_ms: 0, bail: false, junit: None, markdown: None, webhook: None, webhook_on_fail: false, smtp: SmtpAlertOpts::default() };
             let mut i = 1usize;
             while i < args.len() {
+                if parse_smtp_flag(args, &mut i, &mut o.smtp)? { i += 1; continue; }
                 match args[i].as_str() {
                     "--env" => o.env = Some(PathBuf::from(next_arg(args, &mut i, "--env")?)),
                     "--profile" => o.profile = Some(next_arg(args, &mut i, "--profile")?),
@@ -103,9 +119,10 @@ fn parse_args(args: &[String]) -> Result<Command, String> {
             Ok(Command::Run(o))
         }
         "flow" => {
-            let mut o = FlowOpts { flow: PathBuf::new(), collection: PathBuf::new(), env: None, profile: None, junit: None, markdown: None, webhook: None, webhook_on_fail: false };
+            let mut o = FlowOpts { flow: PathBuf::new(), collection: PathBuf::new(), env: None, profile: None, junit: None, markdown: None, webhook: None, webhook_on_fail: false, smtp: SmtpAlertOpts::default() };
             let mut i = 1usize;
             while i < args.len() {
+                if parse_smtp_flag(args, &mut i, &mut o.smtp)? { i += 1; continue; }
                 match args[i].as_str() {
                     "--collection" | "-c" => o.collection = PathBuf::from(next_arg(args, &mut i, "--collection")?),
                     "--env" => o.env = Some(PathBuf::from(next_arg(args, &mut i, "--env")?)),
@@ -205,10 +222,14 @@ async fn run_command(opts: RunOpts) -> ExitCode {
         for (row_idx, row) in data_rows.iter().enumerate() {
             let mut vars = env_vars.clone();
             for (k, v) in row { upsert_env_var(&mut vars, k, v, false); }
-            for (idx, raw) in col.requests.iter().enumerate() {
+            let (mut idx, mut steps_in_row, max_steps) = (0usize, 0usize, col.requests.len().saturating_mul(10).max(1));
+            while idx < col.requests.len() && steps_in_row < max_steps {
+                steps_in_row += 1;
+                let raw = &col.requests[idx];
                 let spec = apply_collection_defaults(raw, Some(&col.auth), Some(&col.headers));
                 let pre_out = eval_pre_script(&spec.pre_request_script, &mut vars);
                 let step_t0 = Instant::now();
+                let mut next_req_directive = pre_out.next_request;
                 let step = match execute_http_request(&spec, &vars).await {
                     Ok(mut resp) => {
                         for ext in &mut resp.extracted_vars {
@@ -217,7 +238,9 @@ async fn run_command(opts: RunOpts) -> ExitCode {
                         }
                         let sctx = ScriptEvalContext { status: Some(resp.status), body: &resp.body, headers: &resp.headers, duration_ms: resp.duration_ms };
                         resp.assertions.extend(pre_out.assertions);
-                        resp.assertions.extend(eval_post_script(&spec.post_response_script, &sctx, &mut vars).assertions);
+                        let post_out = eval_post_script_async(&spec.post_response_script, &sctx, &mut vars).await;
+                        if post_out.next_request.is_some() { next_req_directive = post_out.next_request; }
+                        resp.assertions.extend(post_out.assertions);
                         let passed = if resp.assertions.is_empty() { resp.status < 400 } else { resp.assertions.iter().all(|a| a.passed) };
                         CollectionRunStepResult { step_index: all_steps.len(), request_id: spec.id, request_name: spec.name, method: spec.method, resolved_url: redact_secrets_in_text(&resp.final_url, &vars), status: Some(resp.status), status_text: resp.status_text, duration_ms: resp.duration_ms, size_bytes: resp.size_bytes, passed, error: None, assertions: resp.assertions, extracted_vars: resp.extracted_vars, response_preview: redact_secrets_in_text(&resp.body.chars().take(600).collect::<String>(), &vars) }
                     }
@@ -228,7 +251,12 @@ async fn run_command(opts: RunOpts) -> ExitCode {
                 if !step.passed { failed_any = true; }
                 all_steps.push(step);
                 if opts.bail && failed_any { break 'outer; }
-                if !delay.is_zero() && idx + 1 < col.requests.len() { tokio::time::sleep(delay).await; }
+                match next_req_directive {
+                    Some(None) => break,
+                    Some(Some(target)) => match col.requests.iter().position(|r| r.id == target || r.name == target) { Some(next_i) => idx = next_i, None => break },
+                    None => idx += 1,
+                }
+                if !delay.is_zero() && idx < col.requests.len() { tokio::time::sleep(delay).await; }
             }
         }
     }
@@ -236,7 +264,7 @@ async fn run_command(opts: RunOpts) -> ExitCode {
     let (md, xml) = render_reports(&col.name, &all_steps, total_ms);
     if let Some(p) = &opts.junit { if let Err(e) = write_atomic_path(p, xml.as_bytes()) { return fail_usage(e); } }
     if let Some(p) = &opts.markdown { if let Err(e) = write_atomic_path(p, md.as_bytes()) { return fail_usage(e); } }
-    notify_webhook_if_configured(opts.webhook.as_deref(), opts.webhook_on_fail, "run", &col.name, &all_steps, total_ms).await;
+    notify_webhook_if_configured(opts.webhook.as_deref(), opts.webhook_on_fail, &opts.smtp, "run", &col.name, &all_steps, total_ms).await;
     let passed = all_steps.iter().filter(|s| s.passed).count();
     println!("{} — {passed}/{} passed ({} failed) in {total_ms} ms", col.name, all_steps.len(), all_steps.len().saturating_sub(passed));
     if failed_any { ExitCode::from(1) } else { ExitCode::SUCCESS }
@@ -250,7 +278,7 @@ async fn main() -> ExitCode {
         Command::Help => { print!("{}", usage_text()); ExitCode::SUCCESS }
         Command::Version => { println!("apiforge-cli {VERSION}"); ExitCode::SUCCESS }
         Command::Run(opts) => run_command(opts).await,
-        Command::Flow(o) => extra_cmds::run_flow_file(FlowRunConfig { flow_path: &o.flow, col_path: &o.collection, env_path: o.env.as_deref(), profile: o.profile.as_deref(), junit: o.junit.as_deref(), markdown: o.markdown.as_deref(), webhook: o.webhook.as_deref(), webhook_on_fail: o.webhook_on_fail }).await,
+        Command::Flow(o) => extra_cmds::run_flow_file(FlowRunConfig { flow_path: &o.flow, col_path: &o.collection, env_path: o.env.as_deref(), profile: o.profile.as_deref(), junit: o.junit.as_deref(), markdown: o.markdown.as_deref(), webhook: o.webhook.as_deref(), webhook_on_fail: o.webhook_on_fail, smtp: &o.smtp }).await,
         Command::Validate(path) => match load_collection(&path) {
             Ok(col) => { let issues = validate_collection(&col); println!("Collection '{}' — {} endpoint(s), {} issue(s)", col.name, col.requests.len(), issues.len()); for issue in &issues { eprintln!("  - {issue}"); } if issues.is_empty() { ExitCode::SUCCESS } else { ExitCode::from(1) } }
             Err(e) => fail_usage(e),
@@ -290,12 +318,12 @@ mod tests {
         assert_eq!(parse_args(&sv(&["--help"])), Ok(Command::Help));
         assert_eq!(parse_args(&sv(&["--version"])), Ok(Command::Version));
         assert_eq!(
-            parse_args(&sv(&["run", "c.yaml", "--env", "e.yaml", "--profile", "staging", "--data", "d.csv", "--iterations", "3", "--delay-ms", "50", "--bail", "--junit", "out.xml", "--markdown", "out.md", "--webhook", "https://hooks.slack.com/x", "--webhook-on-fail"])),
-            Ok(Command::Run(RunOpts { collection: PathBuf::from("c.yaml"), env: Some(PathBuf::from("e.yaml")), profile: Some("staging".into()), data: Some(PathBuf::from("d.csv")), iterations: 3, delay_ms: 50, bail: true, junit: Some(PathBuf::from("out.xml")), markdown: Some(PathBuf::from("out.md")), webhook: Some("https://hooks.slack.com/x".into()), webhook_on_fail: true }))
+            parse_args(&sv(&["run", "c.yaml", "--env", "e.yaml", "--profile", "staging", "--data", "d.csv", "--iterations", "3", "--delay-ms", "50", "--bail", "--junit", "out.xml", "--markdown", "out.md", "--webhook", "https://hooks.slack.com/x", "--webhook-on-fail", "--smtp-host", "smtp.ex.com", "--smtp-port", "587", "--smtp-user", "u", "--smtp-pass", "p", "--smtp-from", "a@b.c", "--smtp-to", "x@y.z"])),
+            Ok(Command::Run(RunOpts { collection: PathBuf::from("c.yaml"), env: Some(PathBuf::from("e.yaml")), profile: Some("staging".into()), data: Some(PathBuf::from("d.csv")), iterations: 3, delay_ms: 50, bail: true, junit: Some(PathBuf::from("out.xml")), markdown: Some(PathBuf::from("out.md")), webhook: Some("https://hooks.slack.com/x".into()), webhook_on_fail: true, smtp: SmtpAlertOpts { host: Some("smtp.ex.com".into()), port: Some(587), user: Some("u".into()), pass: Some("p".into()), from: Some("a@b.c".into()), to: Some("x@y.z".into()) } }))
         );
         assert_eq!(
             parse_args(&sv(&["flow", "f.yaml", "--collection", "c.yaml", "--junit", "f.xml", "--webhook", "https://open.feishu.cn/hook", "--webhook-on-fail"])),
-            Ok(Command::Flow(FlowOpts { flow: PathBuf::from("f.yaml"), collection: PathBuf::from("c.yaml"), env: None, profile: None, junit: Some(PathBuf::from("f.xml")), markdown: None, webhook: Some("https://open.feishu.cn/hook".into()), webhook_on_fail: true }))
+            Ok(Command::Flow(FlowOpts { flow: PathBuf::from("f.yaml"), collection: PathBuf::from("c.yaml"), env: None, profile: None, junit: Some(PathBuf::from("f.xml")), markdown: None, webhook: Some("https://open.feishu.cn/hook".into()), webhook_on_fail: true, smtp: SmtpAlertOpts::default() }))
         );
         assert_eq!(parse_args(&sv(&["validate", "api.yaml"])), Ok(Command::Validate(PathBuf::from("api.yaml"))));
         assert_eq!(parse_args(&sv(&["export", "api.yaml", "--format", "openapi", "-o", "o.yaml", "--no-mask"])), Ok(Command::Export(ExportOpts { collection: PathBuf::from("api.yaml"), format: ExportFormat::OpenApi30, output: Some(PathBuf::from("o.yaml")), no_mask: true })));

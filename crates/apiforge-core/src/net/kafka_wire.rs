@@ -33,6 +33,7 @@ pub struct KafkaActionRequest {
     #[serde(default)] pub username: String,
     #[serde(default)] pub password: String,
     #[serde(default)] pub sasl_mechanism: String,
+    #[serde(default)] pub group_id: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -199,17 +200,107 @@ async fn run_consume(stream: &mut DbStream, req: &KafkaActionRequest, topic: &st
     out.base_offset = Some(start_offset); out.messages = msgs; Ok(out)
 }
 
-/// Executes a Kafka binary wire protocol action (`metadata`, `produce`, `consume`, or `groups`) with optional TLS + SASL.
+async fn run_offset_fetch(
+    stream: &mut DbStream, req: &KafkaActionRequest, topic: &str, timeout: Duration, started: Instant,
+) -> Result<KafkaActionResponse, ApiForgeError> {
+    let gid = req.group_id.trim();
+    if gid.is_empty() || topic.is_empty() {
+        return Err(ApiForgeError::InvalidInput("groupId and topic are required for offset_fetch".into()));
+    }
+    let mut body = Vec::new();
+    push_str(&mut body, gid);
+    push_i32s(&mut body, &[1]); push_str(&mut body, topic); push_i32s(&mut body, &[1, req.partition]);
+    let buf = send_rpc_v(stream, 9, 1, 6, &body, timeout).await?;
+    let (mut p, mut committed, mut meta, mut ec) = (4usize, -1i64, String::new(), 0i16);
+    if read_i32(&buf, &mut p)? > 0 {
+        let _t = read_str(&buf, &mut p)?;
+        if read_i32(&buf, &mut p)? > 0 {
+            let _part = read_i32(&buf, &mut p)?;
+            committed = read_i64(&buf, &mut p)?;
+            meta = read_str(&buf, &mut p)?;
+            ec = read_i16(&buf, &mut p)?;
+        }
+    }
+    if ec != 0 {
+        return Ok(make_resp(false, "offset_fetch", started, format!("OffsetFetch failed (code {ec})"), Some(format!("Kafka OffsetFetch error code {ec}"))));
+    }
+    let mut out = make_resp(true, "offset_fetch", started, format!("Group {gid} @ {topic}[{}] offset {committed}", req.partition), None);
+    out.base_offset = Some(committed);
+    out.groups = json!([{ "groupId": gid, "topic": topic, "partition": req.partition, "offset": committed, "metadata": meta }]);
+    Ok(out)
+}
+
+async fn run_offset_commit(
+    stream: &mut DbStream, req: &KafkaActionRequest, topic: &str, timeout: Duration, started: Instant,
+) -> Result<KafkaActionResponse, ApiForgeError> {
+    let gid = req.group_id.trim();
+    if gid.is_empty() || topic.is_empty() {
+        return Err(ApiForgeError::InvalidInput("groupId and topic are required for offset_commit".into()));
+    }
+    let mut body = Vec::new();
+    push_str(&mut body, gid);
+    push_i32s(&mut body, &[1]); push_str(&mut body, topic); push_i32s(&mut body, &[1, req.partition]);
+    body.extend_from_slice(&req.offset.to_be_bytes());
+    push_str(&mut body, &req.payload);
+    let buf = send_rpc_v(stream, 8, 0, 7, &body, timeout).await?;
+    let (mut p, mut ec) = (4usize, 0i16);
+    if read_i32(&buf, &mut p)? > 0 {
+        let _t = read_str(&buf, &mut p)?;
+        if read_i32(&buf, &mut p)? > 0 {
+            let _part = read_i32(&buf, &mut p)?;
+            ec = read_i16(&buf, &mut p)?;
+        }
+    }
+    if ec != 0 {
+        return Ok(make_resp(false, "offset_commit", started, format!("OffsetCommit failed (code {ec})"), Some(format!("Kafka OffsetCommit error code {ec}"))));
+    }
+    let mut out = make_resp(true, "offset_commit", started, format!("Committed group {gid} @ {topic}[{}] = {}", req.partition, req.offset), None);
+    out.base_offset = Some(req.offset);
+    out.groups = json!([{ "groupId": gid, "topic": topic, "partition": req.partition, "committedOffset": req.offset }]);
+    Ok(out)
+}
+
+/// Fetches a schema subject version from a Confluent-compatible Kafka Schema Registry.
+pub async fn fetch_kafka_schema_registry(base_url: &str, subject: &str, version: &str) -> Result<Value, ApiForgeError> {
+    let base = base_url.trim().trim_end_matches('/');
+    if !(base.starts_with("http://") || base.starts_with("https://")) {
+        return Err(ApiForgeError::InvalidUrl("Schema Registry base URL must use http:// or https://".into()));
+    }
+    let subj = subject.trim();
+    if subj.is_empty() {
+        return Err(ApiForgeError::InvalidInput("Schema Registry subject is required".into()));
+    }
+    let ver = if version.trim().is_empty() { "latest" } else { version.trim() };
+    let mut url = url::Url::parse(base).map_err(|e| ApiForgeError::InvalidUrl(format!("invalid Schema Registry URL: {e}")))?;
+    url.path_segments_mut()
+        .map_err(|_| ApiForgeError::InvalidUrl("Schema Registry URL cannot be a base".into()))?
+        .extend(["subjects", subj, "versions", ver]);
+    let resp = crate::net::http_client::shared_client(false)
+        .get(url)
+        .header("Accept", "application/vnd.schemaregistry.v1+json, application/json")
+        .timeout(Duration::from_secs(10))
+        .send()
+        .await
+        .map_err(|e| ApiForgeError::Stream(format!("Schema Registry request failed: {e}")))?;
+    let status = resp.status();
+    let text = resp.text().await.map_err(|e| ApiForgeError::Stream(format!("Schema Registry read failed: {e}")))?;
+    if !status.is_success() {
+        return Err(ApiForgeError::Stream(format!("Schema Registry HTTP {}: {}", status.as_u16(), text.trim())));
+    }
+    serde_json::from_str(&text).map_err(|e| ApiForgeError::Stream(format!("invalid Schema Registry JSON: {e}")))
+}
+
+/// Executes a Kafka binary wire protocol action (`metadata`, `produce`, `consume`, `groups`, `offset_fetch`, `offset_commit`) with optional TLS + SASL.
 pub async fn execute_kafka_action(req: KafkaActionRequest) -> Result<KafkaActionResponse, ApiForgeError> {
     let host = req.host.trim();
     if host.is_empty() { return Err(ApiForgeError::InvalidInput("Kafka host is required".into())); }
     let action = req.action.trim().to_ascii_lowercase();
-    if !matches!(action.as_str(), "metadata" | "produce" | "consume" | "groups") {
+    if !matches!(action.as_str(), "metadata" | "produce" | "consume" | "groups" | "offset_fetch" | "offset_commit") {
         return Err(ApiForgeError::InvalidInput(format!("unsupported Kafka action: {action}")));
     }
     let topic = req.topic.trim();
-    if matches!(action.as_str(), "produce" | "consume") && topic.is_empty() {
-        return Err(ApiForgeError::InvalidInput("Kafka topic is required for produce/consume".into()));
+    if matches!(action.as_str(), "produce" | "consume" | "offset_fetch" | "offset_commit") && topic.is_empty() {
+        return Err(ApiForgeError::InvalidInput("Kafka topic is required for this action".into()));
     }
     let port = if req.port == 0 { 9092 } else { req.port };
     let timeout = Duration::from_millis(req.timeout_ms.clamp(500, 60_000));
@@ -227,87 +318,13 @@ pub async fn execute_kafka_action(req: KafkaActionRequest) -> Result<KafkaAction
     match action.as_str() {
         "metadata" => run_metadata(&mut stream, topic, timeout, started).await,
         "groups" => run_list_groups(&mut stream, timeout, started).await,
+        "offset_fetch" => run_offset_fetch(&mut stream, &req, topic, timeout, started).await,
+        "offset_commit" => run_offset_commit(&mut stream, &req, topic, timeout, started).await,
         "produce" => run_produce(&mut stream, &req, topic, timeout, started).await,
         _ => run_consume(&mut stream, &req, topic, timeout, started).await,
     }
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use tokio::io::{AsyncReadExt, AsyncWriteExt};
-    use tokio::net::TcpListener;
-
-    fn frame_resp(corr_id: i32, payload: &[u8]) -> Vec<u8> {
-        let mut out = ((4 + payload.len()) as i32).to_be_bytes().to_vec();
-        out.extend_from_slice(&corr_id.to_be_bytes()); out.extend_from_slice(payload); out
-    }
-    async fn read_req(s: &mut TcpStream) -> (i16, i32, Vec<u8>) {
-        let mut sz = [0u8; 4]; s.read_exact(&mut sz).await.expect("sz");
-        let mut b = vec![0u8; i32::from_be_bytes(sz) as usize]; s.read_exact(&mut b).await.expect("body");
-        (i16::from_be_bytes([b[0], b[1]]), i32::from_be_bytes([b[4], b[5], b[6], b[7]]), b)
-    }
-
-    #[tokio::test]
-    async fn authenticates_sasl_plain_lists_groups_and_consumes_over_loopback() {
-        assert_eq!(crc32_ieee(b"123456789"), 0xCBF4_3926);
-        let srv = TcpListener::bind("127.0.0.1:0").await.expect("bind");
-        let port = srv.local_addr().expect("addr").port();
-        tokio::spawn(async move {
-            let (mut s, _) = srv.accept().await.expect("acc");
-            let (k1, c1, _) = read_req(&mut s).await; assert_eq!(k1, 17);
-            let mut hs = 0i16.to_be_bytes().to_vec(); push_i32s(&mut hs, &[1]); push_str(&mut hs, "PLAIN");
-            s.write_all(&frame_resp(c1, &hs)).await.expect("hs");
-
-            let (k2, c2, b2) = read_req(&mut s).await; assert_eq!(k2, 36);
-            assert!(b2.windows(12).any(|w| w == b"\0alice\0pw123"));
-            let mut au = 0i16.to_be_bytes().to_vec(); au.extend_from_slice(&(-1i16).to_be_bytes()); push_bytes(&mut au, Some(&[]));
-            s.write_all(&frame_resp(c2, &au)).await.expect("au");
-
-            let (k3, c3, _) = read_req(&mut s).await; assert_eq!(k3, 16);
-            let mut lg = 0i16.to_be_bytes().to_vec(); push_i32s(&mut lg, &[1]); push_str(&mut lg, "billing-cg"); push_str(&mut lg, "consumer");
-            s.write_all(&frame_resp(c3, &lg)).await.expect("lg");
-        });
-        let req = KafkaActionRequest {
-            host: "127.0.0.1".into(), port, action: "groups".into(), topic: String::new(), partition: 0,
-            key: String::new(), payload: String::new(), offset: -2, max_messages: 10, use_tls: false, verify_tls: true,
-            timeout_ms: 3000, username: "alice".into(), password: "pw123".into(), sasl_mechanism: "PLAIN".into(),
-        };
-        let resp = execute_kafka_action(req).await.expect("groups");
-        assert!(resp.ok && resp.groups == json!([{ "groupId": "billing-cg", "protocolType": "consumer" }]));
-    }
-
-    #[tokio::test]
-    async fn authenticates_sasl_scram_sha256_over_loopback() {
-        use crate::net::db_client::db_mongo::scram_sha256_client_final;
-        let srv = TcpListener::bind("127.0.0.1:0").await.expect("bind");
-        let port = srv.local_addr().expect("addr").port();
-        tokio::spawn(async move {
-            let (mut s, _) = srv.accept().await.expect("acc");
-            let (k1, c1, _) = read_req(&mut s).await; assert_eq!(k1, 17);
-            let mut hs = 0i16.to_be_bytes().to_vec(); push_i32s(&mut hs, &[1]); push_str(&mut hs, "SCRAM-SHA-256");
-            s.write_all(&frame_resp(c1, &hs)).await.expect("hs");
-            let (k2, c2, b2) = read_req(&mut s).await; assert_eq!(k2, 36);
-            let cf = String::from_utf8_lossy(&b2[22..]).into_owned();
-            let bare = cf.strip_prefix("n,,").expect("bare");
-            let cn = bare.split(',').find_map(|x| x.strip_prefix("r=")).expect("cn");
-            let sf = format!("r={cn}srv,s=W22ZaJ0SNY7soEsUEjb6gQ==,i=4096");
-            let (_, sig) = scram_sha256_client_final("secret", cn, bare, &sf).expect("scram");
-            let mut a1 = 0i16.to_be_bytes().to_vec(); a1.extend_from_slice(&(-1i16).to_be_bytes()); push_bytes(&mut a1, Some(sf.as_bytes()));
-            s.write_all(&frame_resp(c2, &a1)).await.expect("a1");
-            let (k3, c3, _) = read_req(&mut s).await; assert_eq!(k3, 36);
-            let mut a2 = 0i16.to_be_bytes().to_vec(); a2.extend_from_slice(&(-1i16).to_be_bytes()); push_bytes(&mut a2, Some(format!("v={sig}").as_bytes()));
-            s.write_all(&frame_resp(c3, &a2)).await.expect("a2");
-            let (k4, c4, _) = read_req(&mut s).await; assert_eq!(k4, 16);
-            let mut lg = 0i16.to_be_bytes().to_vec(); push_i32s(&mut lg, &[0]);
-            s.write_all(&frame_resp(c4, &lg)).await.expect("lg");
-        });
-        let req = KafkaActionRequest {
-            host: "127.0.0.1".into(), port, action: "groups".into(), topic: String::new(), partition: 0,
-            key: String::new(), payload: String::new(), offset: -2, max_messages: 10, use_tls: false, verify_tls: true,
-            timeout_ms: 3000, username: "bob".into(), password: "secret".into(), sasl_mechanism: "SCRAM-SHA-256".into(),
-        };
-        let resp = execute_kafka_action(req).await.expect("scram groups");
-        assert!(resp.ok && resp.groups == json!([]));
-    }
-}
+#[path = "kafka_wire_tests.rs"]
+mod tests;

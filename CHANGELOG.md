@@ -4,6 +4,24 @@ All notable changes to **ApiForge (棱镜接口)** will be documented in this fi
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-26
+
+### Added — Full Enterprise Closure: Binary `.saz`/`.chls` Import, WSDL 1.1 SOAP, Apache Thrift & ActiveMQ OpenWire, WebRTC DataChannel, DB Schema Browser + SQLite WAL/JOIN/GROUP BY + MSSQL NTLM + Kafka Snappy/Registry + SSH Password, CLI Full Scripting & SMTP, Team Hub Accounts/Audit/PR/Access-Policy/Encrypted-Env, Runner `setNextRequest`, CryptoJS AES/SHA512, Mock JS Scripts, External Program Hooks, Remote Signed Plugin Catalog, ADB/Frida QA & OS Process Icons
+- **Binary Capture Import, WSDL 1.1 SOAP, Thrift, OpenWire, WebRTC, ADB/Frida & OS Process Icons (`capture_import_bin.rs`, `wsdl_parser.rs`, `thrift_openwire.rs`, `device_qa_bridge.rs`, `process_icon.rs`, `webrtcClient.ts`)**:
+  - Added pure-Rust Fiddler `.saz` (ZIP DEFLATE) and Charles `.chls` (GZIP + Java serialization) binary archive importers directly in Proxy Capture Tree alongside OS-resolved process icon badges.
+  - Added WSDL 1.1 XML parser generating ready-to-run SOAP 1.1 collections inside Import Modal.
+  - Added pure-Rust Apache Thrift Binary Protocol RPC client, ActiveMQ OpenWire v12 wire client, browser-native WebRTC DataChannel debugger, and ADB/Frida authorized local QA device helper panel.
+- **Enterprise Database Deep Closure (`db_introspect.rs`, `db_sqlite_wal.rs`, `db_sqlite_sql.rs`, `db_mssql.rs`, `kafka_sasl.rs`, `ssh_tunnel.rs`, `DbSchemaBrowserDrawer.tsx`)**:
+  - Added universal `db_introspect_schema` database table/column browser across MySQL, PostgreSQL, SQL Server, SQLite, ClickHouse, Oracle, and MongoDB with 1-click "Save as Schema Model" and 1-click SSH Tunnel routing.
+  - Upgraded pure SQLite engine with `-wal` Write-Ahead Log frame overlay, `DISTINCT`, `GROUP BY`/`HAVING`, and `INNER`/`LEFT JOIN`; upgraded SQL Server with NTLMv2 SSPI authentication and multi-resultset support; upgraded Kafka with pure-Rust Snappy decompression, Consumer Group `OffsetFetch`/`OffsetCommit`, and Schema Registry HTTP fetch; added SSH tunnel password authentication support.
+- **CLI Full Control-Flow Scripting & SMTP Alerts, Team Hub Enterprise Governance, External Program Hooks & Remote Signed Plugin Catalog (`cli_script.rs`, `team_hub_enterprise.rs`, `ext_program.rs`, `plugin_registry_remote.rs`, `TeamHubEnterpriseTab.tsx`)**:
+  - Upgraded `apiforge-cli` with `if`/`else`, `for` loops, `pm.execution.setNextRequest`, `pm.sendRequest`, and `--smtp-*` email alerts.
+  - Added Team Hub salted PBKDF2 user accounts & login, immutable audit log, PR change proposal review & merge workflow, Docs/Mock password & IP allowlist protection, and AES-256-GCM end-to-end encrypted environment sync.
+  - Added workspace-confined External Program Hook runner (`python`/`node`/`java_jar`/`shell` + `pm.external.run`) and Remote Plugin Catalog fetcher with SHA-256 & Ed25519 signature verification.
+- **Runner Control Flow, CryptoJS AES/SHA512, Programmable Mock JS & DAG Edge Editor (`scriptedRunner.ts`, `scriptAesSha512.ts`, `mockScriptEval.ts`, `DagEdgeEditPopover.tsx`)**:
+  - Wired `pm.execution.setNextRequest`, `iterationData`, and `collectionVariables` into `runScriptedCollection`; added pure-JS synchronous `SHA512`, `HmacSHA512`, and `AES.encrypt/decrypt` to `require('crypto-js')`; added programmable JS Dynamic Script Mock responses; added DAG edge `varMapping` editor popover and `Shift+Drag` marquee box multi-select.
+- **17-Locale Parity**: Synchronized all 100 new UI keys (1,342 total keys) across all 17 supported locales.
+
 ## [0.5.0] - 2026-12-26
 
 ### Added — Complete Enterprise Closure: CLI Webhook/Scripts, Persistent TLS Team Hub, SOCKS5 RFC 1929, Isolated Proxy Browser, Enterprise DB Auth/SQL/AMQP/STOMP/SSH Tunnel, Protobuf WKT/mTLS, GraphQL Subscriptions, Advanced Mock Expectations, Multi-Format Capture Import, HTTP/3 Runner, Script `require()` + `setNextRequest`, True Branching DAG, Schema Models Studio, Ramp-Up Load Charts & Offline/BYOK AI Assistant

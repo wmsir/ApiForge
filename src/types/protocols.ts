@@ -185,6 +185,7 @@ export interface DbQueryRequest {
   timeoutMs?: number;
   useTls?: boolean;
   verifyTls?: boolean;
+  sshTunnelId?: string;
 }
 
 export interface DbQueryResponse {

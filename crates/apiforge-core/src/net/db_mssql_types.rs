@@ -195,3 +195,59 @@ pub fn decode_tds_value(col: &TdsCol, b: &[u8], p: &mut usize) -> Option<Value> 
         _ => None,
     }
 }
+
+fn b64_enc_raw(bytes: &[u8]) -> String {
+    const T: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut out = String::with_capacity(bytes.len().div_ceil(3) * 4);
+    for c in bytes.chunks(3) {
+        let n = (u32::from(c[0]) << 16)
+            | (if c.len() > 1 { u32::from(c[1]) << 8 } else { 0 })
+            | (if c.len() > 2 { u32::from(c[2]) } else { 0 });
+        out.push(T[((n >> 18) & 63) as usize] as char);
+        out.push(T[((n >> 12) & 63) as usize] as char);
+        out.push(if c.len() > 1 { T[((n >> 6) & 63) as usize] as char } else { '=' });
+        out.push(if c.len() > 2 { T[(n & 63) as usize] as char } else { '=' });
+    }
+    out
+}
+
+fn b64_dec_raw(input: &str) -> Result<Vec<u8>, crate::error::ApiForgeError> {
+    let (mut out, mut buf, mut bits) = (Vec::with_capacity(input.len() * 3 / 4), 0u32, 0u8);
+    for b in input.bytes() {
+        if b == b'=' || b.is_ascii_whitespace() { continue; }
+        let v = match b {
+            b'A'..=b'Z' => b - b'A', b'a'..=b'z' => b - b'a' + 26,
+            b'0'..=b'9' => b - b'0' + 52, b'+' => 62, b'/' => 63,
+            _ => return Err(crate::error::ApiForgeError::Stream("invalid base64 in NTLM token".into())),
+        };
+        buf = (buf << 6) | u32::from(v); bits += 6;
+        if bits >= 8 { bits -= 8; out.push(((buf >> bits) & 0xff) as u8); }
+    }
+    Ok(out)
+}
+
+/// Detects NTLM/SSPI credentials (`DOMAIN\user` or `ntlm:...`) and returns `(domain, username)`.
+pub fn parse_ntlm_identity(raw_user: &str) -> Option<(String, String)> {
+    let t = raw_user.trim();
+    if let Some(rest) = t.strip_prefix("ntlm:").or_else(|| t.strip_prefix("NTLM:")) {
+        let (dom, usr) = rest.split_once('\\').unwrap_or(("", rest));
+        return Some((dom.trim().to_string(), usr.trim().to_string()));
+    }
+    t.split_once('\\').map(|(d, u)| (d.trim().to_string(), u.trim().to_string()))
+}
+
+/// Builds raw NTLM Type 1 (Negotiate) bytes via `auth_extra`.
+pub fn ntlm_type1_bytes(domain: &str) -> Result<Vec<u8>, crate::error::ApiForgeError> {
+    let hdr = crate::net::auth_extra::build_ntlm_type1_header(domain, "ApiForge");
+    b64_dec_raw(hdr.strip_prefix("NTLM ").unwrap_or(&hdr))
+}
+
+/// Builds raw NTLMv2 Type 3 (Authenticate) bytes from a TDS `0xED` Type 2 challenge.
+pub fn ntlm_type3_bytes(
+    challenge: &[u8], user: &str, pass: &str, domain: &str,
+) -> Result<Vec<u8>, crate::error::ApiForgeError> {
+    let hdr = crate::net::auth_extra::build_ntlm_type3_header(
+        &format!("NTLM {}", b64_enc_raw(challenge)), user, pass, domain, "ApiForge",
+    )?;
+    b64_dec_raw(hdr.strip_prefix("NTLM ").unwrap_or(&hdr))
+}

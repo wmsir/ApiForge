@@ -323,7 +323,7 @@ mod tests {
         let req = DbQueryRequest {
             engine: "postgres".into(), host: "127.0.0.1".into(), port, username: "alice".into(),
             password: "pw".into(), database: "app".into(), command: "SELECT 42 AS id, NULL AS note".into(),
-            timeout_ms: 3000, use_tls: false, verify_tls: true,
+            timeout_ms: 3000, use_tls: false, verify_tls: true, ssh_tunnel_id: String::new(),
         };
         let resp = execute_postgres_query(&req, port, Duration::from_secs(3), Instant::now()).await.expect("pg");
         assert!(resp.ok && resp.result["rowCount"] == json!(1) && resp.result["commandTag"] == json!("SELECT 1"));

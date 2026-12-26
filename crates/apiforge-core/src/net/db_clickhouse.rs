@@ -252,6 +252,7 @@ mod tests {
             timeout_ms: 3000,
             use_tls: false,
             verify_tls: true,
+            ssh_tunnel_id: String::new(),
         };
         let resp = execute_clickhouse_query(&req, port, Duration::from_secs(3), Instant::now())
             .await

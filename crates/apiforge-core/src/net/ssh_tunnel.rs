@@ -20,6 +20,7 @@ pub struct SshTunnelConfig {
     pub ssh_host: String,
     #[serde(default = "default_ssh_port")] pub ssh_port: u16,
     #[serde(default)] pub ssh_user: String,
+    #[serde(default)] pub ssh_password: Option<String>,
     #[serde(default)] pub identity_file: Option<String>,
     pub remote_host: String,
     pub remote_port: u16,
@@ -106,13 +107,62 @@ fn resolve_local_port(requested: u16) -> Result<u16, ApiForgeError> {
 }
 
 #[cfg(not(any(target_os = "android", target_os = "ios", target_env = "ohos")))]
-fn spawn_ssh_forward(v: &ValidatedSshConfig, local_port: u16) -> Result<std::process::Child, ApiForgeError> {
-    use std::process::{Command, Stdio};
-    let mut cmd = Command::new("ssh");
-    cmd.args(["-N", "-T", "-o", "ExitOnForwardFailure=yes", "-o", "BatchMode=yes", "-o", "StrictHostKeyChecking=accept-new", "-o", "ConnectTimeout=8", "-p", &v.ssh_port.to_string(), "-L", &format!("127.0.0.1:{local_port}:{}:{}", v.remote_host, v.remote_port)]);
-    if let Some(id_path) = v.identity_file.as_deref() { cmd.args(["-i", id_path]); }
+fn ensure_askpass_helper() -> Result<std::path::PathBuf, ApiForgeError> {
+    #[cfg(windows)]
+    let (fname, body) = (
+        "apiforge_ssh_askpass.cmd",
+        "@echo off\r\nsetlocal enabledelayedexpansion\r\necho(!APIFORGE_SSH_PASS!\r\n",
+    );
+    #[cfg(not(windows))]
+    let (fname, body) = (
+        "apiforge_ssh_askpass.sh",
+        "#!/bin/sh\nprintf '%s\\n' \"$APIFORGE_SSH_PASS\"\n",
+    );
+    let path = std::env::temp_dir().join(fname);
+    std::fs::write(&path, body)
+        .map_err(|e| ApiForgeError::Stream(format!("failed to prepare SSH askpass helper: {e}")))?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let _ = std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o700));
+    }
+    Ok(path)
+}
+
+#[cfg(not(any(target_os = "android", target_os = "ios", target_env = "ohos")))]
+pub(crate) fn build_ssh_forward_args(v: &ValidatedSshConfig, local_port: u16, has_password: bool) -> Vec<String> {
+    let mut args: Vec<String> = vec![
+        "-N".into(), "-T".into(),
+        "-o".into(), "ExitOnForwardFailure=yes".into(),
+        "-o".into(), "StrictHostKeyChecking=accept-new".into(),
+        "-o".into(), "ConnectTimeout=8".into(),
+    ];
+    if has_password {
+        args.extend(["-o".into(), "BatchMode=no".into(), "-o".into(), "PreferredAuthentications=password,keyboard-interactive,publickey".into()]);
+    } else {
+        args.extend(["-o".into(), "BatchMode=yes".into()]);
+    }
+    args.extend(["-p".into(), v.ssh_port.to_string(), "-L".into(), format!("127.0.0.1:{local_port}:{}:{}", v.remote_host, v.remote_port)]);
+    if let Some(id_path) = v.identity_file.as_deref() { args.extend(["-i".into(), id_path.to_string()]); }
     let dest = if v.ssh_user.is_empty() { v.ssh_host.clone() } else { format!("{}@{}", v.ssh_user, v.ssh_host) };
-    cmd.args(["--", &dest]).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::piped());
+    args.extend(["--".into(), dest]);
+    args
+}
+
+#[cfg(not(any(target_os = "android", target_os = "ios", target_env = "ohos")))]
+fn spawn_ssh_forward(v: &ValidatedSshConfig, local_port: u16, password: Option<&str>) -> Result<std::process::Child, ApiForgeError> {
+    use std::process::{Command, Stdio};
+    let pw = password.filter(|s| !s.is_empty());
+    let mut cmd = Command::new("ssh");
+    cmd.args(build_ssh_forward_args(v, local_port, pw.is_some()))
+        .stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::piped());
+    if let Some(secret) = pw {
+        let helper = ensure_askpass_helper()?;
+        cmd.env("APIFORGE_SSH_PASS", secret)
+            .env("SSH_ASKPASS", helper)
+            .env("SSH_ASKPASS_REQUIRE", "force")
+            .env("DISPLAY", "none");
+    }
     #[cfg(windows)] { use std::os::windows::process::CommandExt; cmd.creation_flags(0x0800_0000); }
     cmd.spawn().map_err(|e| ApiForgeError::Stream(format!("failed to launch ssh client: {e}")))
 }
@@ -130,7 +180,7 @@ impl SshTunnelService {
         {
             let _ = self.stop(&id);
             let local_port = resolve_local_port(cfg.local_port)?;
-            let mut child = spawn_ssh_forward(&v, local_port)?;
+            let mut child = spawn_ssh_forward(&v, local_port, cfg.ssh_password.as_deref())?;
             let pid = child.id();
             tokio::time::sleep(Duration::from_millis(120)).await;
             if let Ok(Some(exit)) = child.try_wait() {
@@ -206,18 +256,25 @@ mod tests {
     fn rejects_flag_and_shell_injection_in_ssh_config() {
         let bad = SshTunnelConfig {
             id: "1".into(), name: "t".into(), ssh_host: "-oProxyCommand=calc".into(), ssh_port: 22,
-            ssh_user: "root".into(), identity_file: None, remote_host: "127.0.0.1".into(), remote_port: 5432, local_port: 15432,
+            ssh_user: "root".into(), ssh_password: None, identity_file: None, remote_host: "127.0.0.1".into(), remote_port: 5432, local_port: 15432,
         };
         assert!(validate_ssh_config(&bad).is_err());
         assert!(validate_ssh_config(&SshTunnelConfig { ssh_host: "bastion.local".into(), ssh_user: "root;rm".into(), ..bad.clone() }).is_err());
         assert!(validate_ssh_config(&SshTunnelConfig { ssh_host: "bastion.local".into(), identity_file: Some("-oFoo=bar".into()), ..bad }).is_err());
         let good = SshTunnelConfig {
             id: "ok".into(), name: "pg".into(), ssh_host: "bastion.example.com".into(), ssh_port: 0,
-            ssh_user: "ops_user".into(), identity_file: Some("C:/Users/me/.ssh/id_ed25519".into()),
+            ssh_user: "ops_user".into(), ssh_password: Some("s3cr3t!".into()), identity_file: Some("C:/Users/me/.ssh/id_ed25519".into()),
             remote_host: "10.0.0.5".into(), remote_port: 5432, local_port: 0,
         };
         let v = validate_ssh_config(&good).expect("valid");
         assert_eq!((v.ssh_port, v.remote_port, v.identity_file.as_deref()), (22, 5432, Some("C:/Users/me/.ssh/id_ed25519")));
+        #[cfg(not(any(target_os = "android", target_os = "ios", target_env = "ohos")))]
+        {
+            let a_key = build_ssh_forward_args(&v, 15432, false);
+            assert!(a_key.iter().any(|x| x == "BatchMode=yes"));
+            let a_pw = build_ssh_forward_args(&v, 15432, true);
+            assert!(a_pw.iter().any(|x| x == "BatchMode=no") && !a_pw.iter().any(|x| x.contains("s3cr3t!")));
+        }
     }
 
     #[tokio::test]

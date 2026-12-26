@@ -6,6 +6,7 @@ mod dispatch_v029;
 mod dispatch_v030;
 mod dispatch_v040;
 mod dispatch_v050;
+mod dispatch_v060;
 mod dispatch_workspace;
 
 use std::collections::{HashMap, VecDeque};

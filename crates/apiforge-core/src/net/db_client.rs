@@ -35,6 +35,18 @@ pub struct DbQueryRequest {
     pub use_tls: bool,
     #[serde(default = "default_true")]
     pub verify_tls: bool,
+    #[serde(default)]
+    pub ssh_tunnel_id: String,
+}
+
+/// Returns a copy of `req` routed through an active local SSH tunnel (`127.0.0.1:<local_port>`).
+pub fn rewrite_db_req_for_tunnel(req: &DbQueryRequest, local_port: u16) -> DbQueryRequest {
+    let mut routed = req.clone();
+    if local_port > 0 {
+        routed.host = "127.0.0.1".into();
+        routed.port = local_port;
+    }
+    routed
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -226,8 +238,16 @@ mod tests {
         let resp = execute_db_query(DbQueryRequest {
             engine: "redis".into(), host: "127.0.0.1".into(), port: r_port, username: String::new(),
             password: "secret".into(), database: String::new(), command: "HGETALL app".into(),
-            timeout_ms: 3000, use_tls: false, verify_tls: true,
+            timeout_ms: 3000, use_tls: false, verify_tls: true, ssh_tunnel_id: String::new(),
         }).await.expect("redis");
         assert!(resp.ok && resp.result == json!(["name", "ApiForge"]));
+
+        let orig = DbQueryRequest {
+            engine: "postgres".into(), host: "10.0.0.8".into(), port: 5432, username: "u".into(),
+            password: "p".into(), database: "db".into(), command: "SELECT 1".into(),
+            timeout_ms: 3000, use_tls: false, verify_tls: true, ssh_tunnel_id: "tun-1".into(),
+        };
+        let routed = rewrite_db_req_for_tunnel(&orig, 15432);
+        assert_eq!((routed.host.as_str(), routed.port, routed.ssh_tunnel_id.as_str()), ("127.0.0.1", 15432, "tun-1"));
     }
 }

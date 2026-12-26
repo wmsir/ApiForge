@@ -90,7 +90,44 @@ async fn executes_forced_tds_tls_handshake_over_loopback() {
         let _ = read_tds_msg(&mut tls, t).await.expect("batch");
         write_tds_msg(&mut tls, 0x04, &q, t).await.expect("rows");
     });
-    let req = DbQueryRequest { engine: "mssql".into(), host: "localhost".into(), port, username: "sa".into(), password: "pw".into(), database: "master".into(), command: "SELECT 42 AS id, N'ApiForge' AS name".into(), timeout_ms: 3000, use_tls: true, verify_tls: false };
+    let req = DbQueryRequest { engine: "mssql".into(), host: "localhost".into(), port, username: "sa".into(), password: "pw".into(), database: "master".into(), command: "SELECT 42 AS id, N'ApiForge' AS name".into(), timeout_ms: 3000, use_tls: true, verify_tls: false, ssh_tunnel_id: String::new() };
     let resp = execute_mssql_query(&req, port, Duration::from_secs(3), Instant::now()).await.expect("mssql tls");
     assert!(resp.ok && resp.banner.contains("[TLS]") && resp.result["rows"] == json!([{ "id": 42, "name": "ApiForge" }]));
+}
+
+#[tokio::test]
+async fn authenticates_ntlmv2_sspi_and_parses_multiple_result_sets() {
+    let srv = TcpListener::bind("127.0.0.1:0").await.expect("bind");
+    let port = srv.local_addr().expect("addr").port();
+    tokio::spawn(async move {
+        let (mut s, _) = srv.accept().await.expect("accept");
+        let t = Duration::from_secs(3);
+        let _ = read_tds_msg(&mut s, t).await.expect("prelogin");
+        write_tds_msg(&mut s, 0x04, &[0x00, 0, 11, 0, 6, 0x01, 0, 17, 0, 1, 0xFF, 16, 0, 4, 1, 0, 0, 0x02], t).await.expect("pre");
+        let l7 = read_tds_msg(&mut s, t).await.expect("login7");
+        assert_ne!(l7[25] & 0x80, 0);
+        let sspi_off = usize::from(u16::from_le_bytes([l7[78], l7[79]]));
+        let sspi_len = usize::from(u16::from_le_bytes([l7[80], l7[81]]));
+        assert!(sspi_len >= 32 && &l7[sspi_off..sspi_off + 8] == b"NTLMSSP\0");
+        let mut t2 = vec![0u8; 48];
+        t2[..8].copy_from_slice(b"NTLMSSP\0"); t2[8..12].copy_from_slice(&2u32.to_le_bytes()); t2[24..32].copy_from_slice(&[9, 8, 7, 6, 5, 4, 3, 2]);
+        let mut sspi_tok = vec![0xED]; sspi_tok.extend_from_slice(&(t2.len() as u16).to_le_bytes()); sspi_tok.extend_from_slice(&t2);
+        write_tds_msg(&mut s, 0x04, &sspi_tok, t).await.expect("challenge");
+        let t3 = read_tds_msg(&mut s, t).await.expect("sspi t3");
+        assert_eq!((&t3[..8], u32::from_le_bytes([t3[8], t3[9], t3[10], t3[11]])), (b"NTLMSSP\0".as_slice(), 3));
+        let (ack, q1) = mock_login_and_row();
+        write_tds_msg(&mut s, 0x04, &ack, t).await.expect("ack");
+        let _ = read_tds_msg(&mut s, t).await.expect("batch");
+        let mut multi = q1.clone();
+        multi.extend_from_slice(&q1);
+        write_tds_msg(&mut s, 0x04, &multi, t).await.expect("multi");
+    });
+    let req = DbQueryRequest {
+        engine: "mssql".into(), host: "127.0.0.1".into(), port, username: r"CORP\alice".into(),
+        password: "pw".into(), database: "master".into(), command: "EXEC sp_multi".into(),
+        timeout_ms: 3000, use_tls: false, verify_tls: false, ssh_tunnel_id: String::new(),
+    };
+    let resp = execute_mssql_query(&req, port, Duration::from_secs(3), Instant::now()).await.expect("mssql ntlm");
+    assert!(resp.ok);
+    assert_eq!(resp.result["resultSets"].as_array().expect("rs").len(), 2);
 }

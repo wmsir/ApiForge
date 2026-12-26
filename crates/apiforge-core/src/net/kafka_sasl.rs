@@ -171,7 +171,82 @@ fn read_zigzag_varint(b: &[u8], p: &mut usize) -> Option<i64> {
     None
 }
 
-/// Decodes Kafka RecordBatch v2 (`magic == 2`), supporting uncompressed and GZIP batches.
+fn decompress_snappy_block(input: &[u8]) -> Result<Vec<u8>, ApiForgeError> {
+    let (mut pos, mut u_len, mut shift) = (0usize, 0usize, 0u32);
+    loop {
+        let &b = input.get(pos).ok_or_else(|| ApiForgeError::Stream("truncated Snappy length".into()))?;
+        pos += 1;
+        u_len |= usize::from(b & 0x7f) << shift;
+        if b & 0x80 == 0 { break; }
+        shift += 7;
+        if shift >= 35 { return Err(ApiForgeError::Stream("Snappy length varint overflow".into())); }
+    }
+    if u_len > MAX_FRAME_BYTES {
+        return Err(ApiForgeError::Stream("Snappy uncompressed length exceeds limit".into()));
+    }
+    let mut out = Vec::with_capacity(u_len);
+    while pos < input.len() {
+        let tag = input[pos]; pos += 1;
+        match tag & 0x03 {
+            0 => {
+                let code = usize::from(tag >> 2);
+                let lit_len = if code < 60 { code + 1 } else {
+                    let nb = code - 59;
+                    let s = take(input, &mut pos, nb, "snappy litlen")?;
+                    s.iter().enumerate().fold(0usize, |a, (i, &x)| a | (usize::from(x) << (i * 8))) + 1
+                };
+                if out.len().saturating_add(lit_len) > MAX_FRAME_BYTES {
+                    return Err(ApiForgeError::Stream("Snappy output exceeded limit".into()));
+                }
+                out.extend_from_slice(take(input, &mut pos, lit_len, "snappy literal")?);
+            }
+            kind => {
+                let (len, off) = match kind {
+                    1 => {
+                        let lo = usize::from(take(input, &mut pos, 1, "snappy off1")?[0]);
+                        (usize::from((tag >> 2) & 0x07) + 4, (usize::from(tag & 0xE0) << 3) | lo)
+                    }
+                    2 => {
+                        let s = take(input, &mut pos, 2, "snappy off2")?;
+                        (usize::from(tag >> 2) + 1, usize::from(u16::from_le_bytes([s[0], s[1]])))
+                    }
+                    _ => {
+                        let s = take(input, &mut pos, 4, "snappy off4")?;
+                        (usize::from(tag >> 2) + 1, u32::from_le_bytes([s[0], s[1], s[2], s[3]]) as usize)
+                    }
+                };
+                if off == 0 || off > out.len() || out.len().saturating_add(len) > MAX_FRAME_BYTES {
+                    return Err(ApiForgeError::Stream("invalid Snappy copy offset/length".into()));
+                }
+                for _ in 0..len { let b = out[out.len() - off]; out.push(b); }
+            }
+        }
+    }
+    if out.len() != u_len { return Err(ApiForgeError::Stream("Snappy uncompressed length mismatch".into())); }
+    Ok(out)
+}
+
+/// Decompresses a Snappy raw block (or Kafka xerial-framed Snappy stream).
+pub fn decompress_snappy(input: &[u8]) -> Result<Vec<u8>, ApiForgeError> {
+    if input.len() >= 16 && &input[..8] == b"\x82SNAPPY\0" {
+        let (mut p, mut out) = (16usize, Vec::new());
+        while p + 4 <= input.len() {
+            let clen = u32::from_be_bytes([input[p], input[p + 1], input[p + 2], input[p + 3]]) as usize;
+            p += 4;
+            if clen == 0 { break; }
+            let chunk = take(input, &mut p, clen, "xerial snappy chunk")?;
+            let dec = decompress_snappy_block(chunk)?;
+            if out.len().saturating_add(dec.len()) > MAX_FRAME_BYTES {
+                return Err(ApiForgeError::Stream("Snappy xerial output exceeded limit".into()));
+            }
+            out.extend_from_slice(&dec);
+        }
+        return Ok(out);
+    }
+    decompress_snappy_block(input)
+}
+
+/// Decodes Kafka RecordBatch v2 (`magic == 2`), supporting uncompressed, GZIP, and Snappy batches.
 pub fn parse_record_batch_v2(base_offset: i64, batch: &[u8], max_msgs: usize, out: &mut Vec<KafkaMessageItem>) {
     if batch.len() < 49 || batch[4] != 2 { return; }
     let attrs = i16::from_be_bytes([batch[9], batch[10]]);
@@ -186,6 +261,10 @@ pub fn parse_record_batch_v2(base_offset: i64, batch: &[u8], max_msgs: usize, ou
             let mut buf = Vec::new();
             if dec.read_to_end(&mut buf).is_err() { return; }
             decompressed = buf;
+            &decompressed
+        }
+        2 => {
+            decompressed = match decompress_snappy(raw_recs) { Ok(v) => v, Err(_) => return };
             &decompressed
         }
         _ => return,
@@ -223,54 +302,5 @@ pub fn parse_record_batch_v2(base_offset: i64, batch: &[u8], max_msgs: usize, ou
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use flate2::write::GzEncoder;
-    use flate2::Compression;
-    use std::io::Write;
-
-    fn zigzag(v: i64) -> Vec<u8> {
-        let mut u = ((v << 1) ^ (v >> 63)) as u64;
-        let mut out = Vec::new();
-        loop {
-            let mut b = (u & 0x7f) as u8; u >>= 7;
-            if u != 0 { b |= 0x80; }
-            out.push(b);
-            if u == 0 { break; }
-        }
-        out
-    }
-
-    fn build_v2_record(off_delta: i64, key: &[u8], val: &[u8]) -> Vec<u8> {
-        let mut body = vec![0u8];
-        body.extend_from_slice(&zigzag(0));
-        body.extend_from_slice(&zigzag(off_delta));
-        body.extend_from_slice(&zigzag(key.len() as i64)); body.extend_from_slice(key);
-        body.extend_from_slice(&zigzag(val.len() as i64)); body.extend_from_slice(val);
-        body.extend_from_slice(&zigzag(0));
-        [zigzag(body.len() as i64), body].concat()
-    }
-
-    #[test]
-    fn decodes_plain_and_gzip_record_batch_v2() {
-        let recs = [build_v2_record(0, b"k1", b"alpha"), build_v2_record(1, b"k2", b"beta")].concat();
-        let mut batch = vec![0u8; 49];
-        batch[4] = 2;
-        batch[45..49].copy_from_slice(&2i32.to_be_bytes());
-        let mut plain = batch.clone(); plain.extend_from_slice(&recs);
-        let mut out = Vec::new();
-        parse_record_batch_v2(100, &plain, 10, &mut out);
-        assert_eq!(out.len(), 2);
-        assert_eq!((out[0].offset, out[0].key.as_str(), out[1].offset, out[1].value.as_str()), (100, "k1", 101, "beta"));
-
-        let mut gz = GzEncoder::new(Vec::new(), Compression::default());
-        gz.write_all(&recs).expect("gz write");
-        let compressed = gz.finish().expect("gz finish");
-        batch[9..11].copy_from_slice(&1i16.to_be_bytes());
-        batch.extend_from_slice(&compressed);
-        let mut out_gz = Vec::new();
-        parse_record_batch_v2(200, &batch, 10, &mut out_gz);
-        assert_eq!(out_gz.len(), 2);
-        assert_eq!((out_gz[0].offset, out_gz[0].value.as_str(), out_gz[1].offset), (200, "alpha", 201));
-    }
-}
+#[path = "kafka_sasl_tests.rs"]
+mod tests;

@@ -79,6 +79,7 @@ export interface CollectionRunReport {
   totalDurationMs: number;
   steps: CollectionRunStepResult[];
   finalVars: EnvVariable[];
+  finalCollectionVars?: EnvVariable[];
   markdownReport: string;
   junitXml: string;
 }

@@ -327,7 +327,7 @@ mod tests {
         let req = DbQueryRequest {
             engine: "mysql".into(), host: "127.0.0.1".into(), port, username: "root".into(),
             password: "pw".into(), database: "app".into(), command: "SELECT id, name FROM apps".into(),
-            timeout_ms: 3000, use_tls: false, verify_tls: true,
+            timeout_ms: 3000, use_tls: false, verify_tls: true, ssh_tunnel_id: String::new(),
         };
         let resp = execute_mysql_query(&req, port, Duration::from_secs(3), Instant::now()).await.expect("query");
         assert!(resp.ok && resp.result["rowCount"] == json!(1) && resp.result["serverVersion"] == json!("8.0.36-test"));

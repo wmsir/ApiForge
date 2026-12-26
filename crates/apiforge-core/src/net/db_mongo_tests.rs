@@ -11,7 +11,7 @@ use super::{decode_bson_doc, encode_bson_map, execute_mongodb_cmd, extract_sasl_
 use crate::net::db_client::DbQueryRequest;
 
 fn mk_req(host: &str, port: u16, user: &str, pass: &str, tls: bool) -> DbQueryRequest {
-    DbQueryRequest { engine: "mongodb".into(), host: host.into(), port, username: user.into(), password: pass.into(), database: "app".into(), command: r#"{"ping":1}"#.into(), timeout_ms: 3000, use_tls: tls, verify_tls: false }
+    DbQueryRequest { engine: "mongodb".into(), host: host.into(), port, username: user.into(), password: pass.into(), database: "app".into(), command: r#"{"ping":1}"#.into(), timeout_ms: 3000, use_tls: tls, verify_tls: false, ssh_tunnel_id: String::new() }
 }
 
 fn op_msg_reply(req_id: i32, bson: &[u8]) -> Vec<u8> {

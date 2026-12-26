@@ -1,11 +1,15 @@
 #[path = "db_sqlite_sql.rs"]
 pub mod db_sqlite_sql;
+#[path = "db_sqlite_wal.rs"]
+pub mod db_sqlite_wal;
+
+use std::collections::HashMap;
 
 use serde_json::{json, Map, Value};
 
 use crate::error::ApiForgeError;
 use crate::net::aws_sigv4::hex_lower;
-use db_sqlite_sql::eval_sqlite_sql;
+use db_sqlite_sql::{eval_sqlite_sql, eval_sqlite_sql_with_tables};
 
 const SQLITE_MAGIC: &[u8; 16] = b"SQLite format 3\0";
 const MAX_ROWS: usize = 500;
@@ -202,6 +206,18 @@ fn build_rows(cols: &[String], raw: &[(i64, Vec<Value>)], rowid_col: Option<usiz
     }).collect()
 }
 
+fn decode_table_entry(file_bytes: &[u8], page_size: usize, entry: &[Value]) -> Option<(Vec<String>, Vec<Value>)> {
+    let rootpage = entry.get(3).and_then(Value::as_i64).and_then(|p| usize::try_from(p).ok())?;
+    let (mut cols, rowid_col) = parse_create_table_columns(entry.get(4).and_then(Value::as_str).unwrap_or(""));
+    let mut tbl_raw = Vec::new();
+    collect_table_rows(file_bytes, rootpage, page_size, 0, &mut tbl_raw);
+    if cols.is_empty() {
+        cols = (0..tbl_raw.iter().map(|(_, v)| v.len()).max().unwrap_or(0)).map(|i| format!("col_{i}")).collect();
+    }
+    let decoded = build_rows(&cols, &tbl_raw, rowid_col);
+    Some((cols, decoded))
+}
+
 /// Executes a read-only SQLite3 schema or `SELECT` query directly from file bytes.
 pub fn query_sqlite_pure_rust(file_bytes: &[u8], sql: &str) -> Result<Value, ApiForgeError> {
     if file_bytes.len() < 100 || &file_bytes[..16] != SQLITE_MAGIC {
@@ -222,14 +238,22 @@ pub fn query_sqlite_pure_rust(file_bytes: &[u8], sql: &str) -> Result<Value, Api
                 && (v.get(1).and_then(Value::as_str).is_some_and(|n| n.eq_ignore_ascii_case(&table))
                     || v.get(2).and_then(Value::as_str).is_some_and(|n| n.eq_ignore_ascii_case(&table)))
         }).ok_or_else(|| ApiForgeError::Stream(format!("SQLite table not found: {table}")))?;
-        let rootpage = entry.get(3).and_then(Value::as_i64).and_then(|p| usize::try_from(p).ok())
+        let (cols, rows) = decode_table_entry(file_bytes, page_size, entry)
             .ok_or_else(|| ApiForgeError::Stream(format!("invalid rootpage for table: {table}")))?;
-        let (mut cols, rowid_col) = parse_create_table_columns(entry.get(4).and_then(Value::as_str).unwrap_or(""));
-        let mut tbl_raw = Vec::new();
-        collect_table_rows(file_bytes, rootpage, page_size, 0, &mut tbl_raw);
-        if cols.is_empty() { cols = (0..tbl_raw.iter().map(|(_, v)| v.len()).max().unwrap_or(0)).map(|i| format!("col_{i}")).collect(); }
-        let (out_cols, rows) = eval_sqlite_sql(sql, &cols, build_rows(&cols, &tbl_raw, rowid_col), MAX_ROWS)?;
-        return Ok(json!({ "columns": out_cols, "rows": rows, "rowCount": rows.len(), "mode": "pure-btree" }));
+        let mut others = HashMap::new();
+        if sql.to_ascii_uppercase().contains(" JOIN ") {
+            for (_, v) in &master_raw {
+                if v.first().and_then(Value::as_str).is_some_and(|k| k.eq_ignore_ascii_case("table")) {
+                    if let Some(name) = v.get(1).and_then(Value::as_str).filter(|n| !n.eq_ignore_ascii_case(&table)) {
+                        if let Some(pair) = decode_table_entry(file_bytes, page_size, v) {
+                            others.insert(name.to_string(), pair);
+                        }
+                    }
+                }
+            }
+        }
+        let (out_cols, out_rows) = eval_sqlite_sql_with_tables(sql, &table, &cols, rows, &others, MAX_ROWS)?;
+        return Ok(json!({ "columns": out_cols, "rows": out_rows, "rowCount": out_rows.len(), "mode": "pure-btree" }));
     }
     let (out_cols, rows) = eval_sqlite_sql(sql, &master_cols, build_rows(&master_cols, &master_raw, None), MAX_ROWS)?;
     Ok(json!({ "columns": out_cols, "rows": rows, "rowCount": rows.len(), "mode": "pure-btree" }))

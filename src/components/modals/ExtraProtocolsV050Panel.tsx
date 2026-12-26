@@ -1,6 +1,6 @@
 import {
-  ArrowRightLeft, ExternalLink, Loader2, Play, Radio, RefreshCw, Send,
-  Shield, Square, Terminal, Trash2, Webhook, Zap,
+  ArrowRightLeft, Cpu, ExternalLink, Loader2, Play, Radio, RefreshCw, Send,
+  Server, Shield, Square, Terminal, Trash2, Webhook, Zap,
 } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { I18nDict } from "../../i18n";
@@ -15,13 +15,14 @@ import type {
   SshTunnelStatus, StompActionResponse,
 } from "../../types/v050";
 import { buildTrpcRequest, unwrapTrpcResponse } from "../../utils/trpcClient";
+import { ExtraProtocolsV060Tab, type ProtoV060Tab } from "./ExtraProtocolsV060Tab";
 
 export interface ExtraProtocolsV050PanelProps {
   dict: I18nDict;
   onSendHttp?: (req: HttpRequestSpec) => void;
 }
 
-type ProtoTab = "amqp" | "stomp" | "gqlsub" | "trpc" | "ssh";
+type ProtoTab = "amqp" | "stomp" | "gqlsub" | "trpc" | "ssh" | ProtoV060Tab;
 interface TrpcRunOutput { status: number; durationMs: number; ok: boolean; data: unknown; error?: string; }
 
 const INP = "w-full px-2.5 py-1.5 text-xs font-mono rounded-md border border-slate-700 bg-slate-950 text-slate-100 outline-none focus:border-indigo-500";
@@ -179,6 +180,10 @@ export function ExtraProtocolsV050Panel({ dict, onSendHttp }: ExtraProtocolsV050
     { id: "gqlsub", label: tr(dict, "protoGqlSubTab", "GraphQL Sub"), icon: Radio },
     { id: "trpc", label: tr(dict, "protoTrpcTab", "tRPC"), icon: ArrowRightLeft },
     { id: "ssh", label: tr(dict, "protoSshTab", "SSH Tunnel"), icon: Terminal },
+    { id: "thrift", label: tr(dict, "protoThriftTab", "Apache Thrift"), icon: Server },
+    { id: "openwire", label: tr(dict, "protoOpenWireTab", "ActiveMQ OpenWire"), icon: Zap },
+    { id: "webrtc", label: tr(dict, "protoWebRtcTab", "WebRTC DataChannel"), icon: Radio },
+    { id: "extprog", label: tr(dict, "protoExtProgTab", "External Program"), icon: Cpu },
   ];
 
   return (
@@ -303,6 +308,10 @@ export function ExtraProtocolsV050Panel({ dict, onSendHttp }: ExtraProtocolsV050
             ))}
           </div>
         </div>
+      )}
+
+      {(tab === "thrift" || tab === "openwire" || tab === "webrtc" || tab === "extprog") && (
+        <ExtraProtocolsV060Tab dict={dict} activeTab={tab} />
       )}
     </div>
   );

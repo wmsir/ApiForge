@@ -1,9 +1,13 @@
 use std::time::Duration;
 
 use apiforge_core::net::http_client::shared_client;
+use apiforge_core::net::smtp_alert::{send_smtp_email, SmtpEmailRequest};
 use serde_json::{json, Value};
 
 const WEBHOOK_TIMEOUT: Duration = Duration::from_secs(10);
+
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct SmtpAlertOpts { pub host: Option<String>, pub port: Option<u16>, pub user: Option<String>, pub pass: Option<String>, pub from: Option<String>, pub to: Option<String> }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum WebhookProvider { Feishu, DingTalk, WeCom, Slack, GenericJson }
@@ -100,6 +104,25 @@ pub async fn send_webhook(url: &str, on_fail_only: bool, summary: &WebhookSummar
     Ok(true)
 }
 
+/// Sends an SMTP alert email if SMTP host and recipient are configured.
+pub async fn send_smtp_alert_if_configured(smtp: &SmtpAlertOpts, on_fail_only: bool, summary: &WebhookSummary<'_>) -> Result<bool, String> {
+    let Some(host) = smtp.host.as_deref().map(str::trim).filter(|s| !s.is_empty()) else { return Ok(false); };
+    let Some(to) = smtp.to.as_deref().map(str::trim).filter(|s| !s.is_empty()) else { return Ok(false); };
+    if on_fail_only && summary.failed_steps == 0 { return Ok(false); }
+    let port = smtp.port.unwrap_or(587);
+    let tls_mode = if port == 465 { "implicit" } else if (host == "127.0.0.1" || host.eq_ignore_ascii_case("localhost")) && port != 587 { "none" } else { "starttls" };
+    let from = smtp.from.as_deref().map(str::trim).filter(|s| !s.is_empty()).or_else(|| smtp.user.as_deref().map(str::trim).filter(|s| s.contains('@'))).unwrap_or("apiforge-cli@localhost");
+    let (subject, body) = format_summary_text(summary);
+    let req = SmtpEmailRequest {
+        host: host.into(), port, tls_mode: tls_mode.into(), verify_tls: true,
+        username: smtp.user.clone().unwrap_or_default(), password: smtp.pass.clone().unwrap_or_default(),
+        from: from.into(), to: to.into(), subject, body, timeout_ms: 15_000,
+    };
+    let res = send_smtp_email(req).await.map_err(|e| format!("SMTP alert failed: {e}"))?;
+    if !res.ok { return Err(res.error.unwrap_or(res.summary)); }
+    Ok(true)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -159,5 +182,30 @@ mod tests {
         assert!(send_webhook(&format!("http://127.0.0.1:{port}/hook"), true, &fail_sum).await.expect("deliver"));
         let received = server.await.expect("srv");
         assert!(received.starts_with("POST /hook HTTP/1.1") && received.contains("\"failedSteps\":1") && received.contains("Checkout"));
+    }
+
+    #[tokio::test]
+    async fn delivers_smtp_alert_to_loopback_server() {
+        use tokio::io::{AsyncBufReadExt, BufReader};
+        let srv = TcpListener::bind("127.0.0.1:0").await.expect("bind");
+        let port = srv.local_addr().expect("addr").port();
+        let h = tokio::spawn(async move {
+            let (sock, _) = srv.accept().await.expect("accept");
+            let (mut r, mut line) = (BufReader::new(sock), String::new());
+            r.get_mut().write_all(b"220 local ESMTP\r\n").await.unwrap();
+            for reply in ["250 OK\r\n", "250 OK\r\n", "250 OK\r\n", "354 Data\r\n"] {
+                line.clear(); r.read_line(&mut line).await.unwrap();
+                r.get_mut().write_all(reply.as_bytes()).await.unwrap();
+            }
+            loop { line.clear(); r.read_line(&mut line).await.unwrap(); if line == ".\r\n" { break; } }
+            r.get_mut().write_all(b"250 Queued\r\n").await.unwrap();
+            line.clear(); let _ = r.read_line(&mut line).await;
+            let _ = r.get_mut().write_all(b"221 Bye\r\n").await;
+        });
+        let fails = vec!["Pay".to_string()];
+        let sum = sample_summary(1, &fails);
+        let opts = SmtpAlertOpts { host: Some("127.0.0.1".into()), port: Some(port), user: None, pass: None, from: Some("ci@example.com".into()), to: Some("ops@example.com".into()) };
+        assert!(send_smtp_alert_if_configured(&opts, true, &sum).await.expect("smtp"));
+        h.await.expect("srv");
     }
 }

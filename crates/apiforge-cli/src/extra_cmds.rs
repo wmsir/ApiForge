@@ -17,8 +17,8 @@ use apiforge_core::net::runner_report::{format_junit_xml, format_markdown_report
 use apiforge_core::workspace::env::interpolate_text;
 use serde_json::Value;
 
-use crate::cli_script::{eval_post_script, eval_pre_script, ScriptEvalContext};
-use crate::cli_webhook::{send_webhook, WebhookSummary};
+use crate::cli_script::{eval_post_script_async, eval_pre_script, ScriptEvalContext};
+use crate::cli_webhook::{send_smtp_alert_if_configured, send_webhook, SmtpAlertOpts, WebhookSummary};
 
 const MAX_LOOP_ITERS: usize = 100;
 const MAX_DELAY_MS: u64 = 60_000;
@@ -32,6 +32,7 @@ pub struct FlowRunConfig<'a> {
     pub markdown: Option<&'a Path>,
     pub webhook: Option<&'a str>,
     pub webhook_on_fail: bool,
+    pub smtp: &'a SmtpAlertOpts,
 }
 
 fn parse_csv_records(input: &str) -> Vec<Vec<String>> {
@@ -146,7 +147,7 @@ fn exec_nodes(nodes: Vec<Value>, col: Arc<CollectionFile>, mut state: FlowState)
                             for ext in &resp.extracted_vars { if let (true, Some(v)) = (ext.matched, &ext.value) { if !ext.target_var.is_empty() { upsert_env_var(&mut state.vars, &ext.target_var, v, ext.secret); } } }
                             if let Some(sv) = node.get("saveVar").and_then(Value::as_str).filter(|s| !s.trim().is_empty()) { upsert_env_var(&mut state.vars, sv, &resp.body, false); }
                             let sctx = ScriptEvalContext { status: Some(resp.status), body: &resp.body, headers: &resp.headers, duration_ms: resp.duration_ms };
-                            let post_out = eval_post_script(&spec.post_response_script, &sctx, &mut state.vars);
+                            let post_out = eval_post_script_async(&spec.post_response_script, &sctx, &mut state.vars).await;
                             resp.assertions.extend(pre_out.assertions);
                             resp.assertions.extend(post_out.assertions);
                             state.last_status = Some(resp.status);
@@ -233,16 +234,22 @@ pub(crate) fn load_env_profile(path: &Path, profile_name: Option<&str>) -> Resul
 }
 
 pub(crate) async fn notify_webhook_if_configured(
-    webhook: Option<&str>, on_fail: bool, kind: &str, name: &str, steps: &[CollectionRunStepResult], duration_ms: u64,
+    webhook: Option<&str>, on_fail: bool, smtp: &SmtpAlertOpts, kind: &str, name: &str, steps: &[CollectionRunStepResult], duration_ms: u64,
 ) {
-    let Some(url) = webhook.map(str::trim).filter(|s| !s.is_empty()) else { return; };
     let passed_steps = steps.iter().filter(|s| s.passed).count();
     let failed_names: Vec<String> = steps.iter().filter(|s| !s.passed).map(|s| s.request_name.clone()).collect();
     let summary = WebhookSummary { kind, name, total_steps: steps.len(), passed_steps, failed_steps: failed_names.len(), duration_ms, failed_names: &failed_names };
-    match send_webhook(url, on_fail, &summary).await {
-        Ok(true) => eprintln!("Webhook notified ({})", redact_url_query(url)),
+    if let Some(url) = webhook.map(str::trim).filter(|s| !s.is_empty()) {
+        match send_webhook(url, on_fail, &summary).await {
+            Ok(true) => eprintln!("Webhook notified ({})", redact_url_query(url)),
+            Ok(false) => {}
+            Err(e) => eprintln!("Warning: webhook delivery failed: {e}"),
+        }
+    }
+    match send_smtp_alert_if_configured(smtp, on_fail, &summary).await {
+        Ok(true) => eprintln!("SMTP alert sent to {}", smtp.to.as_deref().unwrap_or("")),
         Ok(false) => {}
-        Err(e) => eprintln!("Warning: webhook delivery failed: {e}"),
+        Err(e) => eprintln!("Warning: SMTP alert delivery failed: {e}"),
     }
 }
 
@@ -262,7 +269,7 @@ pub async fn run_flow_file(cfg: FlowRunConfig<'_>) -> ExitCode {
     let (md, xml) = render_reports(&flow_name, &state.steps, total_ms);
     if let Some(p) = cfg.junit { if let Err(e) = write_atomic_path(p, xml.as_bytes()) { eprintln!("Error writing JUnit: {e}"); return ExitCode::from(2); } }
     if let Some(p) = cfg.markdown { if let Err(e) = write_atomic_path(p, md.as_bytes()) { eprintln!("Error writing Markdown: {e}"); return ExitCode::from(2); } }
-    notify_webhook_if_configured(cfg.webhook, cfg.webhook_on_fail, "flow", &flow_name, &state.steps, total_ms).await;
+    notify_webhook_if_configured(cfg.webhook, cfg.webhook_on_fail, cfg.smtp, "flow", &flow_name, &state.steps, total_ms).await;
     println!("{flow_name} — {passed}/{total} passed ({failed} failed) in {total_ms} ms");
     if ok && failed == 0 { ExitCode::SUCCESS } else { ExitCode::from(1) }
 }
@@ -295,7 +302,8 @@ mod tests {
         let (col_p, flow_p, junit_p, md_p) = (dir.join("col.yaml"), dir.join("flow.yaml"), dir.join("out.xml"), dir.join("out.md"));
         std::fs::write(&col_p, "id: c1\nname: Demo\nrequests: []\n").unwrap();
         std::fs::write(&flow_p, "id: f1\nname: Smoke Flow\nnodes:\n  - { id: c1, type: condition, name: Check, enabled: true, expression: 'status == 0', children: [{ id: l1, type: loop, name: Repeat, enabled: true, loopCount: 3, loopVar: idx, children: [{ id: d1, type: delay, name: Pause, enabled: true, delayMs: 0 }] }] }\n  - { id: p1, type: parallel, name: Fan, enabled: true, children: [{ id: d2, type: delay, name: P1, enabled: true, delayMs: 0 }, { id: d3, type: delay, name: P2, enabled: true, delayMs: 0 }] }\n").unwrap();
-        let code = run_flow_file(FlowRunConfig { flow_path: &flow_p, col_path: &col_p, env_path: None, profile: None, junit: Some(&junit_p), markdown: Some(&md_p), webhook: None, webhook_on_fail: false }).await;
+        let smtp = SmtpAlertOpts::default();
+        let code = run_flow_file(FlowRunConfig { flow_path: &flow_p, col_path: &col_p, env_path: None, profile: None, junit: Some(&junit_p), markdown: Some(&md_p), webhook: None, webhook_on_fail: false, smtp: &smtp }).await;
         assert_eq!(code, ExitCode::SUCCESS);
         assert!(std::fs::read_to_string(&junit_p).unwrap().contains("Smoke Flow") && std::fs::read_to_string(&md_p).unwrap().contains("6/6 passed"));
     }

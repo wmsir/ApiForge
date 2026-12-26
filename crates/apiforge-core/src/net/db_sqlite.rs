@@ -101,6 +101,19 @@ pub fn rows_json_to_table(raw: &str) -> Result<Value, ApiForgeError> {
     }
 }
 
+fn read_sqlite_with_wal(path: &str) -> std::io::Result<Vec<u8>> {
+    let bytes = std::fs::read(path)?;
+    if bytes.len() >= 18 {
+        let wal_path = format!("{path}-wal");
+        if let Ok(wal_bytes) = std::fs::read(&wal_path) {
+            let raw_ps = u16::from_be_bytes([bytes[16], bytes[17]]);
+            let ps = if raw_ps == 1 { 65_536 } else { usize::from(raw_ps) };
+            return Ok(crate::net::db_sqlite_btree::db_sqlite_wal::apply_sqlite_wal_overlay(&bytes, &wal_bytes, ps));
+        }
+    }
+    Ok(bytes)
+}
+
 fn sqlite_resp(ok: bool, banner: String, started: Instant, result: Value, error: Option<String>) -> DbQueryResponse {
     let raw_text = serde_json::to_string_pretty(&result).unwrap_or_else(|_| result.to_string());
     DbQueryResponse {
@@ -202,7 +215,7 @@ mod desktop_cli {
         }
 
         if path != ":memory:" && Path::new(path).exists() {
-            if let Ok(bytes) = std::fs::read(path) {
+            if let Ok(bytes) = super::read_sqlite_with_wal(path) {
                 if let Ok(val) = crate::net::db_sqlite_btree::query_sqlite_pure_rust(&bytes, sql) {
                     return Ok(CliOutcome::Executed(val));
                 }
@@ -252,7 +265,7 @@ pub async fn execute_sqlite_query(
             timeout,
             tokio::task::spawn_blocking(move || {
                 if path_owned != ":memory:" && std::path::Path::new(&path_owned).exists() {
-                    if let Ok(bytes) = std::fs::read(&path_owned) {
+                    if let Ok(bytes) = read_sqlite_with_wal(&path_owned) {
                         if let Ok(val) = crate::net::db_sqlite_btree::query_sqlite_pure_rust(&bytes, &sql_owned) {
                             return Ok(Some(val));
                         }

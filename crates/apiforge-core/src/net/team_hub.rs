@@ -8,8 +8,11 @@ use crate::workspace::{assets_store::{list_assets, save_asset}, yaml_store::{lis
 
 #[path = "team_hub_extra.rs"]
 mod team_hub_extra;
+#[path = "team_hub_enterprise.rs"]
+pub mod team_hub_enterprise;
 use team_hub_extra::{detect_lan_ipv4, hub_request, sync_err};
 pub use team_hub_extra::{team_hub_fetch_history, team_hub_merge_collection, TeamHubRevision, TeamHubStartOptions, TryItRequest, TryItResponse};
+pub use team_hub_enterprise::{team_hub_approve_proposal, team_hub_list_audit, team_hub_list_proposals, team_hub_login_user, team_hub_submit_proposal, team_hub_sync_encrypted_env, EncryptedEnvSyncResult, TeamAuditEntry, TeamHubAccessConfig, TeamLoginResult, TeamProposal, TeamUserInfo};
 
 const MAX_HUB_CONNS: usize = 64;
 const MAX_HEADER_BYTES: usize = 32 * 1024;
@@ -33,10 +36,10 @@ pub struct TeamHubSyncRequest { pub hub_url: String, pub token: String, #[serde(
 #[serde(rename_all = "camelCase")]
 pub struct TeamHubSyncResult { pub ok: bool, pub role: String, pub summary: String, pub collections: Vec<Value>, pub comments: Vec<EndpointComment>, #[serde(default)] pub error: Option<String> }
 
-struct TeamHubState { workspace_root: PathBuf, docs_html: Vec<u8>, mock_rules: Vec<MockRule>, tokens: Arc<Mutex<Vec<TeamRoleToken>>>, sync_hits: Arc<AtomicU64>, events_tx: broadcast::Sender<String>, shutdown_rx: watch::Receiver<bool> }
+struct TeamHubState { workspace_root: PathBuf, docs_html: Vec<u8>, mock_rules: Vec<MockRule>, tokens: Arc<Mutex<Vec<TeamRoleToken>>>, access_policy: Arc<Mutex<TeamHubAccessConfig>>, sync_hits: Arc<AtomicU64>, events_tx: broadcast::Sender<String>, shutdown_rx: watch::Receiver<bool> }
 struct TeamHubHandle { port: u16, url: String, local_url: String, title: String, sync_hits: Arc<AtomicU64>, mock_rules_count: usize, tls_enabled: bool, shutdown_tx: watch::Sender<bool>, task: JoinHandle<()> }
 #[derive(Default)]
-pub struct TeamHubService { inner: Mutex<Option<TeamHubHandle>>, tokens: Arc<Mutex<Vec<TeamRoleToken>>>, workspace_root: Mutex<Option<PathBuf>> }
+pub struct TeamHubService { inner: Mutex<Option<TeamHubHandle>>, tokens: Arc<Mutex<Vec<TeamRoleToken>>>, access_policy: Arc<Mutex<TeamHubAccessConfig>>, workspace_root: Mutex<Option<PathBuf>> }
 struct RawReq { method: String, path: String, query: String, headers: HashMap<String, String>, body: Vec<u8> }
 
 fn ct_eq(a: &str, b: &str) -> bool { a.len() == b.len() && a.bytes().zip(b.bytes()).fold(0u8, |acc, (x, y)| acc | (x ^ y)) == 0 }
@@ -125,10 +128,15 @@ async fn handle_sse<S: AsyncWrite + Unpin>(stream: &mut S, state: &TeamHubState,
         }
     }
 }
-async fn handle_conn<S: AsyncRead + AsyncWrite + Unpin>(mut stream: S, state: Arc<TeamHubState>) {
+async fn handle_conn<S: AsyncRead + AsyncWrite + Unpin>(mut stream: S, state: Arc<TeamHubState>, peer_ip: std::net::IpAddr) {
     let req = match read_http_req(&mut stream).await { Ok(Some(r)) => r, Ok(None) => return, Err(st) => { write_json(&mut stream, st, &json!({"error":st})).await; return; } };
     if req.method == "OPTIONS" { write_resp(&mut stream, "204 No Content", "text/plain; charset=utf-8", CORS_HDR, b"").await; return; }
+    if req.path == "/" || req.path == "/index.html" || req.path == "/mock" || req.path.starts_with("/mock/") {
+        let pol = state.access_policy.lock().unwrap_or_else(PoisonError::into_inner).clone();
+        if let Some((st, val)) = team_hub_enterprise::check_access_policy(&pol, peer_ip, &req.headers, &req.query) { write_json(&mut stream, st, &val).await; return; }
+    }
     if req.path == "/mock" || req.path.starts_with("/mock/") { handle_mock_route(&mut stream, &state, &req.method, &req.path).await; return; }
+    if let Some((st, val)) = team_hub_enterprise::handle_enterprise_route(&state, &req.method, &req.path, &req.headers, &req.body) { write_json(&mut stream, st, &val).await; return; }
     match (req.method.as_str(), req.path.as_str()) {
         ("GET", "/" | "/index.html") => write_resp(&mut stream, "200 OK", "text/html; charset=utf-8", "", &state.docs_html).await,
         ("GET", "/health") => write_json(&mut stream, "200 OK", &json!({"ok":true,"service":"apiforge-team-hub"})).await,
@@ -217,18 +225,18 @@ impl TeamHubService {
         let scheme = if opts.tls_enabled { "https" } else { "http" };
         let (url, local_url, sync_hits, mock_rules_count) = (format!("{scheme}://{lan_ip}:{actual_port}"), format!("{scheme}://127.0.0.1:{actual_port}"), Arc::new(AtomicU64::new(0)), opts.mock_rules.len());
         let ((events_tx, _), (shutdown_tx, mut shutdown_rx), sem) = (broadcast::channel(64), watch::channel(false), Arc::new(Semaphore::new(MAX_HUB_CONNS)));
-        let state = Arc::new(TeamHubState { workspace_root: opts.workspace_root, docs_html: opts.docs_html.into_bytes(), mock_rules: opts.mock_rules, tokens: Arc::clone(&self.tokens), sync_hits: Arc::clone(&sync_hits), events_tx, shutdown_rx: shutdown_rx.clone() });
+        let state = Arc::new(TeamHubState { workspace_root: opts.workspace_root, docs_html: opts.docs_html.into_bytes(), mock_rules: opts.mock_rules, tokens: Arc::clone(&self.tokens), access_policy: Arc::clone(&self.access_policy), sync_hits: Arc::clone(&sync_hits), events_tx, shutdown_rx: shutdown_rx.clone() });
         let task = tokio::spawn(async move {
             loop {
                 tokio::select! {
                     biased;
                     changed = shutdown_rx.changed() => if changed.is_err() || *shutdown_rx.borrow() { break; },
                     accepted = listener.accept() => {
-                        let Some((stream, permit)) = accepted.ok().and_then(|(s, _)| Some((s, Arc::clone(&sem).try_acquire_owned().ok()?))) else { continue };
+                        let Some((stream, peer, permit)) = accepted.ok().and_then(|(s, a)| Some((s, a.ip(), Arc::clone(&sem).try_acquire_owned().ok()?))) else { continue };
                         let (st, acc) = (Arc::clone(&state), tls_acceptor.clone());
                         tokio::spawn(async move {
                             let _permit = permit;
-                            match acc { Some(a) => if let Ok(Ok(tls)) = tokio::time::timeout(IO_TIMEOUT, a.accept(stream)).await { handle_conn(tls, st).await; }, None => handle_conn(stream, st).await }
+                            match acc { Some(a) => if let Ok(Ok(tls)) = tokio::time::timeout(IO_TIMEOUT, a.accept(stream)).await { handle_conn(tls, st, peer).await; }, None => handle_conn(stream, st, peer).await }
                         });
                     }
                 }
@@ -259,6 +267,11 @@ impl TeamHubService {
         let removed = g.len() < before; drop(g);
         if removed { if let Some(root) = self.workspace_root.lock().unwrap_or_else(PoisonError::into_inner).clone() { team_hub_extra::remove_persisted_token(&root, token_id); } }
         removed
+    }
+    pub fn set_access_policy(&self, cfg: TeamHubAccessConfig) -> TeamHubAccessConfig { *self.access_policy.lock().unwrap_or_else(PoisonError::into_inner) = cfg.clone(); cfg }
+    pub fn register_user(&self, username: String, password: String, role: String) -> Result<TeamUserInfo, ApiForgeError> {
+        let root = self.workspace_root.lock().unwrap_or_else(PoisonError::into_inner).clone().ok_or_else(|| ApiForgeError::InvalidInput("Team Hub workspace is not initialized yet".into()))?;
+        team_hub_enterprise::register_user_in_workspace(&root, &username, &password, &role)
     }
 }
 

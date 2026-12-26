@@ -1,8 +1,10 @@
-import { ArrowDown, ArrowUp, Check, Loader2, Plus, RefreshCw, Sparkles, Trash2 } from "lucide-react";
+import { ArrowDown, ArrowUp, Check, Code2, Loader2, Play, Plus, RefreshCw, Sparkles, Trash2 } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { I18nDict } from "../../i18n";
 import { extractErrorMessage } from "../../services/tauriBridge";
 import type { MockExpectationRule } from "../../types/v050";
+import type { MockJsEvalResult } from "../../types/v060";
+import { evaluateMockScript } from "../../utils/mockScriptEval";
 import { KeyValueEditor } from "../KeyValueEditor";
 
 export interface MockExpectationsEditorProps {
@@ -14,17 +16,15 @@ export interface MockExpectationsEditorProps {
 
 const METHODS = ["ANY", "GET", "POST", "PUT", "PATCH", "DELETE"] as const;
 const TEMPLATE_TOKENS = [
-  "{{$uuid}}",
-  "{{$timestamp}}",
-  "{{req.method}}",
-  "{{req.path}}",
-  "{{req.query.id}}",
-  "{{req.header.x-request-id}}",
-  "{{req.body.name}}",
+  "{{$uuid}}", "{{$timestamp}}", "{{req.method}}", "{{req.path}}",
+  "{{req.query.id}}", "{{req.header.x-request-id}}", "{{req.body.name}}",
 ] as const;
-
+const SCRIPT_PREFIX = "/* @script */\n";
+const DEFAULT_SCRIPT = 'const name = req.query.name || "world";\nconsole.log("Mock hit:", req.method, req.path);\nres.status = 200;\nres.json({ ok: true, greeting: `Hello ${name}`, path: req.path });';
 const INP = "w-full px-2.5 py-1.5 text-xs font-mono rounded-md border border-slate-700 bg-slate-950 text-slate-100 outline-none focus:border-indigo-500";
 const tr = (dict: I18nDict, key: string, fb: string): string => (dict as Record<string, string>)[key] || fb;
+const isScriptMode = (tpl: string) => tpl.startsWith(SCRIPT_PREFIX);
+const stripScriptPrefix = (tpl: string) => (isScriptMode(tpl) ? tpl.slice(SCRIPT_PREFIX.length) : tpl);
 
 function createRule(existing: MockExpectationRule[]): MockExpectationRule {
   const maxPrio = existing.reduce((acc, r) => Math.max(acc, r.priority), 0);
@@ -47,18 +47,14 @@ function createRule(existing: MockExpectationRule[]): MockExpectationRule {
   };
 }
 
-export function MockExpectationsEditor({
-  dict, expectations, onChange, onSyncServer,
-}: MockExpectationsEditorProps) {
-  const sorted = useMemo(
-    () => [...expectations].sort((a, b) => b.priority - a.priority),
-    [expectations]
-  );
+export function MockExpectationsEditor({ dict, expectations, onChange, onSyncServer }: MockExpectationsEditorProps) {
+  const sorted = useMemo(() => [...expectations].sort((a, b) => b.priority - a.priority), [expectations]);
   const [selectedId, setSelectedId] = useState<string | null>(() => sorted[0]?.id ?? null);
   const [subTab, setSubTab] = useState<"matchers" | "response">("matchers");
   const [syncing, setSyncing] = useState(false);
   const [syncOk, setSyncOk] = useState(false);
   const [syncErr, setSyncErr] = useState<string | null>(null);
+  const [scriptPreview, setScriptPreview] = useState<MockJsEvalResult | null>(null);
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => () => { if (timerRef.current) clearTimeout(timerRef.current); }, []);
@@ -67,10 +63,8 @@ export function MockExpectationsEditor({
     setSelectedId(sorted[0]?.id ?? null);
   }, [expectations, selectedId, sorted]);
 
-  const selected = useMemo(
-    () => expectations.find((e) => e.id === selectedId) ?? sorted[0] ?? null,
-    [expectations, selectedId, sorted]
-  );
+  const selected = useMemo(() => expectations.find((e) => e.id === selectedId) ?? sorted[0] ?? null, [expectations, selectedId, sorted]);
+  const scriptActive = selected ? isScriptMode(selected.responseTemplate) : false;
 
   const patchSelected = (patch: Partial<MockExpectationRule>) => {
     if (!selected) return;
@@ -81,12 +75,13 @@ export function MockExpectationsEditor({
     const rule = createRule(expectations);
     onChange([rule, ...expectations]);
     setSelectedId(rule.id);
+    setScriptPreview(null);
   };
 
   const handleDelete = (id: string) => {
     const next = expectations.filter((r) => r.id !== id);
     onChange(next);
-    if (selectedId === id) setSelectedId(next[0]?.id ?? null);
+    if (selectedId === id) { setSelectedId(next[0]?.id ?? null); setScriptPreview(null); }
   };
 
   const handleMove = (id: string, dir: -1 | 1) => {
@@ -98,8 +93,7 @@ export function MockExpectationsEditor({
     if (!moved) return;
     reordered.splice(swapIdx, 0, moved);
     const topPrio = reordered.length * 10;
-    const withPriorities = reordered.map((r, i) => ({ ...r, priority: topPrio - i * 10 }));
-    onChange(withPriorities);
+    onChange(reordered.map((r, i) => ({ ...r, priority: topPrio - i * 10 })));
   };
 
   const handleSync = async () => {
@@ -119,9 +113,29 @@ export function MockExpectationsEditor({
     }
   };
 
-  const insertToken = (tok: string) => {
+  const switchResponseMode = (mode: "template" | "script") => {
     if (!selected) return;
-    patchSelected({ responseTemplate: `${selected.responseTemplate}${tok}` });
+    setScriptPreview(null);
+    if (mode === "script" && !isScriptMode(selected.responseTemplate)) {
+      const trimmed = selected.responseTemplate.trim();
+      const body = !trimmed || trimmed.startsWith("{") || trimmed.startsWith("[") ? DEFAULT_SCRIPT : trimmed;
+      patchSelected({ responseTemplate: `${SCRIPT_PREFIX}${body}` });
+    } else if (mode === "template" && isScriptMode(selected.responseTemplate)) {
+      patchSelected({ responseTemplate: stripScriptPrefix(selected.responseTemplate) });
+    }
+  };
+
+  const handleTestScript = () => {
+    if (!selected) return;
+    const query = Object.fromEntries(selected.queryMatchers.filter((q) => q.enabled && q.key.trim()).map((q) => [q.key.trim(), q.value]));
+    const headers = Object.fromEntries(selected.headerMatchers.filter((h) => h.enabled && h.key.trim()).map((h) => [h.key.trim(), h.value]));
+    const body = selected.bodyExpected ? JSON.stringify({ sample: selected.bodyExpected }) : "{}";
+    const res = evaluateMockScript(stripScriptPrefix(selected.responseTemplate), {
+      method: selected.method === "ANY" ? "GET" : selected.method,
+      path: selected.path || "/api/items",
+      query, headers, body,
+    });
+    setScriptPreview(res);
   };
 
   return (
@@ -151,17 +165,16 @@ export function MockExpectationsEditor({
             <div className="p-4 text-center text-slate-500">{tr(dict, "mockExpEmpty", "No expectations yet. Add one to match query, headers, or JSON body fields.")}</div>
           ) : (
             sorted.map((r, idx) => (
-              <div
-                key={r.id}
-                onClick={() => setSelectedId(r.id)}
-                className={`p-2 rounded-lg border cursor-pointer space-y-1 ${selected?.id === r.id ? "bg-indigo-950/70 border-indigo-500/50 text-slate-100" : "bg-slate-900/50 border-slate-800 text-slate-300 hover:border-slate-700"}`}
-              >
+              <div key={r.id} onClick={() => { setSelectedId(r.id); setScriptPreview(null); }} className={`p-2 rounded-lg border cursor-pointer space-y-1 ${selected?.id === r.id ? "bg-indigo-950/70 border-indigo-500/50 text-slate-100" : "bg-slate-900/50 border-slate-800 text-slate-300 hover:border-slate-700"}`}>
                 <div className="flex items-center justify-between gap-1">
                   <div className="flex items-center gap-1.5 min-w-0">
                     <input type="checkbox" checked={r.enabled} onClick={(e) => e.stopPropagation()} onChange={(e) => onChange(expectations.map((x) => (x.id === r.id ? { ...x, enabled: e.target.checked } : x)))} className="accent-indigo-500" />
                     <span className="font-semibold truncate">{r.name || r.path}</span>
                   </div>
-                  <span className="px-1.5 py-0.2 rounded bg-slate-950 border border-slate-700 font-mono text-[10px] text-indigo-300 shrink-0">P{r.priority}</span>
+                  <div className="flex items-center gap-1 shrink-0">
+                    {isScriptMode(r.responseTemplate) && <span className="px-1 rounded bg-violet-950 border border-violet-500/40 text-violet-300 font-mono text-[9px]">JS</span>}
+                    <span className="px-1.5 py-0.2 rounded bg-slate-950 border border-slate-700 font-mono text-[10px] text-indigo-300">P{r.priority}</span>
+                  </div>
                 </div>
                 <div className="flex items-center justify-between gap-1 font-mono text-[10px]">
                   <div className="flex items-center gap-1 min-w-0">
@@ -203,7 +216,7 @@ export function MockExpectationsEditor({
               </div>
 
               <div className="flex items-center gap-1 border-b border-slate-800 pb-1.5">
-                {([{ id: "matchers" as const, label: tr(dict, "mockExpMatchersTab", "Request Matchers") }, { id: "response" as const, label: tr(dict, "mockExpResponseTab", "Dynamic Response Template") }]).map((t) => (
+                {([{ id: "matchers" as const, label: tr(dict, "mockExpMatchersTab", "Request Matchers") }, { id: "response" as const, label: tr(dict, "mockExpResponseTab", "Dynamic Response") }]).map((t) => (
                   <button key={t.id} type="button" onClick={() => setSubTab(t.id)} className={`px-2.5 py-1 rounded text-[11px] font-medium cursor-pointer ${subTab === t.id ? "bg-indigo-950 text-indigo-300 border border-indigo-500/40" : "text-slate-400 hover:text-slate-100"}`}>{t.label}</button>
                 ))}
               </div>
@@ -229,17 +242,51 @@ export function MockExpectationsEditor({
                     <div className="text-[11px] font-semibold text-slate-400">{tr(dict, "mockExpRespHeaders", "Response Headers")}</div>
                     <KeyValueEditor items={selected.headers} onChange={(headers) => patchSelected({ headers })} keyPlaceholder="Content-Type" valuePlaceholder="application/json" addLabel={tr(dict, "mockExpAddRespHeader", "Add Header")} allowBulkEdit={false} />
                   </div>
-                  <div className="space-y-1.5">
-                    <div className="flex items-center justify-between gap-2 flex-wrap">
-                      <span className="text-[11px] font-semibold text-slate-400">{tr(dict, "mockExpTemplate", "Response Template")}</span>
+                  <div className="flex items-center justify-between gap-2 flex-wrap">
+                    <div className="inline-flex rounded-md border border-slate-700 bg-slate-950 p-0.5">
+                      <button type="button" onClick={() => switchResponseMode("template")} className={`px-2.5 py-1 rounded text-[11px] font-medium cursor-pointer ${!scriptActive ? "bg-indigo-500 text-white" : "text-slate-400 hover:text-slate-200"}`}>{tr(dict, "mockExpStaticMode", "Static Template")}</button>
+                      <button type="button" onClick={() => switchResponseMode("script")} className={`px-2.5 py-1 rounded text-[11px] font-medium inline-flex items-center gap-1 cursor-pointer ${scriptActive ? "bg-violet-600 text-white" : "text-slate-400 hover:text-slate-200"}`}><Code2 className="w-3 h-3" /><span>{tr(dict, "mockExpScriptMode", "JS Dynamic Script")}</span></button>
+                    </div>
+                    {scriptActive && (
+                      <button type="button" onClick={handleTestScript} className="px-2.5 py-1 rounded-md border border-emerald-500/50 bg-emerald-950/60 text-emerald-300 hover:bg-emerald-600 hover:text-white font-semibold inline-flex items-center gap-1 cursor-pointer">
+                        <Play className="w-3 h-3" /><span>{tr(dict, "mockExpTestScript", "Test Script")}</span>
+                      </button>
+                    )}
+                  </div>
+                  {!scriptActive ? (
+                    <div className="space-y-1.5">
                       <div className="flex items-center gap-1 flex-wrap">
                         {TEMPLATE_TOKENS.map((tok) => (
-                          <button key={tok} type="button" onClick={() => insertToken(tok)} className="px-1.5 py-0.5 rounded bg-slate-950 border border-slate-800 hover:border-indigo-500/60 font-mono text-[10px] text-indigo-300 cursor-pointer">{tok}</button>
+                          <button key={tok} type="button" onClick={() => patchSelected({ responseTemplate: `${selected.responseTemplate}${tok}` })} className="px-1.5 py-0.5 rounded bg-slate-950 border border-slate-800 hover:border-indigo-500/60 font-mono text-[10px] text-indigo-300 cursor-pointer">{tok}</button>
                         ))}
                       </div>
+                      <textarea rows={8} value={selected.responseTemplate} onChange={(e) => patchSelected({ responseTemplate: e.target.value })} className={`${INP} resize-y`} />
                     </div>
-                    <textarea rows={8} value={selected.responseTemplate} onChange={(e) => patchSelected({ responseTemplate: e.target.value })} className={`${INP} resize-y`} />
-                  </div>
+                  ) : (
+                    <div className="space-y-2">
+                      <div className="px-2.5 py-1 rounded border border-slate-800 bg-slate-950/70 font-mono text-[10px] text-slate-400">
+                        API: <span className="text-indigo-300">req.method/path/query/headers/body</span> · <span className="text-emerald-300">res.status/headers/body/delayMs/json(obj)</span> · <span className="text-amber-300">console.log(...)</span>
+                      </div>
+                      <textarea rows={7} spellCheck={false} value={stripScriptPrefix(selected.responseTemplate)} onChange={(e) => patchSelected({ responseTemplate: `${SCRIPT_PREFIX}${e.target.value}` })} className={`${INP} resize-y`} />
+                      {scriptPreview && (
+                        <div className="rounded-lg border border-slate-800 bg-slate-950 p-2.5 space-y-1.5 font-mono text-[11px]">
+                          <div className="flex items-center gap-2 flex-wrap">
+                            <span className={`px-1.5 py-0.5 rounded font-semibold ${scriptPreview.ok ? "bg-emerald-950 text-emerald-300 border border-emerald-500/40" : "bg-rose-950 text-rose-300 border border-rose-500/40"}`}>
+                              {scriptPreview.ok ? `HTTP ${scriptPreview.status}` : tr(dict, "failed", "Error")}
+                            </span>
+                            {scriptPreview.delayMs > 0 && <span className="text-slate-400">delay {scriptPreview.delayMs}ms</span>}
+                          </div>
+                          {scriptPreview.error && <div className="text-rose-300 break-all">{scriptPreview.error}</div>}
+                          <pre className="p-2 rounded bg-slate-900 text-emerald-300 overflow-auto max-h-36 whitespace-pre-wrap break-all">{scriptPreview.body || "(empty body)"}</pre>
+                          {scriptPreview.logs.length > 0 && (
+                            <div className="pt-1 border-t border-slate-800 space-y-0.5 text-[10px] text-amber-300">
+                              {scriptPreview.logs.map((line, i) => <div key={i}>▸ {line}</div>)}
+                            </div>
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  )}
                 </div>
               )}
             </>

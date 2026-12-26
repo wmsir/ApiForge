@@ -1,8 +1,13 @@
+#[path = "db_sqlite_join.rs"]
+mod db_sqlite_join;
+
 use std::cmp::Ordering;
+use std::collections::HashMap;
 
 use serde_json::{Map, Value};
 
 use crate::error::ApiForgeError;
+use db_sqlite_join::{dedup_rows, eval_group_by, execute_join, parse_group_by_cols, parse_join_spec, sort_rows_by_order};
 
 #[derive(Clone, Debug, PartialEq)]
 enum Tok { Ident(String), Str(String), Num(String), Op(String), Star, Comma, LParen, RParen, Dot }
@@ -68,14 +73,23 @@ fn find_kw(toks: &[Tok], start: usize, kw: &str) -> Option<usize> {
 }
 
 fn lookup_col<'a>(row: &'a Map<String, Value>, name: &str) -> &'a Value {
-    row.get(name).or_else(|| row.iter().find(|(k, _)| k.eq_ignore_ascii_case(name)).map(|(_, v)| v)).unwrap_or(&Value::Null)
+    if let Some(v) = row.get(name).or_else(|| row.iter().find(|(k, _)| k.eq_ignore_ascii_case(name)).map(|(_, v)| v)) {
+        return v;
+    }
+    if let Some((_, bare)) = name.rsplit_once('.') {
+        if let Some(v) = row.get(bare).or_else(|| row.iter().find(|(k, _)| k.eq_ignore_ascii_case(bare)).map(|(_, v)| v)) {
+            return v;
+        }
+    }
+    &Value::Null
 }
 
 fn parse_col_name(toks: &[Tok], p: &mut usize) -> Option<String> {
     let Tok::Ident(mut name) = toks.get(*p)?.clone() else { return None; };
     *p += 1;
     if let (Some(Tok::Dot), Some(Tok::Ident(sub))) = (toks.get(*p), toks.get(*p + 1)) {
-        name = sub.clone(); *p += 2;
+        name = format!("{name}.{sub}");
+        *p += 2;
     }
     Some(name)
 }
@@ -111,6 +125,13 @@ fn eval_operand(toks: &[Tok], p: &mut usize, row: &Map<String, Value>) -> Option
         Tok::Ident(s) if s.eq_ignore_ascii_case("NULL") => { *p += 1; Some(Value::Null) }
         Tok::Ident(s) if s.eq_ignore_ascii_case("TRUE") => { *p += 1; Some(Value::Bool(true)) }
         Tok::Ident(s) if s.eq_ignore_ascii_case("FALSE") => { *p += 1; Some(Value::Bool(false)) }
+        Tok::Ident(fn_name) if matches!(toks.get(*p + 1), Some(Tok::LParen)) => {
+            let up = fn_name.to_ascii_uppercase();
+            *p += 2;
+            let arg = if matches!(toks.get(*p), Some(Tok::Star)) { *p += 1; "*".to_string() } else { parse_col_name(toks, p).unwrap_or_default() };
+            if matches!(toks.get(*p), Some(Tok::RParen)) { *p += 1; }
+            Some(lookup_col(row, &format!("{up}({arg})")).clone())
+        }
         Tok::Ident(_) => parse_col_name(toks, p).map(|c| lookup_col(row, &c).clone()),
         _ => None,
     }
@@ -186,7 +207,8 @@ fn parse_select_items(slice: &[Tok]) -> Vec<SelectItem> {
                 let alias = parse_opt_alias(slice, &mut p).unwrap_or_else(|| format!("{up}({})", arg.as_deref().unwrap_or("*")));
                 items.push(SelectItem::Agg(up, arg, alias));
             } else if let Some(col) = parse_col_name(slice, &mut p) {
-                let alias = parse_opt_alias(slice, &mut p).unwrap_or_else(|| col.clone());
+                let default_alias = col.rsplit('.').next().unwrap_or(&col).to_string();
+                let alias = parse_opt_alias(slice, &mut p).unwrap_or(default_alias);
                 items.push(SelectItem::Col(col, alias));
             } else { p += 1; }
         } else { p += 1; }
@@ -218,15 +240,34 @@ fn eval_agg(func: &str, col: Option<&str>, rows: &[Value]) -> Value {
     }
 }
 
-/// Evaluates projection, `WHERE`, aggregates, `ORDER BY`, and `LIMIT`/`OFFSET` over decoded rows.
-pub fn eval_sqlite_sql(sql: &str, all_cols: &[String], mut rows: Vec<Value>, max_rows: usize) -> Result<(Vec<String>, Vec<Value>), ApiForgeError> {
+/// Evaluates projection, `DISTINCT`, `JOIN`, `WHERE`, `GROUP BY`/`HAVING`, aggregates, `ORDER BY`, and `LIMIT`/`OFFSET`.
+pub fn eval_sqlite_sql_with_tables(
+    sql: &str,
+    primary_table: &str,
+    all_cols: &[String],
+    mut rows: Vec<Value>,
+    other_tables: &HashMap<String, (Vec<String>, Vec<Value>)>,
+    max_rows: usize,
+) -> Result<(Vec<String>, Vec<Value>), ApiForgeError> {
     let toks = tokenize(sql)?;
     if !is_kw(toks.first(), "SELECT") { return Ok((all_cols.to_vec(), rows.into_iter().take(max_rows).collect())); }
     let Some(from_idx) = find_kw(&toks, 1, "FROM") else { return Ok((all_cols.to_vec(), rows.into_iter().take(max_rows).collect())); };
-    let select_items = parse_select_items(&toks[1..from_idx]);
-    let (where_idx, order_idx, limit_idx) = (find_kw(&toks, from_idx + 1, "WHERE"), find_kw(&toks, from_idx + 1, "ORDER"), find_kw(&toks, from_idx + 1, "LIMIT"));
-    if let Some(wi) = where_idx {
-        let wtoks = &toks[wi + 1..order_idx.or(limit_idx).unwrap_or(toks.len())];
+    let distinct = is_kw(toks.get(1), "DISTINCT");
+    let select_items = parse_select_items(&toks[if distinct { 2 } else { 1 }..from_idx]);
+    let mut active_cols = all_cols.to_vec();
+    if let Some(jspec) = parse_join_spec(&toks, from_idx, primary_table) {
+        let (jcols, jrows) = execute_join(&jspec, primary_table, &active_cols, rows, other_tables, 10_000)?;
+        active_cols = jcols;
+        rows = jrows;
+    }
+    let group_info = parse_group_by_cols(&toks, from_idx);
+    let group_idx = group_info.as_ref().map(|(_, gi)| *gi);
+    let having_idx = find_kw(&toks, from_idx + 1, "HAVING");
+    let order_idx = find_kw(&toks, from_idx + 1, "ORDER");
+    let limit_idx = find_kw(&toks, from_idx + 1, "LIMIT");
+    if let Some(wi) = find_kw(&toks, from_idx + 1, "WHERE") {
+        let wend = group_idx.or(having_idx).or(order_idx).or(limit_idx).unwrap_or(toks.len());
+        let wtoks = &toks[wi + 1..wend];
         let mut kept = Vec::with_capacity(rows.len());
         for row in rows {
             if let Some(map) = row.as_object() { let mut wp = 0; if eval_or(wtoks, &mut wp, map)? { kept.push(row); } }
@@ -234,7 +275,12 @@ pub fn eval_sqlite_sql(sql: &str, all_cols: &[String], mut rows: Vec<Value>, max
         rows = kept;
     }
 
-    let (out_cols, mut out_rows) = if select_items.iter().any(|it| matches!(it, SelectItem::Agg(..))) {
+    let (out_cols, mut out_rows) = if let Some((gcols, _)) = group_info {
+        let htoks = having_idx.map(|hi| &toks[hi + 1..order_idx.or(limit_idx).unwrap_or(toks.len())]);
+        let (cols, mut grouped) = eval_group_by(&gcols, &select_items, rows, htoks)?;
+        sort_rows_by_order(&toks, order_idx, limit_idx, &mut grouped);
+        (cols, grouped)
+    } else if select_items.iter().any(|it| matches!(it, SelectItem::Agg(..))) {
         let (mut cols, mut map) = (Vec::new(), Map::new());
         for it in &select_items {
             match it {
@@ -245,35 +291,16 @@ pub fn eval_sqlite_sql(sql: &str, all_cols: &[String], mut rows: Vec<Value>, max
         }
         (cols, vec![Value::Object(map)])
     } else {
-        let mut order_keys = Vec::new();
-        if let Some(oi) = order_idx {
-            let (mut op, oend) = (if is_kw(toks.get(oi + 1), "BY") { oi + 2 } else { oi + 1 }, limit_idx.unwrap_or(toks.len()));
-            while op < oend {
-                if let Some(col) = parse_col_name(&toks, &mut op) {
-                    let desc = if is_kw(toks.get(op), "DESC") { op += 1; true } else { if is_kw(toks.get(op), "ASC") { op += 1; } false };
-                    order_keys.push((col, desc));
-                } else { op += 1; }
-                if matches!(toks.get(op), Some(Tok::Comma)) { op += 1; }
-            }
-        }
-        if !order_keys.is_empty() {
-            rows.sort_by(|a, b| {
-                for (k, desc) in &order_keys {
-                    let ord = cmp_values(a.as_object().map_or(&Value::Null, |m| lookup_col(m, k)), b.as_object().map_or(&Value::Null, |m| lookup_col(m, k)));
-                    if ord != Ordering::Equal { return if *desc { ord.reverse() } else { ord }; }
-                }
-                Ordering::Equal
-            });
-        }
+        sort_rows_by_order(&toks, order_idx, limit_idx, &mut rows);
         let mut cols = Vec::new();
-        for it in &select_items { match it { SelectItem::All => cols.extend(all_cols.iter().cloned()), SelectItem::Col(_, a) => cols.push(a.clone()), SelectItem::Agg(..) => {} } }
-        if cols.is_empty() { cols = all_cols.to_vec(); }
+        for it in &select_items { match it { SelectItem::All => cols.extend(active_cols.iter().cloned()), SelectItem::Col(_, a) => cols.push(a.clone()), SelectItem::Agg(..) => {} } }
+        if cols.is_empty() { cols = active_cols.clone(); }
         let projected = if select_items.is_empty() || (select_items.len() == 1 && matches!(select_items[0], SelectItem::All)) { rows } else {
             rows.into_iter().map(|r| {
                 let mut m = Map::new();
                 if let Some(src) = r.as_object() {
                     for it in &select_items {
-                        match it { SelectItem::All => for c in all_cols { m.insert(c.clone(), lookup_col(src, c).clone()); }, SelectItem::Col(c, a) => { m.insert(a.clone(), lookup_col(src, c).clone()); }, SelectItem::Agg(..) => {} }
+                        match it { SelectItem::All => for c in &active_cols { m.insert(c.clone(), lookup_col(src, c).clone()); }, SelectItem::Col(c, a) => { m.insert(a.clone(), lookup_col(src, c).clone()); }, SelectItem::Agg(..) => {} }
                     }
                 }
                 Value::Object(m)
@@ -281,6 +308,7 @@ pub fn eval_sqlite_sql(sql: &str, all_cols: &[String], mut rows: Vec<Value>, max
         };
         (cols, projected)
     };
+    if distinct { out_rows = dedup_rows(out_rows); }
 
     let (mut limit, mut offset) = (max_rows, 0usize);
     if let Some(Tok::Num(n)) = limit_idx.and_then(|li| toks.get(li + 1)) {
@@ -298,6 +326,11 @@ pub fn eval_sqlite_sql(sql: &str, all_cols: &[String], mut rows: Vec<Value>, max
     }
     out_rows = out_rows.into_iter().skip(offset).take(limit).collect();
     Ok((out_cols, out_rows))
+}
+
+/// Evaluates single-table SQL over decoded rows.
+pub fn eval_sqlite_sql(sql: &str, all_cols: &[String], rows: Vec<Value>, max_rows: usize) -> Result<(Vec<String>, Vec<Value>), ApiForgeError> {
+    eval_sqlite_sql_with_tables(sql, "", all_cols, rows, &HashMap::new(), max_rows)
 }
 
 #[cfg(test)]

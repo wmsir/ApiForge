@@ -2,12 +2,14 @@ import {
   AppWindow, Check, Compass, FileUp, FolderTree, Globe, Layers, Loader2,
   Play, Smartphone, Terminal, Upload, X,
 } from "lucide-react";
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { I18nDict } from "../../i18n";
 import { extractErrorMessage } from "../../services/tauriBridge";
 import { captureImportSession, launchIsolatedProxyBrowser } from "../../services/v050Bridge";
+import { captureImportBinary, proxyProcessIcons } from "../../services/v060Bridge";
 import type { ProxyTrafficEntry } from "../../types/api";
 import type { BrowserLaunchResult } from "../../types/v050";
+import type { ProcessIconInfo } from "../../types/v060";
 
 export interface ProxyCaptureFilter {
   kind: "all" | "app" | "domain";
@@ -63,6 +65,7 @@ export function ProxyCaptureTree({
   const [importBusy, setImportBusy] = useState(false);
   const [importNotice, setImportNotice] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [iconMap, setIconMap] = useState<Record<string, ProcessIconInfo>>({});
   const fileRef = useRef<HTMLInputElement>(null);
 
   const appGroups = useMemo(() => {
@@ -73,6 +76,21 @@ export function ProxyCaptureTree({
     }
     return Array.from(counts.entries()).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
   }, [entries, dict]);
+
+  const appNamesKey = useMemo(() => appGroups.map(([name]) => name).join("\u0000"), [appGroups]);
+
+  useEffect(() => {
+    const names = appNamesKey ? appNamesKey.split("\u0000") : [];
+    if (names.length === 0) return;
+    let alive = true;
+    void proxyProcessIcons(names).then((items) => {
+      if (!alive) return;
+      const next: Record<string, ProcessIconInfo> = {};
+      for (const item of items) next[item.processName] = item;
+      setIconMap((prev) => ({ ...prev, ...next }));
+    }).catch(() => undefined);
+    return () => { alive = false; };
+  }, [appNamesKey]);
 
   const domainGroups = useMemo(() => {
     const map = new Map<string, { count: number; paths: Set<string> }>();
@@ -108,6 +126,46 @@ export function ProxyCaptureTree({
     }
   };
 
+  const runBinaryImport = async (file: File, fmt = importFormat) => {
+    if (importBusy) return;
+    setImportBusy(true);
+    setErrorMsg(null);
+    setImportNotice(null);
+    try {
+      const b64 = await new Promise<string>((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => {
+          const dataUrl = typeof reader.result === "string" ? reader.result : "";
+          const comma = dataUrl.indexOf(",");
+          resolve(comma >= 0 ? dataUrl.slice(comma + 1) : dataUrl);
+        };
+        reader.onerror = () => reject(new Error("Failed to read binary capture file"));
+        reader.readAsDataURL(file);
+      });
+      const res = await captureImportBinary(fmt, file.name, b64);
+      if (res.entries.length > 0) {
+        onImportEntries(res.entries);
+        setImportNotice(`${res.importedCount} (${res.detectedFormat})`);
+        setImportText("");
+        setShowImport(false);
+      } else {
+        setErrorMsg(res.warnings[0] || tr(dict, "proxyImportEmpty", "No traffic entries found in session."));
+      }
+    } catch (err) {
+      setErrorMsg(extractErrorMessage(err));
+    } finally {
+      setImportBusy(false);
+    }
+  };
+
+  const handleFilePick = (file: File) => {
+    const lower = file.name.toLowerCase();
+    if (lower.endsWith(".saz") || lower.endsWith(".chls")) {
+      void runBinaryImport(file, importFormat);
+    } else {
+      void file.text().then((txt) => runImport(txt, importFormat));
+    }
+  };
   const runImport = async (raw: string, fmt = importFormat) => {
     if (!raw.trim() || importBusy) return;
     setImportBusy(true);
@@ -190,11 +248,17 @@ export function ProxyCaptureTree({
           ) : (
             appGroups.map(([name, count]) => {
               const Icon = appCategoryIcon(name);
+              const meta = iconMap[name];
               const active = selectedFilter.kind === "app" && selectedFilter.value === name;
+              const tooltip = meta?.executablePath ? `${meta.displayName || name} — ${meta.executablePath}` : (meta?.displayName || name);
               return (
-                <button key={name} type="button" onClick={() => onSelectFilter({ kind: "app", value: name })} className={`w-full px-2 py-1.5 rounded-md flex items-center gap-1.5 text-left cursor-pointer ${active ? "bg-indigo-950 text-indigo-200 border border-indigo-500/40 font-semibold" : "text-slate-300 hover:bg-slate-900 border border-transparent"}`}>
-                  <Icon className="w-3.5 h-3.5 text-sky-400 shrink-0" />
-                  <span className="truncate flex-1 font-mono text-[11px]">{name}</span>
+                <button key={name} type="button" title={tooltip} onClick={() => onSelectFilter({ kind: "app", value: name })} className={`w-full px-2 py-1.5 rounded-md flex items-center gap-1.5 text-left cursor-pointer ${active ? "bg-indigo-950 text-indigo-200 border border-indigo-500/40 font-semibold" : "text-slate-300 hover:bg-slate-900 border border-transparent"}`}>
+                  {meta?.badgeSvgDataUri ? (
+                    <img src={meta.badgeSvgDataUri} alt={meta.displayName || name} className="w-4 h-4 rounded shrink-0" />
+                  ) : (
+                    <Icon className="w-3.5 h-3.5 text-sky-400 shrink-0" />
+                  )}
+                  <span className="truncate flex-1 font-mono text-[11px]">{meta?.displayName || name}</span>
                   <span className="px-1.5 py-0.2 rounded bg-slate-900 font-mono text-[10px] text-slate-400">{count}</span>
                 </button>
               );
@@ -233,7 +297,7 @@ export function ProxyCaptureTree({
                     <button key={f} type="button" onClick={() => setImportFormat(f)} className={`px-2 py-1 rounded border font-mono uppercase text-[10px] cursor-pointer ${importFormat === f ? "bg-indigo-500 text-white border-indigo-500" : "bg-slate-950 text-slate-400 border-slate-700 hover:text-slate-200"}`}>{f}</button>
                   ))}
                 </div>
-                <input ref={fileRef} type="file" accept=".har,.chlsj,.xml,.json,.txt" className="hidden" onChange={(e) => { const f = e.target.files?.[0]; if (f) void f.text().then((txt) => runImport(txt, importFormat)); e.target.value = ""; }} />
+                <input ref={fileRef} type="file" accept=".har,.json,.chlsj,.chls,.saz,.xml,.txt" className="hidden" onChange={(e) => { const f = e.target.files?.[0]; if (f) handleFilePick(f); e.target.value = ""; }} />
                 <button type="button" disabled={importBusy} onClick={() => fileRef.current?.click()} className="px-2.5 py-1 rounded border border-indigo-500/40 bg-indigo-950 text-indigo-300 hover:bg-indigo-500 hover:text-white inline-flex items-center gap-1 cursor-pointer">
                   <Upload className="w-3.5 h-3.5" /><span>{tr(dict, "proxyImportPickFile", "Choose File")}</span>
                 </button>

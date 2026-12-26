@@ -1,9 +1,11 @@
 import { dbExecuteQuery } from "../services/protocolBridge";
 import { sendHttpRequest } from "../services/tauriBridge";
+import { extProgramRun } from "../services/v060Bridge";
 import type {
   BodyConfig, DbQueryRequest, DbQueryResponse, EnvVariable, HttpRequestSpec,
   HttpResponseData, KeyValueItem, ScriptLogEntry, ScriptTestResult,
 } from "../types/api";
+import type { ExternalProgramRequest, ExternalProgramResponse } from "../types/v060";
 import { interpolateTemplate, redactSecrets } from "./interpolation";
 import { createExpect } from "./scriptExpect";
 import { createScriptRequire } from "./scriptModules";
@@ -32,6 +34,7 @@ export interface AsyncScriptOptions {
   cookies?: Array<{ name: string; value: string; domain?: string; path?: string }>;
   sendRequest?: (request: HttpRequestSpec, envVariables: EnvVariable[]) => Promise<HttpResponseData>;
   dbQuery?: (req: DbQueryRequest) => Promise<DbQueryResponse>;
+  extProgramRun?: (req: ExternalProgramRequest) => Promise<ExternalProgramResponse>;
 }
 
 type AsyncFnCtor = new (...args: string[]) => (...args: unknown[]) => Promise<unknown>;
@@ -264,6 +267,19 @@ async function runScriptCore(
           password: req.password ? interpolateTemplate(req.password, vars) : req.password,
           database: req.database ? interpolateTemplate(req.database, vars) : req.database,
           command: interpolateTemplate(req.command, vars),
+        });
+      },
+    },
+    external: {
+      run: (runtime: string, scriptPath: string, stdinJson?: unknown, args?: string[]): Promise<ExternalProgramResponse> => {
+        const vars = currentMergedVars();
+        const stdinStr = stdinJson === undefined ? undefined
+          : typeof stdinJson === "string" ? stdinJson : JSON.stringify(stdinJson);
+        return (opts.extProgramRun ?? extProgramRun)({
+          runtime: String(runtime || "python"),
+          scriptPath: interpolateTemplate(String(scriptPath || ""), vars),
+          ...(stdinStr !== undefined ? { stdinJson: stdinStr } : {}),
+          ...(Array.isArray(args) ? { args: args.map((a) => interpolateTemplate(String(a), vars)) } : {}),
         });
       },
     },

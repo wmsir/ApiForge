@@ -1,5 +1,5 @@
 import {
-  ArrowDownToLine, ArrowUpFromLine, Check, Copy, GitMerge, History, KeyRound,
+  ArrowDownToLine, ArrowUpFromLine, Building2, Check, Copy, GitMerge, History, KeyRound,
   Loader2, Lock, Play, Plus, Radio, RefreshCw, Server, Shield, Square, Trash2, Users, X,
 } from "lucide-react";
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
@@ -14,6 +14,7 @@ import type { CollectionFile, MockRule } from "../../types/api";
 import type { TeamHubStatus, TeamHubSyncResult, TeamRole } from "../../types/v040";
 import type { TeamHubRevision } from "../../types/v050";
 import { generateInteractiveHtmlDoc } from "../../utils/htmlDocExport";
+import { TeamHubEnterpriseTab } from "./TeamHubEnterpriseTab";
 
 export interface TeamHubModalProps {
   dict: I18nDict;
@@ -49,7 +50,7 @@ function mergeCollections(local: CollectionFile[], remote: CollectionFile[]): Co
 
 export function TeamHubModal({ dict, collections, mockRules, onCollectionsSynced, onNotify, onClose }: TeamHubModalProps) {
   const titleId = useId();
-  const [tab, setTab] = useState<"host" | "connect" | "history">("host");
+  const [tab, setTab] = useState<"host" | "connect" | "history" | "enterprise">("host");
   const [status, setStatus] = useState<TeamHubStatus | null>(null);
   const [port, setPort] = useState(18880);
   const [useTls, setUseTls] = useState(false);
@@ -223,6 +224,7 @@ export function TeamHubModal({ dict, collections, mockRules, onCollectionsSynced
             { id: "host" as const, label: tr(dict, "teamHubTabHost", "Host Server"), icon: Server },
             { id: "connect" as const, label: tr(dict, "teamHubTabConnect", "Connect Teammate"), icon: Shield },
             { id: "history" as const, label: `${tr(dict, "teamHubTabHistory", "Revision History")}${revisions.length > 0 ? ` (${revisions.length})` : ""}`, icon: History },
+            { id: "enterprise" as const, label: tr(dict, "teamHubTabEnterprise", "Enterprise"), icon: Building2 },
           ]).map((t) => {
             const Icon = t.icon;
             return <button key={t.id} type="button" role="tab" aria-selected={tab === t.id} onClick={() => setTab(t.id)} className={`px-3 py-1.5 rounded-t-md border-b-2 inline-flex items-center gap-1.5 font-semibold cursor-pointer ${tab === t.id ? "border-indigo-500 text-indigo-300 bg-slate-900" : "border-transparent text-slate-400 hover:text-slate-200"}`}><Icon className="w-3.5 h-3.5" /><span>{t.label}</span></button>;
@@ -330,6 +332,9 @@ export function TeamHubModal({ dict, collections, mockRules, onCollectionsSynced
                 </div>
               )}
             </div>
+          )}
+          {tab === "enterprise" && (
+            <TeamHubEnterpriseTab dict={dict} hubUrl={effectiveHubUrl} token={effectiveToken} activeCol={activeCol} onTokenIssued={(tok, url) => { setRemoteToken(tok); if (url) setRemoteUrl(url); }} onNotify={onNotify} />
           )}
         </div>
       </div>

@@ -8,6 +8,7 @@ import {
   autoArrangeFreePositions, connectDagBranchEdge, disconnectDagBranchEdge, updateNodeCanvasPos,
   type FreeFlowNode,
 } from "../../utils/freeDagEngine";
+import { DagEdgeEditPopover } from "./DagEdgeEditPopover";
 
 export interface FreeDagCanvasViewProps {
   dict: I18nDict;
@@ -18,16 +19,13 @@ export interface FreeDagCanvasViewProps {
   onNodesChange: (next: FlowNode[]) => void;
 }
 
-const NODE_W = 196;
-const NODE_H = 68;
-const MAX_HIST = 40;
-const MINI_W = 176;
-const MINI_H = 104;
+interface EditingEdgeState { fromId: string; toId: string; branch: DagBranchKind; varMapping: Record<string, string>; }
+
+const NODE_W = 196, NODE_H = 68, MAX_HIST = 40, MINI_W = 176, MINI_H = 104;
 const tr = (dict: I18nDict, key: string, fb: string): string => (dict as Record<string, string>)[key] || fb;
 const TYPE_COLOR: Record<FlowNodeType, string> = {
   request: "var(--color-indigo-500)", condition: "var(--color-amber-500)", loop: "var(--color-sky-500)",
-  delay: "var(--color-slate-500)", db_query: "var(--color-emerald-500)", script: "var(--color-violet-400)",
-  parallel: "var(--color-rose-500)",
+  delay: "var(--color-slate-500)", db_query: "var(--color-emerald-500)", script: "var(--color-violet-400)", parallel: "var(--color-rose-500)",
 };
 const clip = (s: string, n: number) => (s.length > n ? `${s.slice(0, n - 1)}…` : s);
 const portOutY = (t: FlowNodeType, b: DagBranchKind) => (t === "condition" && b === "true" ? NODE_H * 0.3 : t === "condition" && b === "false" ? NODE_H * 0.72 : NODE_H / 2);
@@ -45,6 +43,8 @@ export function FreeDagCanvasView({ dict, nodes, selectedNodeId, stepOutcomes, o
   const [multiIds, setMultiIds] = useState<string[]>(() => (selectedNodeId ? [selectedNodeId] : []));
   const [history, setHistory] = useState<{ past: FlowNode[][]; future: FlowNode[][] }>({ past: [], future: [] });
   const [wireLine, setWireLine] = useState<{ fromId: string; branch: DagBranchKind; x1: number; y1: number; x2: number; y2: number } | null>(null);
+  const [marquee, setMarquee] = useState<{ x1: number; y1: number; x2: number; y2: number } | null>(null);
+  const [editingEdge, setEditingEdge] = useState<EditingEdgeState | null>(null);
   const canvasRef = useRef<HTMLDivElement | null>(null);
   const panRef = useRef({ active: false, sx: 0, sy: 0, bx: 0, by: 0 });
   const moveRef = useRef<{ sx: number; sy: number; origins: Map<string, { x: number; y: number }>; snap: FlowNode[]; moved: boolean } | null>(null);
@@ -60,25 +60,19 @@ export function FreeDagCanvasView({ dict, nodes, selectedNodeId, stepOutcomes, o
     return () => ro.disconnect();
   }, []);
 
-  const positioned = useMemo<FreeFlowNode[]>(() => {
-    const missing = nodes.some((n) => !(n as FreeFlowNode).canvasPos);
-    return missing ? autoArrangeFreePositions(nodes as FreeFlowNode[]) : (nodes as FreeFlowNode[]);
-  }, [nodes]);
-
+  const positioned = useMemo<FreeFlowNode[]>(() => (nodes.some((n) => !(n as FreeFlowNode).canvasPos) ? autoArrangeFreePositions(nodes as FreeFlowNode[]) : (nodes as FreeFlowNode[])), [nodes]);
   const activeSet = useMemo(() => {
     const valid = new Set(positioned.map((n) => n.id));
     const s = new Set<string>(multiIds.filter((id) => valid.has(id)));
     if (s.size === 0 && selectedNodeId && valid.has(selectedNodeId)) s.add(selectedNodeId);
     return s;
   }, [multiIds, selectedNodeId, positioned]);
-
   const nodeMap = useMemo(() => new Map(positioned.map((n) => [n.id, n])), [positioned]);
   const posById = useMemo(() => {
     const m = new Map<string, { x: number; y: number }>();
     positioned.forEach((n, idx) => m.set(n.id, n.canvasPos ?? { x: 40 + (idx % 3) * 240, y: 40 + Math.floor(idx / 3) * 120 }));
     return m;
   }, [positioned]);
-
   const statusById = useMemo(() => {
     const m = new Map<string, "passed" | "failed">();
     for (const s of stepOutcomes) {
@@ -89,10 +83,10 @@ export function FreeDagCanvasView({ dict, nodes, selectedNodeId, stepOutcomes, o
   }, [stepOutcomes]);
 
   const edges = useMemo(() => {
-    const list: { fromId: string; toId: string; branch: DagBranchKind; custom: boolean }[] = [];
+    const list: { fromId: string; toId: string; branch: DagBranchKind; custom: boolean; varMapping: Record<string, string> }[] = [];
     const hasCustom = positioned.some((n) => (n.branchEdges?.length ?? 0) > 0 || (n.nextNodeIds?.length ?? 0) > 0);
     if (!hasCustom) {
-      for (let i = 0; i + 1 < positioned.length; i += 1) list.push({ fromId: positioned[i]!.id, toId: positioned[i + 1]!.id, branch: "next", custom: false });
+      for (let i = 0; i + 1 < positioned.length; i += 1) list.push({ fromId: positioned[i]!.id, toId: positioned[i + 1]!.id, branch: "next", custom: false, varMapping: {} });
       return list;
     }
     for (const n of positioned) {
@@ -100,12 +94,10 @@ export function FreeDagCanvasView({ dict, nodes, selectedNodeId, stepOutcomes, o
       for (const e of n.branchEdges ?? []) {
         if (!posById.has(e.toId) || seen.has(`${e.toId}:${e.branch}`)) continue;
         seen.add(`${e.toId}:${e.branch}`);
-        list.push({ fromId: n.id, toId: e.toId, branch: e.branch, custom: true });
+        list.push({ fromId: n.id, toId: e.toId, branch: e.branch, custom: true, varMapping: e.varMapping ?? {} });
       }
       for (const toId of n.nextNodeIds ?? []) {
-        if (posById.has(toId) && !(n.branchEdges ?? []).some((e) => e.toId === toId)) {
-          list.push({ fromId: n.id, toId, branch: "next", custom: true });
-        }
+        if (posById.has(toId) && !(n.branchEdges ?? []).some((e) => e.toId === toId)) list.push({ fromId: n.id, toId, branch: "next", custom: true, varMapping: {} });
       }
     }
     return list;
@@ -141,18 +133,24 @@ export function FreeDagCanvasView({ dict, nodes, selectedNodeId, stepOutcomes, o
   };
 
   const onCanvasDown = (e: ReactPointerEvent<HTMLDivElement>) => {
-    if (e.button !== 0 || (e.target as Element).closest("[data-free-node],[data-minimap]")) return;
+    if (e.button !== 0 || (e.target as Element).closest("[data-free-node],[data-minimap],[data-edge-popover],[data-dag-edge]")) return;
     e.currentTarget.setPointerCapture(e.pointerId);
-    if (!e.shiftKey) setMultiIds([]);
+    setEditingEdge(null);
+    if (e.shiftKey) {
+      const pt = toSvg(e.clientX, e.clientY);
+      setMarquee({ x1: pt.x, y1: pt.y, x2: pt.x, y2: pt.y });
+      return;
+    }
+    setMultiIds([]);
     panRef.current = { active: true, sx: e.clientX, sy: e.clientY, bx: pan.x, by: pan.y };
   };
 
   const onCanvasMove = (e: ReactPointerEvent<HTMLDivElement>) => {
     if (wireLine) { const pt = toSvg(e.clientX, e.clientY); setWireLine({ ...wireLine, x2: pt.x, y2: pt.y }); return; }
+    if (marquee) { const pt = toSvg(e.clientX, e.clientY); setMarquee((m) => (m ? { ...m, x2: pt.x, y2: pt.y } : null)); return; }
     if (moveRef.current) {
       const mv = moveRef.current;
-      const dx = (e.clientX - mv.sx) / zoom;
-      const dy = (e.clientY - mv.sy) / zoom;
+      const dx = (e.clientX - mv.sx) / zoom, dy = (e.clientY - mv.sy) / zoom;
       if (Math.abs(dx) > 1 || Math.abs(dy) > 1) mv.moved = true;
       let next = positioned;
       for (const [id, o] of mv.origins.entries()) next = updateNodeCanvasPos(next, id, { x: o.x + dx, y: o.y + dy });
@@ -163,6 +161,16 @@ export function FreeDagCanvasView({ dict, nodes, selectedNodeId, stepOutcomes, o
   };
 
   const onCanvasUp = (e: ReactPointerEvent<HTMLDivElement>) => {
+    if (marquee) {
+      const minX = Math.min(marquee.x1, marquee.x2), maxX = Math.max(marquee.x1, marquee.x2);
+      const minY = Math.min(marquee.y1, marquee.y2), maxY = Math.max(marquee.y1, marquee.y2);
+      const hits = positioned.filter((n) => {
+        const p = posById.get(n.id);
+        return Boolean(p && p.x <= maxX && p.x + NODE_W >= minX && p.y <= maxY && p.y + NODE_H >= minY);
+      }).map((n) => n.id);
+      if (hits.length > 0) { setMultiIds(hits); onSelectNode(hits[0]!); }
+      setMarquee(null);
+    }
     if (wireLine) {
       const pt = toSvg(e.clientX, e.clientY);
       const target = positioned.find((n) => {
@@ -188,15 +196,13 @@ export function FreeDagCanvasView({ dict, nodes, selectedNodeId, stepOutcomes, o
       maxX = Math.max(maxX, p.x + NODE_W); maxY = Math.max(maxY, p.y + NODE_H);
     }
     const pad = 40;
-    const scale = Math.min(MINI_W / Math.max(240, maxX - minX + pad * 2), MINI_H / Math.max(160, maxY - minY + pad * 2));
-    return { ox: minX - pad, oy: minY - pad, scale };
+    return { ox: minX - pad, oy: minY - pad, scale: Math.min(MINI_W / Math.max(240, maxX - minX + pad * 2), MINI_H / Math.max(160, maxY - minY + pad * 2)) };
   }, [posById, pan, zoom, viewSize]);
 
   if (nodes.length === 0) {
     return (
       <div className="h-full min-h-64 flex flex-col items-center justify-center gap-2 p-8 text-center rounded-xl border border-dashed border-slate-800 bg-slate-950/40 text-slate-500 text-xs">
-        <Workflow className="w-6 h-6 text-indigo-400/70" />
-        <span>{tr(dict, "flowCanvasEmpty", "Add steps to visualize the execution flow graph.")}</span>
+        <Workflow className="w-6 h-6 text-indigo-400/70" /><span>{tr(dict, "flowCanvasEmpty", "Add steps to visualize the execution flow graph.")}</span>
       </div>
     );
   }
@@ -205,10 +211,7 @@ export function FreeDagCanvasView({ dict, nodes, selectedNodeId, stepOutcomes, o
     <div className="relative flex-1 min-h-72 h-full flex flex-col rounded-xl border border-slate-800 bg-slate-950 overflow-hidden select-none">
       <div className="px-2.5 py-1.5 border-b border-slate-800 bg-slate-900/80 flex items-center justify-between gap-2 flex-wrap text-[11px]">
         <div className="flex items-center gap-2">
-          <span className="font-semibold text-slate-200 inline-flex items-center gap-1.5">
-            <Workflow className="w-3.5 h-3.5 text-indigo-400" />
-            <span>{tr(dict, "flowFreeCanvasTitle", "Branching DAG Canvas")}</span>
-          </span>
+          <span className="font-semibold text-slate-200 inline-flex items-center gap-1.5"><Workflow className="w-3.5 h-3.5 text-indigo-400" /><span>{tr(dict, "flowFreeCanvasTitle", "Branching DAG Canvas")}</span></span>
           {activeSet.size > 1 && <span className="px-1.5 py-0.5 rounded bg-indigo-950 border border-indigo-500/40 text-indigo-300 font-mono text-[10px]">{activeSet.size} {tr(dict, "flowSelectedCount", "selected")}</span>}
         </div>
         <div className="flex items-center gap-1 flex-wrap">
@@ -241,26 +244,26 @@ export function FreeDagCanvasView({ dict, nodes, selectedNodeId, stepOutcomes, o
               const p1 = posById.get(ed.fromId), p2 = posById.get(ed.toId), src = nodeMap.get(ed.fromId);
               if (!p1 || !p2 || !src) return null;
               const x1 = p1.x + NODE_W, y1 = p1.y + portOutY(src.type, ed.branch), x2 = p2.x, y2 = p2.y + NODE_H / 2;
-              const col = edgeColor(ed.branch, ed.custom);
+              const col = edgeColor(ed.branch, ed.custom), mapCount = Object.keys(ed.varMapping).length, pathD = curve(x1, y1, x2, y2);
               return (
-                <g key={`${ed.fromId}->${ed.toId}:${ed.branch}`} className={ed.custom ? "cursor-pointer" : ""} onClick={() => { if (ed.custom) commitNodes(disconnectDagBranchEdge(positioned, ed.fromId, ed.toId, ed.branch)); }}>
-                  <path d={curve(x1, y1, x2, y2)} fill="none" stroke={col} strokeWidth={ed.custom ? 2.2 : 1.5} strokeDasharray={ed.custom ? undefined : "5 3"} markerEnd={`url(#${uid}-${ed.branch})`}>
-                    {ed.custom && <title>{tr(dict, "flowClickEdgeDelete", "Click edge to disconnect")}</title>}
+                <g key={`${ed.fromId}->${ed.toId}:${ed.branch}`} data-dag-edge={ed.custom ? "true" : undefined} className={ed.custom ? "cursor-pointer" : ""} onClick={(e) => { if (!ed.custom) return; e.stopPropagation(); setEditingEdge({ fromId: ed.fromId, toId: ed.toId, branch: ed.branch, varMapping: ed.varMapping }); }}>
+                  {ed.custom && <path d={pathD} fill="none" stroke="transparent" strokeWidth={12} />}
+                  <path d={pathD} fill="none" stroke={col} strokeWidth={ed.custom ? 2.2 : 1.5} strokeDasharray={ed.custom ? undefined : "5 3"} markerEnd={`url(#${uid}-${ed.branch})`}>
+                    {ed.custom && <title>{tr(dict, "flowClickEdgeEdit", "Click edge to edit branch & variable mapping")}</title>}
                   </path>
-                  {(ed.branch === "true" || ed.branch === "false") && (
+                  {(ed.branch === "true" || ed.branch === "false" || mapCount > 0) && (
                     <g transform={`translate(${(x1 + x2) / 2}, ${(y1 + y2) / 2})`}>
-                      <circle r={9} fill="var(--color-slate-950)" stroke={col} strokeWidth={1.5} />
-                      <text textAnchor="middle" dy={3.5} fontSize={9} fontWeight={800} fill={col}>{ed.branch === "true" ? "T" : "F"}</text>
+                      <rect x={mapCount > 0 ? -24 : -10} y={-9} width={mapCount > 0 ? 48 : 20} height={18} rx={9} fill="var(--color-slate-950)" stroke={col} strokeWidth={1.4} />
+                      <text textAnchor="middle" dy={3.5} fontSize={9} fontWeight={800} fill={col}>{ed.branch === "true" ? (mapCount > 0 ? `T·${mapCount}` : "T") : ed.branch === "false" ? (mapCount > 0 ? `F·${mapCount}` : "F") : `${mapCount}v`}</text>
                     </g>
                   )}
                 </g>
               );
             })}
             {wireLine && <path d={curve(wireLine.x1, wireLine.y1, wireLine.x2, wireLine.y2)} fill="none" stroke={edgeColor(wireLine.branch, true)} strokeWidth={2} strokeDasharray="6 3" />}
+            {marquee && <rect x={Math.min(marquee.x1, marquee.x2)} y={Math.min(marquee.y1, marquee.y2)} width={Math.abs(marquee.x2 - marquee.x1)} height={Math.abs(marquee.y2 - marquee.y1)} fill="var(--color-indigo-500)" fillOpacity={0.14} stroke="var(--color-indigo-400)" strokeWidth={1.5} strokeDasharray="5 3" />}
             {positioned.map((node) => {
-              const p = posById.get(node.id) ?? { x: 40, y: 40 };
-              const sel = activeSet.has(node.id);
-              const st = statusById.get(node.id);
+              const p = posById.get(node.id) ?? { x: 40, y: 40 }, sel = activeSet.has(node.id), st = statusById.get(node.id);
               const stroke = st === "failed" ? "var(--color-rose-400)" : st === "passed" ? "var(--color-emerald-400)" : sel ? "var(--color-indigo-500)" : "var(--color-slate-700)";
               const wire = (branch: DagBranchKind) => (e: ReactPointerEvent<SVGCircleElement>) => {
                 e.stopPropagation();
@@ -301,6 +304,20 @@ export function FreeDagCanvasView({ dict, nodes, selectedNodeId, stepOutcomes, o
           </g>
         </svg>
 
+        {editingEdge && (
+          <DagEdgeEditPopover
+            key={`${editingEdge.fromId}->${editingEdge.toId}:${editingEdge.branch}`}
+            dict={dict}
+            fromLabel={nodeMap.get(editingEdge.fromId)?.name || editingEdge.fromId}
+            toLabel={nodeMap.get(editingEdge.toId)?.name || editingEdge.toId}
+            branch={editingEdge.branch}
+            varMapping={editingEdge.varMapping}
+            onSave={(nextBranch, nextVarMapping) => { commitNodes(connectDagBranchEdge(positioned, editingEdge.fromId, editingEdge.toId, nextBranch, nextVarMapping)); setEditingEdge(null); }}
+            onDelete={() => { commitNodes(disconnectDagBranchEdge(positioned, editingEdge.fromId, editingEdge.toId, editingEdge.branch)); setEditingEdge(null); }}
+            onClose={() => setEditingEdge(null)}
+          />
+        )}
+
         <div data-minimap="true" className="absolute bottom-2.5 left-2.5 rounded-lg border border-slate-700/80 bg-slate-900/90 shadow-lg overflow-hidden">
           <svg width={MINI_W} height={MINI_H} className="block cursor-pointer" onClick={(e) => {
             const r = e.currentTarget.getBoundingClientRect();
@@ -314,9 +331,7 @@ export function FreeDagCanvasView({ dict, nodes, selectedNodeId, stepOutcomes, o
           </svg>
         </div>
 
-        <div className="pointer-events-none absolute bottom-2 right-2.5 text-[10px] font-mono text-slate-500">
-          {tr(dict, "flowFreeDragHint", "Shift+Click multi-select · Wire T/F ports · Click edge to remove")}
-        </div>
+        <div className="pointer-events-none absolute bottom-2 right-2.5 text-[10px] font-mono text-slate-500">{tr(dict, "flowFreeDragHint", "Shift+Drag box select · Wire T/F ports · Click edge to edit")}</div>
       </div>
     </div>
   );

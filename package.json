@@ -1,7 +1,7 @@
 {
   "name": "apiforge",
   "private": true,
-  "version": "0.5.0",
+  "version": "0.6.0",
   "author": "fwpt.cn",
   "type": "module",
   "packageManager": "pnpm@12.29.0",

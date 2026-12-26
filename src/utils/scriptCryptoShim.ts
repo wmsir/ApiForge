@@ -1,6 +1,14 @@
+import { aes256DecryptEnvelope, aes256EncryptEnvelope, hmacSha512Bytes, sha512Bytes } from "./scriptAesSha512";
+
 export interface CryptoWordArray {
   bytes: Uint8Array;
   sigBytes: number;
+  toString(encoder?: CryptoEncoder): string;
+}
+
+export interface CryptoCipherParams {
+  ciphertext: CryptoWordArray;
+  salt: CryptoWordArray;
   toString(encoder?: CryptoEncoder): string;
 }
 
@@ -199,10 +207,31 @@ export function createCryptoJsShim() {
   return {
     enc: { Utf8: encUtf8, Hex: encHex, Base64: encBase64, Latin1: encUtf8 },
     SHA256: (msg: string | CryptoWordArray): CryptoWordArray => wrapBytes(sha256Bytes(toBytes(msg))),
+    SHA512: (msg: string | CryptoWordArray): CryptoWordArray => wrapBytes(sha512Bytes(toBytes(msg))),
     MD5: (msg: string | CryptoWordArray): CryptoWordArray => wrapBytes(md5Bytes(toBytes(msg))),
     HmacSHA256: (msg: string | CryptoWordArray, key: string | CryptoWordArray): CryptoWordArray =>
       wrapBytes(hmacBytes(sha256Bytes, toBytes(msg), toBytes(key))),
+    HmacSHA512: (msg: string | CryptoWordArray, key: string | CryptoWordArray): CryptoWordArray =>
+      wrapBytes(hmacSha512Bytes(toBytes(msg), toBytes(key))),
     HmacMD5: (msg: string | CryptoWordArray, key: string | CryptoWordArray): CryptoWordArray =>
       wrapBytes(hmacBytes(md5Bytes, toBytes(msg), toBytes(key))),
+    AES: {
+      encrypt: (plaintext: string | CryptoWordArray, passphrase: string | CryptoWordArray): CryptoCipherParams => {
+        const { envelope, salt, ciphertext } = aes256EncryptEnvelope(toBytes(plaintext), toBytes(passphrase));
+        const wrapped = wrapBytes(envelope);
+        return {
+          ciphertext: wrapBytes(ciphertext),
+          salt: wrapBytes(salt),
+          toString: (encoder?: CryptoEncoder): string => (encoder ? encoder.stringify(wrapped) : bytesToBase64(envelope)),
+        };
+      },
+      decrypt: (cipherInput: string | CryptoCipherParams | CryptoWordArray, passphrase: string | CryptoWordArray): CryptoWordArray => {
+        const b64 = typeof cipherInput === "string"
+          ? cipherInput
+          : "toString" in cipherInput ? cipherInput.toString() : "";
+        const raw = base64ToBytes(b64);
+        return wrapBytes(aes256DecryptEnvelope(raw, toBytes(passphrase)));
+      },
+    },
   };
 }
