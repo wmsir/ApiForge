@@ -44,11 +44,11 @@ fn normalize_browser(raw: &str) -> Result<&'static str, ApiForgeError> {
 }
 
 fn validate_start_url(port: u16, raw: &str) -> Result<String, ApiForgeError> {
-    let trimmed = raw.trim();
-    if trimmed.is_empty() { return Ok(format!("http://127.0.0.1:{port}/mobile")); }
-    if trimmed.chars().any(char::is_control) {
+    if raw.chars().any(char::is_control) {
         return Err(ApiForgeError::InvalidUrl("startUrl contains invalid control characters".into()));
     }
+    let trimmed = raw.trim();
+    if trimmed.is_empty() { return Ok(format!("http://127.0.0.1:{port}/mobile")); }
     let parsed = url::Url::parse(trimmed).map_err(|e| ApiForgeError::InvalidUrl(format!("invalid startUrl: {e}")))?;
     if !matches!(parsed.scheme(), "http" | "https") || parsed.host_str().is_none() {
         return Err(ApiForgeError::InvalidUrl("startUrl must use http:// or https://".into()));

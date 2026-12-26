@@ -121,6 +121,7 @@ pub async fn verify_socks5_rfc1929<S: AsyncReadExt + AsyncWriteExt + Unpin>(
     let [sub_ver, ulen] = sub;
     if sub_ver != RFC1929_VERSION {
         write_and_flush(stream, &[RFC1929_VERSION, RFC1929_FAILURE]).await;
+        let _ = stream.shutdown().await;
         return Err(ApiForgeError::InvalidInput("invalid SOCKS5 auth subnegotiation version".into()));
     }
     let mut user_buf = vec![0u8; usize::from(ulen)];
@@ -257,7 +258,7 @@ mod tests {
 
         let mut c2 = TcpStream::connect(addr).await.unwrap();
         c2.write_all(&[0x05, 0x01, 0x02]).await.unwrap(); c2.read_exact(&mut m).await.unwrap(); assert_eq!(m, [0x05, 0x02]);
-        c2.write_all(b"\x02\x05alice").await.unwrap(); c2.read_exact(&mut a).await.unwrap(); assert_eq!(a, [0x01, 0x01]);
+        c2.write_all(b"\x02\x00").await.unwrap(); c2.read_exact(&mut a).await.unwrap(); assert_eq!(a, [0x01, 0x01]);
 
         let mut c3 = TcpStream::connect(addr).await.unwrap();
         c3.write_all(&[0x05, 0x01, 0x00]).await.unwrap(); c3.read_exact(&mut m).await.unwrap(); assert_eq!(m, [0x05, 0xFF]);
