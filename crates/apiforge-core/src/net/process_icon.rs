@@ -151,6 +151,7 @@ fn resolve_executable_path(raw: &str) -> Option<String> {
         return None;
     }
     let path_var = std::env::var_os("PATH")?;
+    #[allow(unused_mut)]
     let mut candidates = vec![base.to_string()];
     #[cfg(target_os = "windows")]
     if !base.to_ascii_lowercase().ends_with(".exe") {

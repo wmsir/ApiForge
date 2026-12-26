@@ -275,7 +275,7 @@ pub async fn fetch_kafka_schema_registry(base_url: &str, subject: &str, version:
     url.path_segments_mut()
         .map_err(|_| ApiForgeError::InvalidUrl("Schema Registry URL cannot be a base".into()))?
         .extend(["subjects", subj, "versions", ver]);
-    let resp = crate::net::http_client::shared_client(false)
+    let resp = crate::net::http_client::shared_client(false)?
         .get(url)
         .header("Accept", "application/vnd.schemaregistry.v1+json, application/json")
         .timeout(Duration::from_secs(10))
