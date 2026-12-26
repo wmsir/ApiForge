@@ -60,6 +60,11 @@ fn resolve_confined_script(workspace_root: &Path, raw: &str) -> Result<PathBuf, 
     if !canon_target.starts_with(&canon_root) || !canon_target.is_file() {
         return Err(ApiForgeError::InvalidInput("scriptPath escapes workspace scripts/ directory".into()));
     }
+    #[cfg(target_os = "windows")]
+    let canon_target = {
+        let s = canon_target.to_string_lossy();
+        s.strip_prefix(r"\\?\").map(PathBuf::from).unwrap_or(canon_target)
+    };
     Ok(canon_target)
 }
 

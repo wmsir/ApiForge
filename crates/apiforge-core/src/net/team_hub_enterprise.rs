@@ -123,13 +123,13 @@ pub(super) fn handle_enterprise_route(
         ("GET", "/api/audit") => {
             if resolve_auth(state, headers, None).is_none() { return Some(("401 Unauthorized", json!({"error":"unauthorized"}))); }
             let mut entries: Vec<TeamAuditEntry> = list_assets(&state.workspace_root, "team_audit").unwrap_or_default().into_iter().filter_map(|v| serde_json::from_value(v).ok()).collect();
-            entries.sort_by(|a, b| b.timestamp_ms.cmp(&a.timestamp_ms));
+            entries.sort_by_key(|a| std::cmp::Reverse(a.timestamp_ms));
             Some(("200 OK", json!({"entries": entries})))
         }
         ("GET", "/api/proposals") => {
             if resolve_auth(state, headers, None).is_none() { return Some(("401 Unauthorized", json!({"error":"unauthorized"}))); }
             let mut list: Vec<TeamProposal> = list_assets(&state.workspace_root, "team_proposals").unwrap_or_default().into_iter().filter_map(|v| serde_json::from_value(v).ok()).collect();
-            list.sort_by(|a, b| b.created_at_ms.cmp(&a.created_at_ms));
+            list.sort_by_key(|a| std::cmp::Reverse(a.created_at_ms));
             Some(("200 OK", json!({"proposals": list})))
         }
         ("POST", "/api/proposals") => Some(handle_submit_proposal(state, headers, body)),

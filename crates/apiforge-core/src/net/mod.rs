@@ -42,7 +42,6 @@ pub mod multipart;
 pub mod oauth2;
 pub mod oauth2_pkce;
 pub mod p12_loader;
-pub mod path_params;
 pub mod plugin_registry_remote;
 pub mod process_icon;
 pub mod proto_any;

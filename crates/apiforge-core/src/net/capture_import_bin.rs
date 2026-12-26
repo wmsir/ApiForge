@@ -151,9 +151,11 @@ fn parse_header_lines<'a>(lines: impl Iterator<Item = &'a str>) -> (Vec<KeyValue
     (hdrs, host)
 }
 
+type SazPair<'a> = (Option<&'a [u8]>, Option<&'a [u8]>);
+
 fn parse_saz_archive(bytes: &[u8], warnings: &mut Vec<String>) -> Vec<ProxyTrafficEntry> {
     let files = extract_zip_files(bytes);
-    let mut pairs: BTreeMap<String, (Option<&[u8]>, Option<&[u8]>)> = BTreeMap::new();
+    let mut pairs: BTreeMap<String, SazPair<'_>> = BTreeMap::new();
     for (name, content) in &files {
         let lower = name.to_ascii_lowercase();
         let base = lower.rsplit('/').next().unwrap_or(&lower);
