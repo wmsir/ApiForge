@@ -8,7 +8,11 @@ import {
   mockStop,
   mockUpdateRules,
 } from "../../services/tauriBridge";
+import { listWorkspaceAssets, saveWorkspaceAsset } from "../../services/v028Bridge";
+import { mockSaveExpectations } from "../../services/v050Bridge";
 import type { CollectionFile, MockRule, MockServerStatus } from "../../types/api";
+import type { MockExpectationRule } from "../../types/v050";
+import { MockExpectationsEditor } from "../modals/MockExpectationsEditor";
 import { ProGateBanner } from "../ProGateBanner";
 import { MockRuleEditor } from "./MockRuleEditor";
 
@@ -39,6 +43,14 @@ export function MockWorkbench({
   const [selectedId, setSelectedId] = useState<string>(status.rules[0]?.id ?? "");
   const [genColId, setGenColId] = useState<string>(collections[0]?.id ?? "");
   const [generating, setGenerating] = useState(false);
+  const [mockTab, setMockTab] = useState<"routes" | "expectations">("routes");
+  const [expectations, setExpectations] = useState<MockExpectationRule[]>([]);
+
+  useEffect(() => {
+    void listWorkspaceAssets<MockExpectationRule>("mock_expectations")
+      .then((rows) => setExpectations(rows.filter((r) => Boolean(r && r.id))))
+      .catch(() => undefined);
+  }, []);
 
   useEffect(() => {
     if (!status.running && status.port) setPort(status.port);
@@ -234,12 +246,36 @@ export function MockWorkbench({
           </div>
         </div>
 
-        <div className="flex items-center gap-1.5 text-[11px] text-indigo-300/90 bg-indigo-950/30 border border-indigo-500/20 rounded-md px-2.5 py-1">
-          <Sparkles className="w-3.5 h-3.5 text-indigo-400 shrink-0" />
-          <span>{dict.mockDynamicHint}</span>
+        <div className="flex items-center justify-between gap-2 flex-wrap">
+          <div className="flex items-center gap-1.5 text-[11px] text-indigo-300/90 bg-indigo-950/30 border border-indigo-500/20 rounded-md px-2.5 py-1 flex-1 min-w-0">
+            <Sparkles className="w-3.5 h-3.5 text-indigo-400 shrink-0" />
+            <span className="truncate">{dict.mockDynamicHint}</span>
+          </div>
+          <div className="flex items-center bg-slate-950 p-0.5 rounded-md border border-slate-800 text-[11px]">
+            <button type="button" onClick={() => setMockTab("routes")} className={`px-2.5 py-0.5 rounded cursor-pointer ${mockTab === "routes" ? "bg-indigo-500 text-white font-semibold" : "text-slate-400 hover:text-slate-100"}`}>
+              {(dict as Record<string, string>).mockTabRoutes || "Static Routes"} ({effectiveRules.length})
+            </button>
+            <button type="button" onClick={() => setMockTab("expectations")} className={`px-2.5 py-0.5 rounded cursor-pointer ${mockTab === "expectations" ? "bg-indigo-500 text-white font-semibold" : "text-slate-400 hover:text-slate-100"}`}>
+              {(dict as Record<string, string>).mockTabExpectations || "Smart Expectations"} ({expectations.length})
+            </button>
+          </div>
         </div>
       </div>
 
+      {mockTab === "expectations" ? (
+        <div className="flex-1 overflow-y-auto p-3">
+          <MockExpectationsEditor
+            dict={dict}
+            expectations={expectations}
+            onChange={setExpectations}
+            onSyncServer={async (next) => {
+              const count = await mockSaveExpectations(next);
+              for (const rule of next) void saveWorkspaceAsset("mock_expectations", rule.id, rule).catch(() => undefined);
+              onNotify(`${(dict as Record<string, string>).mockExpSynced || "Synced smart expectations"}: ${count}`);
+            }}
+          />
+        </div>
+      ) : (
       <div className="flex-1 grid grid-cols-1 lg:grid-cols-[1fr_1.3fr] min-h-0 divide-y lg:divide-y-0 lg:divide-x divide-slate-800">
         <div className="overflow-y-auto p-3 space-y-1.5 bg-slate-950/30">
           {effectiveRules.map((rule) => (
@@ -284,6 +320,7 @@ export function MockWorkbench({
 
         <MockRuleEditor dict={dict} selected={selected} onUpdate={updateSelected} />
       </div>
+      )}
     </div>
   );
 }

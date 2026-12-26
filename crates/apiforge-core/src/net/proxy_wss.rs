@@ -227,7 +227,8 @@ mod tests {
             exclude_hosts: Arc::new(RwLock::new(Vec::new())), rules: Arc::new(RwLock::new(ProxyRulesBundle::default())),
             ca: Arc::new(ProxyCaManager::new(Some(tmp.path().to_path_buf()))),
             breakpoints: Arc::new(BreakpointManager::default()), scripts: Arc::new(ProxyScriptManager::default()),
-            client_certs: Arc::new(RwLock::new(Vec::new())), mitm_enabled: false, callback: Arc::new(|_| {}),
+            client_certs: Arc::new(RwLock::new(Vec::new())), socks_auth: Arc::new(RwLock::new(Default::default())),
+            mitm_enabled: false, callback: Arc::new(|_| {}),
         });
         let (mut client, mut proxy_side) = tokio::io::duplex(8192);
         let req = ParsedHttpRequest {

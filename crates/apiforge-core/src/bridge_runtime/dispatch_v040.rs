@@ -12,7 +12,7 @@ use crate::net::proxy_mobile_companion::build_ssl_pinning_guide;
 use crate::net::proxy_quic::{probe_http3_endpoint, Http3ProbeRequest};
 use crate::net::team_hub::{
     team_hub_fetch_comments, team_hub_post_comment, team_hub_pull, team_hub_push, EndpointComment,
-    TeamHubSyncRequest,
+    TeamHubStartOptions, TeamHubSyncRequest,
 };
 use crate::net::tun_proxy::TransparentProxyConfig;
 use crate::state::AppState;
@@ -59,6 +59,8 @@ struct TeamHubStartArgs {
     docs_html: String,
     #[serde(default)]
     mock_rules: Vec<MockRule>,
+    #[serde(default)]
+    tls_enabled: bool,
 }
 
 #[derive(Deserialize)]
@@ -132,10 +134,15 @@ pub(crate) async fn dispatch_v040_command(
         "team_hub_start" => Some(
             async {
                 let a: TeamHubStartArgs = parse_args(args.clone())?;
+                let ca = a.tls_enabled.then(|| state.proxy.ca_manager());
                 to_val(
                     state
                         .team_hub
-                        .start(a.port, a.title, state.workspace_root(), a.docs_html, a.mock_rules)
+                        .start_with_options(TeamHubStartOptions {
+                            port: a.port, title: a.title, workspace_root: state.workspace_root(),
+                            docs_html: a.docs_html, mock_rules: a.mock_rules,
+                            tls_enabled: a.tls_enabled, ca,
+                        })
                         .await?,
                 )
             }

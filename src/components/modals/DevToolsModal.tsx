@@ -1,4 +1,4 @@
-import { Check, Clock, Code2, Copy, Database, Download, Hash, KeyRound, Radio, Regex, Wrench, X } from "lucide-react";
+import { Check, Clock, Code2, Copy, Database, Download, Hash, KeyRound, Network, Radio, Regex, Wrench, X } from "lucide-react";
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { fmt, type I18nDict } from "../../i18n";
 import { copyTextToClipboard, extractErrorMessage, saveTextWithDialog } from "../../services/tauriBridge";
@@ -15,8 +15,9 @@ import { DevToolsCryptoTab } from "./DevToolsCryptoTab";
 import { DevToolsDbTab } from "./DevToolsDbTab";
 import { DevToolsMqttTab } from "./DevToolsMqttTab";
 import { DevToolsRegexDiffTab } from "./DevToolsRegexDiffTab";
+import { ExtraProtocolsV050Panel } from "./ExtraProtocolsV050Panel";
 
-export type DevToolsTab = "jwt" | "types" | "codec" | "crypto" | "regex_diff" | "db" | "mqtt";
+export type DevToolsTab = "jwt" | "types" | "codec" | "crypto" | "regex_diff" | "db" | "mqtt" | "protocols_v050";
 
 interface DevToolsModalProps {
   dict: I18nDict;
@@ -133,6 +134,7 @@ export function DevToolsModal({
             { id: "regex_diff", label: dict.devToolsRegexDiffTab, icon: Regex },
             { id: "db", label: dict.devToolsDbTab, icon: Database },
             { id: "mqtt", label: (dict as Record<string, string>).devToolsMqttTab || "MQTT", icon: Radio },
+            { id: "protocols_v050", label: (dict as Record<string, string>).devToolsExtraProtocolsTab || "AMQP / STOMP / SSH", icon: Network },
           ] as const).map((t) => {
             const Icon = t.icon;
             return (
@@ -292,6 +294,7 @@ export function DevToolsModal({
           {tab === "regex_diff" && <DevToolsRegexDiffTab dict={dict} />}
           {tab === "db" && <DevToolsDbTab dict={dict} onNotify={onNotify} />}
           {tab === "mqtt" && <DevToolsMqttTab dict={dict} onNotify={onNotify} />}
+          {tab === "protocols_v050" && <ExtraProtocolsV050Panel dict={dict} />}
         </div>
       </div>
     </div>

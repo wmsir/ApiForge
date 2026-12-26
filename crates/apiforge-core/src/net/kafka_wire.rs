@@ -1,16 +1,18 @@
-use std::future::Future;
+#[path = "kafka_sasl.rs"]
+pub mod kafka_sasl;
+
 use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
-use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpStream;
 
 use crate::error::ApiForgeError;
 use crate::net::db_tls::{upgrade_to_tls, DbStream};
-
-const MAX_FRAME_BYTES: usize = 4 * 1024 * 1024;
-const CLIENT_ID: &[u8] = b"apiforge";
+use kafka_sasl::{
+    authenticate_kafka_sasl, io_to, parse_record_batch_v2, push_bytes, push_i32s, push_str,
+    read_bytes, read_i16, read_i32, read_i64, read_str, send_rpc_v, take,
+};
 
 fn default_kafka_port() -> u16 { 9092 }
 fn default_kafka_offset() -> i64 { -2 }
@@ -28,6 +30,9 @@ pub struct KafkaActionRequest {
     #[serde(default = "default_max_msgs")] pub max_messages: usize,
     #[serde(default)] pub use_tls: bool, #[serde(default = "default_true")] pub verify_tls: bool,
     #[serde(default = "default_timeout_ms")] pub timeout_ms: u64,
+    #[serde(default)] pub username: String,
+    #[serde(default)] pub password: String,
+    #[serde(default)] pub sasl_mechanism: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -41,6 +46,7 @@ pub struct KafkaMessageItem {
 pub struct KafkaActionResponse {
     pub ok: bool, pub action: String, pub duration_ms: u64, pub summary: String,
     pub base_offset: Option<i64>, pub brokers: Value, pub topics: Value,
+    #[serde(default)] pub groups: Value,
     pub messages: Vec<KafkaMessageItem>, #[serde(default)] pub error: Option<String>,
 }
 
@@ -54,65 +60,6 @@ pub fn crc32_ieee(data: &[u8]) -> u32 {
     !crc
 }
 
-async fn io_to<T, E: std::fmt::Display>(t: Duration, f: impl Future<Output = Result<T, E>>, ctx: &str) -> Result<T, ApiForgeError> {
-    tokio::time::timeout(t, f).await
-        .map_err(|_| ApiForgeError::Stream(format!("{ctx} timed out")))?
-        .map_err(|e| ApiForgeError::Stream(format!("{ctx} failed: {e}")))
-}
-
-fn push_i32s(out: &mut Vec<u8>, vals: &[i32]) {
-    for &n in vals { out.extend_from_slice(&n.to_be_bytes()); }
-}
-fn push_str(out: &mut Vec<u8>, s: &str) {
-    let b = &s.as_bytes()[..s.len().min(i16::MAX as usize)];
-    out.extend_from_slice(&(b.len() as i16).to_be_bytes()); out.extend_from_slice(b);
-}
-fn push_bytes(out: &mut Vec<u8>, bytes: Option<&[u8]>) {
-    match bytes {
-        None => out.extend_from_slice(&(-1i32).to_be_bytes()),
-        Some(b) => { out.extend_from_slice(&(b.len() as i32).to_be_bytes()); out.extend_from_slice(b); }
-    }
-}
-fn take<'a>(b: &'a [u8], p: &mut usize, n: usize, label: &str) -> Result<&'a [u8], ApiForgeError> {
-    let end = p.checked_add(n).filter(|&e| e <= b.len())
-        .ok_or_else(|| ApiForgeError::Stream(format!("truncated Kafka {label}")))?;
-    let s = &b[*p..end]; *p = end; Ok(s)
-}
-fn read_i16(b: &[u8], p: &mut usize) -> Result<i16, ApiForgeError> { let s = take(b, p, 2, "i16")?; Ok(i16::from_be_bytes([s[0], s[1]])) }
-fn read_i32(b: &[u8], p: &mut usize) -> Result<i32, ApiForgeError> { let s = take(b, p, 4, "i32")?; Ok(i32::from_be_bytes([s[0], s[1], s[2], s[3]])) }
-fn read_i64(b: &[u8], p: &mut usize) -> Result<i64, ApiForgeError> {
-    let s = take(b, p, 8, "i64")?;
-    Ok(i64::from_be_bytes([s[0], s[1], s[2], s[3], s[4], s[5], s[6], s[7]]))
-}
-fn read_str(b: &[u8], p: &mut usize) -> Result<String, ApiForgeError> {
-    let len = read_i16(b, p)?;
-    if len < 0 { return Ok(String::new()); }
-    Ok(String::from_utf8_lossy(take(b, p, len as usize, "string")?).into_owned())
-}
-fn read_bytes<'a>(b: &'a [u8], p: &mut usize) -> Result<&'a [u8], ApiForgeError> {
-    let len = read_i32(b, p)?;
-    if len < 0 { return Ok(&[]); }
-    take(b, p, len as usize, "bytes")
-}
-
-async fn send_rpc(stream: &mut DbStream, api_key: i16, corr_id: i32, body: &[u8], timeout: Duration) -> Result<Vec<u8>, ApiForgeError> {
-    let total = 10 + CLIENT_ID.len() + body.len();
-    let mut frame = Vec::with_capacity(4 + total);
-    push_i32s(&mut frame, &[total as i32]);
-    frame.extend_from_slice(&api_key.to_be_bytes()); frame.extend_from_slice(&0i16.to_be_bytes());
-    push_i32s(&mut frame, &[corr_id]);
-    frame.extend_from_slice(&(CLIENT_ID.len() as i16).to_be_bytes()); frame.extend_from_slice(CLIENT_ID);
-    frame.extend_from_slice(body);
-    io_to(timeout, stream.write_all(&frame), "Kafka write").await?;
-    let mut lb = [0u8; 4]; io_to(timeout, stream.read_exact(&mut lb), "Kafka size").await?;
-    let resp_len = usize::try_from(i32::from_be_bytes(lb)).unwrap_or(0);
-    if !(4..=MAX_FRAME_BYTES).contains(&resp_len) { return Err(ApiForgeError::Stream(format!("invalid Kafka frame size: {resp_len}"))); }
-    let mut resp = vec![0u8; resp_len]; io_to(timeout, stream.read_exact(&mut resp), "Kafka body").await?;
-    let mut p = 0usize;
-    if read_i32(&resp, &mut p)? != corr_id { return Err(ApiForgeError::Stream("Kafka correlation ID mismatch".into())); }
-    Ok(resp)
-}
-
 fn parse_message_set(raw: &[u8], max_msgs: usize) -> Vec<KafkaMessageItem> {
     let (mut p, mut items) = (0usize, Vec::new());
     while items.len() < max_msgs && p.saturating_add(12) <= raw.len() {
@@ -120,6 +67,10 @@ fn parse_message_set(raw: &[u8], max_msgs: usize) -> Vec<KafkaMessageItem> {
         let Ok(msg_size) = read_i32(raw, &mut p) else { break };
         if msg_size < 14 { break; }
         let Ok(msg) = take(raw, &mut p, msg_size as usize, "message") else { break };
+        if msg.len() >= 49 && msg[4] == 2 {
+            parse_record_batch_v2(offset, msg, max_msgs, &mut items);
+            continue;
+        }
         let mut mp = match msg[4] { 0 => 6usize, 1 => 14usize, _ => break };
         let Ok(key_b) = read_bytes(msg, &mut mp) else { break };
         let Ok(val_b) = read_bytes(msg, &mut mp) else { break };
@@ -134,14 +85,15 @@ fn parse_message_set(raw: &[u8], max_msgs: usize) -> Vec<KafkaMessageItem> {
 fn make_resp(ok: bool, action: &str, started: Instant, summary: String, error: Option<String>) -> KafkaActionResponse {
     KafkaActionResponse {
         ok, action: action.into(), duration_ms: started.elapsed().as_millis() as u64,
-        summary, base_offset: None, brokers: json!([]), topics: json!([]), messages: Vec::new(), error,
+        summary, base_offset: None, brokers: json!([]), topics: json!([]), groups: json!([]),
+        messages: Vec::new(), error,
     }
 }
 
 async fn run_metadata(stream: &mut DbStream, topic: &str, timeout: Duration, started: Instant) -> Result<KafkaActionResponse, ApiForgeError> {
     let mut body = Vec::new();
     if topic.is_empty() { push_i32s(&mut body, &[0]); } else { push_i32s(&mut body, &[1]); push_str(&mut body, topic); }
-    let buf = send_rpc(stream, 3, 1, &body, timeout).await?;
+    let buf = send_rpc_v(stream, 3, 0, 1, &body, timeout).await?;
     let mut p = 4usize;
     let b_cnt = read_i32(&buf, &mut p)?.clamp(0, 1024) as usize;
     let mut brokers = Vec::with_capacity(b_cnt);
@@ -167,6 +119,24 @@ async fn run_metadata(stream: &mut DbStream, topic: &str, timeout: Duration, sta
     Ok(out)
 }
 
+async fn run_list_groups(stream: &mut DbStream, timeout: Duration, started: Instant) -> Result<KafkaActionResponse, ApiForgeError> {
+    let buf = send_rpc_v(stream, 16, 0, 5, &[], timeout).await?;
+    let mut p = 4usize;
+    let ec = read_i16(&buf, &mut p)?;
+    if ec != 0 {
+        return Ok(make_resp(false, "groups", started, format!("ListGroups failed (code {ec})"), Some(format!("Kafka ListGroups error code {ec}"))));
+    }
+    let cnt = read_i32(&buf, &mut p)?.clamp(0, 4096) as usize;
+    let mut groups = Vec::with_capacity(cnt);
+    for _ in 0..cnt {
+        let (gid, proto) = (read_str(&buf, &mut p)?, read_str(&buf, &mut p)?);
+        groups.push(json!({ "groupId": gid, "protocolType": proto }));
+    }
+    let mut out = make_resp(true, "groups", started, format!("Found {} consumer group(s)", groups.len()), None);
+    out.groups = Value::Array(groups);
+    Ok(out)
+}
+
 async fn run_produce(stream: &mut DbStream, req: &KafkaActionRequest, topic: &str, timeout: Duration, started: Instant) -> Result<KafkaActionResponse, ApiForgeError> {
     let mut inner = vec![0u8, 0u8];
     push_bytes(&mut inner, (!req.key.is_empty()).then_some(req.key.as_bytes()));
@@ -179,7 +149,7 @@ async fn run_produce(stream: &mut DbStream, req: &KafkaActionRequest, topic: &st
     let mut body = 1i16.to_be_bytes().to_vec();
     push_i32s(&mut body, &[5_000, 1]); push_str(&mut body, topic);
     push_i32s(&mut body, &[1, req.partition]); push_bytes(&mut body, Some(&msg_set));
-    let buf = send_rpc(stream, 0, 2, &body, timeout).await?;
+    let buf = send_rpc_v(stream, 0, 0, 2, &body, timeout).await?;
     let (mut p, mut ec, mut base_offset) = (4usize, 0i16, 0i64);
     if read_i32(&buf, &mut p)? > 0 {
         let _t = read_str(&buf, &mut p)?;
@@ -198,7 +168,7 @@ async fn run_consume(stream: &mut DbStream, req: &KafkaActionRequest, topic: &st
         let mut lb = Vec::new();
         push_i32s(&mut lb, &[-1, 1]); push_str(&mut lb, topic); push_i32s(&mut lb, &[1, req.partition]);
         lb.extend_from_slice(&start_offset.to_be_bytes()); push_i32s(&mut lb, &[1]);
-        let lbuf = send_rpc(stream, 2, 3, &lb, timeout).await?;
+        let lbuf = send_rpc_v(stream, 2, 0, 3, &lb, timeout).await?;
         let mut lp = 4usize;
         if read_i32(&lbuf, &mut lp)? > 0 {
             let _t = read_str(&lbuf, &mut lp)?;
@@ -215,7 +185,7 @@ async fn run_consume(stream: &mut DbStream, req: &KafkaActionRequest, topic: &st
     let mut fb = Vec::new();
     push_i32s(&mut fb, &[-1, 1_000, 1, 1]); push_str(&mut fb, topic); push_i32s(&mut fb, &[1, req.partition]);
     fb.extend_from_slice(&start_offset.to_be_bytes()); push_i32s(&mut fb, &[262_144]);
-    let fbuf = send_rpc(stream, 1, 4, &fb, timeout).await?;
+    let fbuf = send_rpc_v(stream, 1, 0, 4, &fb, timeout).await?;
     let (mut fp, mut ec, mut msgs) = (4usize, 0i16, Vec::new());
     if read_i32(&fbuf, &mut fp)? > 0 {
         let _t = read_str(&fbuf, &mut fp)?;
@@ -229,16 +199,16 @@ async fn run_consume(stream: &mut DbStream, req: &KafkaActionRequest, topic: &st
     out.base_offset = Some(start_offset); out.messages = msgs; Ok(out)
 }
 
-/// Executes a Kafka binary wire protocol v0 action (`metadata`, `produce`, or `consume`).
+/// Executes a Kafka binary wire protocol action (`metadata`, `produce`, `consume`, or `groups`) with optional TLS + SASL.
 pub async fn execute_kafka_action(req: KafkaActionRequest) -> Result<KafkaActionResponse, ApiForgeError> {
     let host = req.host.trim();
     if host.is_empty() { return Err(ApiForgeError::InvalidInput("Kafka host is required".into())); }
     let action = req.action.trim().to_ascii_lowercase();
-    if !matches!(action.as_str(), "metadata" | "produce" | "consume") {
+    if !matches!(action.as_str(), "metadata" | "produce" | "consume" | "groups") {
         return Err(ApiForgeError::InvalidInput(format!("unsupported Kafka action: {action}")));
     }
     let topic = req.topic.trim();
-    if action != "metadata" && topic.is_empty() {
+    if matches!(action.as_str(), "produce" | "consume") && topic.is_empty() {
         return Err(ApiForgeError::InvalidInput("Kafka topic is required for produce/consume".into()));
     }
     let port = if req.port == 0 { 9092 } else { req.port };
@@ -246,8 +216,17 @@ pub async fn execute_kafka_action(req: KafkaActionRequest) -> Result<KafkaAction
     let started = Instant::now();
     let tcp = io_to(timeout, TcpStream::connect((host, port)), "Kafka connect").await?;
     let mut stream = if req.use_tls { upgrade_to_tls(tcp, host, req.verify_tls, timeout).await? } else { DbStream::Plain(tcp) };
+    let has_sasl = !req.username.trim().is_empty() || !req.sasl_mechanism.trim().is_empty();
+    if has_sasl {
+        let auth_res = authenticate_kafka_sasl(&mut stream, &req.sasl_mechanism, req.username.trim(), &req.password, timeout).await;
+        if let Err(e) = auth_res {
+            let msg = e.to_string();
+            return Ok(make_resp(false, &action, started, msg.clone(), Some(msg)));
+        }
+    }
     match action.as_str() {
         "metadata" => run_metadata(&mut stream, topic, timeout, started).await,
+        "groups" => run_list_groups(&mut stream, timeout, started).await,
         "produce" => run_produce(&mut stream, &req, topic, timeout, started).await,
         _ => run_consume(&mut stream, &req, topic, timeout, started).await,
     }
@@ -256,59 +235,79 @@ pub async fn execute_kafka_action(req: KafkaActionRequest) -> Result<KafkaAction
 #[cfg(test)]
 mod tests {
     use super::*;
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
     use tokio::net::TcpListener;
 
     fn frame_resp(corr_id: i32, payload: &[u8]) -> Vec<u8> {
         let mut out = ((4 + payload.len()) as i32).to_be_bytes().to_vec();
         out.extend_from_slice(&corr_id.to_be_bytes()); out.extend_from_slice(payload); out
     }
-    async fn read_req(s: &mut TcpStream) -> (i16, i32) {
+    async fn read_req(s: &mut TcpStream) -> (i16, i32, Vec<u8>) {
         let mut sz = [0u8; 4]; s.read_exact(&mut sz).await.expect("sz");
         let mut b = vec![0u8; i32::from_be_bytes(sz) as usize]; s.read_exact(&mut b).await.expect("body");
-        (i16::from_be_bytes([b[0], b[1]]), i32::from_be_bytes([b[4], b[5], b[6], b[7]]))
+        (i16::from_be_bytes([b[0], b[1]]), i32::from_be_bytes([b[4], b[5], b[6], b[7]]), b)
     }
 
     #[tokio::test]
-    async fn produces_and_consumes_over_loopback() {
+    async fn authenticates_sasl_plain_lists_groups_and_consumes_over_loopback() {
         assert_eq!(crc32_ieee(b"123456789"), 0xCBF4_3926);
         let srv = TcpListener::bind("127.0.0.1:0").await.expect("bind");
         let port = srv.local_addr().expect("addr").port();
         tokio::spawn(async move {
-            let (mut s1, _) = srv.accept().await.expect("acc1");
-            let (k1, c1) = read_req(&mut s1).await; assert_eq!(k1, 0);
-            let mut p = Vec::new(); push_i32s(&mut p, &[1]); push_str(&mut p, "orders");
-            push_i32s(&mut p, &[1, 0]); p.extend_from_slice(&0i16.to_be_bytes()); p.extend_from_slice(&42i64.to_be_bytes());
-            s1.write_all(&frame_resp(c1, &p)).await.expect("w1");
+            let (mut s, _) = srv.accept().await.expect("acc");
+            let (k1, c1, _) = read_req(&mut s).await; assert_eq!(k1, 17);
+            let mut hs = 0i16.to_be_bytes().to_vec(); push_i32s(&mut hs, &[1]); push_str(&mut hs, "PLAIN");
+            s.write_all(&frame_resp(c1, &hs)).await.expect("hs");
 
-            let (mut s2, _) = srv.accept().await.expect("acc2");
-            let (k2, c2) = read_req(&mut s2).await; assert_eq!(k2, 2);
-            let mut lo = Vec::new(); push_i32s(&mut lo, &[1]); push_str(&mut lo, "orders");
-            push_i32s(&mut lo, &[1, 0]); lo.extend_from_slice(&0i16.to_be_bytes());
-            push_i32s(&mut lo, &[1]); lo.extend_from_slice(&10i64.to_be_bytes());
-            s2.write_all(&frame_resp(c2, &lo)).await.expect("w2");
+            let (k2, c2, b2) = read_req(&mut s).await; assert_eq!(k2, 36);
+            assert!(b2.windows(12).any(|w| w == b"\0alice\0pw123"));
+            let mut au = 0i16.to_be_bytes().to_vec(); au.extend_from_slice(&(-1i16).to_be_bytes()); push_bytes(&mut au, Some(&[]));
+            s.write_all(&frame_resp(c2, &au)).await.expect("au");
 
-            let (k3, c3) = read_req(&mut s2).await; assert_eq!(k3, 1);
-            let mut m0 = vec![0u8; 6]; push_bytes(&mut m0, Some(b"k1")); push_bytes(&mut m0, Some(b"hello"));
-            let mut m1 = vec![0u8; 14]; m1[4] = 1; push_bytes(&mut m1, Some(b"k2")); push_bytes(&mut m1, Some(b"world"));
-            let mut rset = Vec::new();
-            for (off, m) in [(10i64, m0), (11i64, m1)] {
-                rset.extend_from_slice(&off.to_be_bytes()); push_i32s(&mut rset, &[m.len() as i32]); rset.extend_from_slice(&m);
-            }
-            let mut f = Vec::new(); push_i32s(&mut f, &[1]); push_str(&mut f, "orders");
-            push_i32s(&mut f, &[1, 0]); f.extend_from_slice(&0i16.to_be_bytes());
-            f.extend_from_slice(&12i64.to_be_bytes()); push_bytes(&mut f, Some(&rset));
-            s2.write_all(&frame_resp(c3, &f)).await.expect("w3");
+            let (k3, c3, _) = read_req(&mut s).await; assert_eq!(k3, 16);
+            let mut lg = 0i16.to_be_bytes().to_vec(); push_i32s(&mut lg, &[1]); push_str(&mut lg, "billing-cg"); push_str(&mut lg, "consumer");
+            s.write_all(&frame_resp(c3, &lg)).await.expect("lg");
         });
-
-        let base = KafkaActionRequest {
-            host: "127.0.0.1".into(), port, action: "produce".into(), topic: "orders".into(),
-            partition: 0, key: "k1".into(), payload: "hello".into(), offset: -2,
-            max_messages: 10, use_tls: false, verify_tls: true, timeout_ms: 3000,
+        let req = KafkaActionRequest {
+            host: "127.0.0.1".into(), port, action: "groups".into(), topic: String::new(), partition: 0,
+            key: String::new(), payload: String::new(), offset: -2, max_messages: 10, use_tls: false, verify_tls: true,
+            timeout_ms: 3000, username: "alice".into(), password: "pw123".into(), sasl_mechanism: "PLAIN".into(),
         };
-        let pr = execute_kafka_action(base.clone()).await.expect("produce");
-        assert!(pr.ok && pr.base_offset == Some(42));
-        let mut cr_req = base; cr_req.action = "consume".into();
-        let cr = execute_kafka_action(cr_req).await.expect("consume");
-        assert!(cr.ok && cr.messages.len() == 2 && cr.messages[0].value == "hello" && cr.messages[1].value == "world");
+        let resp = execute_kafka_action(req).await.expect("groups");
+        assert!(resp.ok && resp.groups == json!([{ "groupId": "billing-cg", "protocolType": "consumer" }]));
+    }
+
+    #[tokio::test]
+    async fn authenticates_sasl_scram_sha256_over_loopback() {
+        use crate::net::db_client::db_mongo::scram_sha256_client_final;
+        let srv = TcpListener::bind("127.0.0.1:0").await.expect("bind");
+        let port = srv.local_addr().expect("addr").port();
+        tokio::spawn(async move {
+            let (mut s, _) = srv.accept().await.expect("acc");
+            let (k1, c1, _) = read_req(&mut s).await; assert_eq!(k1, 17);
+            let mut hs = 0i16.to_be_bytes().to_vec(); push_i32s(&mut hs, &[1]); push_str(&mut hs, "SCRAM-SHA-256");
+            s.write_all(&frame_resp(c1, &hs)).await.expect("hs");
+            let (k2, c2, b2) = read_req(&mut s).await; assert_eq!(k2, 36);
+            let cf = String::from_utf8_lossy(&b2[22..]).into_owned();
+            let bare = cf.strip_prefix("n,,").expect("bare");
+            let cn = bare.split(',').find_map(|x| x.strip_prefix("r=")).expect("cn");
+            let sf = format!("r={cn}srv,s=W22ZaJ0SNY7soEsUEjb6gQ==,i=4096");
+            let (_, sig) = scram_sha256_client_final("secret", cn, bare, &sf).expect("scram");
+            let mut a1 = 0i16.to_be_bytes().to_vec(); a1.extend_from_slice(&(-1i16).to_be_bytes()); push_bytes(&mut a1, Some(sf.as_bytes()));
+            s.write_all(&frame_resp(c2, &a1)).await.expect("a1");
+            let (k3, c3, _) = read_req(&mut s).await; assert_eq!(k3, 36);
+            let mut a2 = 0i16.to_be_bytes().to_vec(); a2.extend_from_slice(&(-1i16).to_be_bytes()); push_bytes(&mut a2, Some(format!("v={sig}").as_bytes()));
+            s.write_all(&frame_resp(c3, &a2)).await.expect("a2");
+            let (k4, c4, _) = read_req(&mut s).await; assert_eq!(k4, 16);
+            let mut lg = 0i16.to_be_bytes().to_vec(); push_i32s(&mut lg, &[0]);
+            s.write_all(&frame_resp(c4, &lg)).await.expect("lg");
+        });
+        let req = KafkaActionRequest {
+            host: "127.0.0.1".into(), port, action: "groups".into(), topic: String::new(), partition: 0,
+            key: String::new(), payload: String::new(), offset: -2, max_messages: 10, use_tls: false, verify_tls: true,
+            timeout_ms: 3000, username: "bob".into(), password: "secret".into(), sasl_mechanism: "SCRAM-SHA-256".into(),
+        };
+        let resp = execute_kafka_action(req).await.expect("scram groups");
+        assert!(resp.ok && resp.groups == json!([]));
     }
 }

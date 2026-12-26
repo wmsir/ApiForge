@@ -27,7 +27,7 @@
    - **JS + 本机 Python 双引擎代理脚本 & 完整流量控制**：支持 **WebSocket/WSS 双向帧抓包**、**JavaScript + 本机 Python 实时代理拦截脚本**、5 模式**重写**、**实时断点**、**镜像**、**网关**、**弱网限速**、**免 CA 反向代理**与 **工作区多会话抓包归档/回放（`proxy_sessions/*.json`）**；
    - **高级流量分析**：方法/状态码/类型/进程/星标多维筛选、**域名树/列表切换**、**Protobuf / gRPC 二进制解码器**、**双抓包 Diff**、**Hex 视图**、**HAR 1.2 双向导入导出**。
 8. **AI MCP Studio、gRPC（Reflection + 交互式双向流 + 多文件 import + Gzip）与原生 Socket（Git YAML 持久化）**：本地防 SSRF MCP Server & Client；**一键 Server Reflection 服务反射 + 多文件 `.proto` 导入 + Gzip 帧解压 + 交互式双向流（Open / Push / Half-Close / Close）gRPC 调试**；**原生 TCP / TLS / UDP Socket 调试器**（均支持工作区 YAML 预设持久化）；智能 Mock 服务与 1–64 并发压测。
-9. **17 国语言与三套主题**：完整支持 17 种语言（1,084 条词条，含阿拉伯语 RTL）与明亮 / 护眼 / 深色三套配色。
+9. **17 国语言、AI 接口助手、数据模型工作室与三套主题**：完整支持 17 种语言（1,242 条词条，含阿拉伯语 RTL）、明亮 / 护眼 / 深色三套配色，内置 **离线智能 + 自带密钥（BYOK / Ollama）AI 接口助手**、**可复用 Schema 数据模型工作室与服务端脚手架**、**多步骤阶梯压测实时曲线**、**AMQP/STOMP/GraphQL 订阅/tRPC/SSH 隧道**、**隔离代理浏览器**与 **多格式抓包会话导入（HAR/Charles/Fiddler/Proxyman）**。
 
 ## 本地开发与校验
 

@@ -1,10 +1,19 @@
 import type { FlowNode } from "../types/v028";
 import type { FlowCanvasPoint } from "../types/v040";
+import type { DagBranchEdge, DagBranchKind } from "../types/v050";
 
 export type FreeFlowNode = FlowNode & {
   canvasPos?: FlowCanvasPoint;
   nextNodeIds?: string[];
+  branchEdges?: DagBranchEdge[];
 };
+
+export interface DagUndoStack<T = FreeFlowNode[]> {
+  past: T[];
+  present: T;
+  future: T[];
+  limit: number;
+}
 
 const SNAP_GRID_PX = 10;
 const START_X = 40;
@@ -17,6 +26,21 @@ function snapCoord(value: number): number {
   return Math.max(0, Math.round((Number.isFinite(value) ? value : 0) / SNAP_GRID_PX) * SNAP_GRID_PX);
 }
 
+export function getNodeOutgoingEdges(node: FreeFlowNode): DagBranchEdge[] {
+  const byTarget = new Map<string, DagBranchEdge>();
+  for (const edge of node.branchEdges ?? []) {
+    if (edge.toId && edge.toId !== node.id) {
+      byTarget.set(edge.toId, { ...edge });
+    }
+  }
+  for (const targetId of node.nextNodeIds ?? []) {
+    if (targetId && targetId !== node.id && !byTarget.has(targetId)) {
+      byTarget.set(targetId, { toId: targetId, branch: "next" });
+    }
+  }
+  return Array.from(byTarget.values());
+}
+
 function buildAdjacency(nodes: FreeFlowNode[]): {
   nodeIds: Set<string>;
   outgoing: Map<string, string[]>;
@@ -27,12 +51,10 @@ function buildAdjacency(nodes: FreeFlowNode[]): {
   let hasCustomEdges = false;
 
   for (const node of nodes) {
-    const seen = new Set<string>();
     const targets: string[] = [];
-    for (const targetId of node.nextNodeIds ?? []) {
-      if (targetId === node.id || !nodeIds.has(targetId) || seen.has(targetId)) continue;
-      seen.add(targetId);
-      targets.push(targetId);
+    for (const edge of getNodeOutgoingEdges(node)) {
+      if (!nodeIds.has(edge.toId)) continue;
+      targets.push(edge.toId);
       hasCustomEdges = true;
     }
     outgoing.set(node.id, targets);
@@ -82,9 +104,65 @@ export function disconnectDagEdge(nodes: FreeFlowNode[], fromId: string, toId: s
   if (!fromId || !toId) return nodes;
   return nodes.map((node) => {
     if (node.id !== fromId) return node;
-    const existing = node.nextNodeIds ?? [];
-    if (!existing.includes(toId)) return node;
-    return { ...node, nextNodeIds: existing.filter((id) => id !== toId) };
+    const nextIds = (node.nextNodeIds ?? []).filter((id) => id !== toId);
+    const branchEdges = (node.branchEdges ?? []).filter((e) => e.toId !== toId);
+    return {
+      ...node,
+      nextNodeIds: nextIds,
+      ...(node.branchEdges ? { branchEdges } : {}),
+    };
+  });
+}
+
+export function connectDagBranchEdge(
+  nodes: FreeFlowNode[],
+  fromId: string,
+  toId: string,
+  branch: DagBranchKind = "next",
+  varMapping?: Record<string, string>
+): FreeFlowNode[] {
+  if (!fromId || !toId || fromId === toId) return nodes;
+  if (!nodes.some((n) => n.id === fromId) || !nodes.some((n) => n.id === toId)) return nodes;
+  if (wouldCreateDagCycle(nodes, fromId, toId)) return nodes;
+
+  return nodes.map((node) => {
+    if (node.id !== fromId) return node;
+    const nextEdge: DagBranchEdge = {
+      toId,
+      branch,
+      ...(varMapping && Object.keys(varMapping).length > 0 ? { varMapping: { ...varMapping } } : {}),
+    };
+    const filtered = (node.branchEdges ?? []).filter((e) => e.toId !== toId);
+    const nextIds = node.nextNodeIds ?? [];
+    return {
+      ...node,
+      branchEdges: [...filtered, nextEdge],
+      nextNodeIds: nextIds.includes(toId) ? nextIds : [...nextIds, toId],
+    };
+  });
+}
+
+export function disconnectDagBranchEdge(
+  nodes: FreeFlowNode[],
+  fromId: string,
+  toId: string,
+  branch?: DagBranchKind
+): FreeFlowNode[] {
+  if (!fromId || !toId) return nodes;
+  return nodes.map((node) => {
+    if (node.id !== fromId) return node;
+    const remainingBranches = (node.branchEdges ?? []).filter((e) =>
+      branch ? !(e.toId === toId && e.branch === branch) : e.toId !== toId
+    );
+    const stillHasTarget = remainingBranches.some((e) => e.toId === toId);
+    const nextIds = stillHasTarget
+      ? (node.nextNodeIds ?? [])
+      : (node.nextNodeIds ?? []).filter((id) => id !== toId);
+    return {
+      ...node,
+      branchEdges: remainingBranches,
+      nextNodeIds: nextIds,
+    };
   });
 }
 
@@ -186,4 +264,26 @@ export function autoArrangeFreePositions(nodes: FreeFlowNode[]): FreeFlowNode[] 
     ...node,
     canvasPos: posById.get(node.id) ?? { x: START_X, y: START_Y },
   }));
+}
+
+export function createDagUndoStack(initial: FreeFlowNode[], limit = 50): DagUndoStack<FreeFlowNode[]> {
+  return { past: [], present: structuredClone(initial), future: [], limit: Math.max(1, limit) };
+}
+
+export function pushDagHistory(stack: DagUndoStack<FreeFlowNode[]>, next: FreeFlowNode[]): DagUndoStack<FreeFlowNode[]> {
+  const past = [...stack.past, structuredClone(stack.present)];
+  if (past.length > stack.limit) past.splice(0, past.length - stack.limit);
+  return { past, present: structuredClone(next), future: [], limit: stack.limit };
+}
+
+export function undoDagHistory(stack: DagUndoStack<FreeFlowNode[]>): DagUndoStack<FreeFlowNode[]> {
+  if (stack.past.length === 0) return stack;
+  const previous = stack.past[stack.past.length - 1]!;
+  return { past: stack.past.slice(0, -1), present: structuredClone(previous), future: [structuredClone(stack.present), ...stack.future], limit: stack.limit };
+}
+
+export function redoDagHistory(stack: DagUndoStack<FreeFlowNode[]>): DagUndoStack<FreeFlowNode[]> {
+  if (stack.future.length === 0) return stack;
+  const next = stack.future[0]!;
+  return { past: [...stack.past, structuredClone(stack.present)], present: structuredClone(next), future: stack.future.slice(1), limit: stack.limit };
 }

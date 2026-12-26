@@ -11,13 +11,28 @@ use apiforge_core::models::{CollectionFile, CollectionRunStepResult, EnvVariable
 use apiforge_core::net::db_client::{execute_db_query, DbQueryRequest};
 use apiforge_core::net::http_client::execute_http_request;
 use apiforge_core::net::http_exec::apply_collection_defaults;
+use apiforge_core::net::redact::redact_url_query;
 use apiforge_core::net::runner::upsert_env_var;
 use apiforge_core::net::runner_report::{format_junit_xml, format_markdown_report, ReportSummary};
 use apiforge_core::workspace::env::interpolate_text;
 use serde_json::Value;
 
+use crate::cli_script::{eval_post_script, eval_pre_script, ScriptEvalContext};
+use crate::cli_webhook::{send_webhook, WebhookSummary};
+
 const MAX_LOOP_ITERS: usize = 100;
 const MAX_DELAY_MS: u64 = 60_000;
+
+pub struct FlowRunConfig<'a> {
+    pub flow_path: &'a Path,
+    pub col_path: &'a Path,
+    pub env_path: Option<&'a Path>,
+    pub profile: Option<&'a str>,
+    pub junit: Option<&'a Path>,
+    pub markdown: Option<&'a Path>,
+    pub webhook: Option<&'a str>,
+    pub webhook_on_fail: bool,
+}
 
 fn parse_csv_records(input: &str) -> Vec<Vec<String>> {
     let mut chars = input.strip_prefix('\u{feff}').unwrap_or(input).chars().peekable();
@@ -96,8 +111,7 @@ fn eval_condition(expr: &str, status: Option<u16>, vars: &[EnvVariable]) -> bool
 }
 
 fn push_step(st: &mut FlowState, meta: (&str, &str, &str), status: Option<u16>, ms: u64, detail: &str, outcome: (bool, Option<String>)) {
-    let (id, name, method) = meta;
-    let (passed, error) = outcome;
+    let ((id, name, method), (passed, error)) = (meta, outcome);
     st.steps.push(CollectionRunStepResult {
         step_index: st.steps.len(), request_id: id.into(), request_name: name.into(), method: method.into(),
         resolved_url: detail.into(), status, status_text: if passed { "OK".into() } else { "FAIL".into() },
@@ -126,10 +140,15 @@ fn exec_nodes(nodes: Vec<Value>, col: Arc<CollectionFile>, mut state: FlowState)
                         all_ok = false; push_step(&mut state, (&id, &name, "REQ"), None, 0, req_id, (false, Some(format!("Request not found: {req_id}")))); continue;
                     };
                     let spec = apply_collection_defaults(raw, Some(&col.auth), Some(&col.headers));
+                    let pre_out = eval_pre_script(&spec.pre_request_script, &mut state.vars);
                     match execute_http_request(&spec, &state.vars).await {
-                        Ok(resp) => {
+                        Ok(mut resp) => {
                             for ext in &resp.extracted_vars { if let (true, Some(v)) = (ext.matched, &ext.value) { if !ext.target_var.is_empty() { upsert_env_var(&mut state.vars, &ext.target_var, v, ext.secret); } } }
                             if let Some(sv) = node.get("saveVar").and_then(Value::as_str).filter(|s| !s.trim().is_empty()) { upsert_env_var(&mut state.vars, sv, &resp.body, false); }
+                            let sctx = ScriptEvalContext { status: Some(resp.status), body: &resp.body, headers: &resp.headers, duration_ms: resp.duration_ms };
+                            let post_out = eval_post_script(&spec.post_response_script, &sctx, &mut state.vars);
+                            resp.assertions.extend(pre_out.assertions);
+                            resp.assertions.extend(post_out.assertions);
                             state.last_status = Some(resp.status);
                             let passed = if resp.assertions.is_empty() { resp.status < 400 } else { resp.assertions.iter().all(|a| a.passed) };
                             if !passed { all_ok = false; }
@@ -161,9 +180,7 @@ fn exec_nodes(nodes: Vec<Value>, col: Arc<CollectionFile>, mut state: FlowState)
                             cfg.command = interpolate_text(&cfg.command, &state.vars);
                             match execute_db_query(cfg).await {
                                 Ok(res) => {
-                                    if let Some(sv) = node.get("saveVar").and_then(Value::as_str).filter(|s| !s.trim().is_empty()) {
-                                        upsert_env_var(&mut state.vars, sv, &res.raw_text, false);
-                                    }
+                                    if let Some(sv) = node.get("saveVar").and_then(Value::as_str).filter(|s| !s.trim().is_empty()) { upsert_env_var(&mut state.vars, sv, &res.raw_text, false); }
                                     if !res.ok { all_ok = false; }
                                     push_step(&mut state, (&id, &name, "DB"), None, res.duration_ms, &res.banner, (res.ok, res.error));
                                 }
@@ -215,13 +232,25 @@ pub(crate) fn load_env_profile(path: &Path, profile_name: Option<&str>) -> Resul
     Ok(merged)
 }
 
+pub(crate) async fn notify_webhook_if_configured(
+    webhook: Option<&str>, on_fail: bool, kind: &str, name: &str, steps: &[CollectionRunStepResult], duration_ms: u64,
+) {
+    let Some(url) = webhook.map(str::trim).filter(|s| !s.is_empty()) else { return; };
+    let passed_steps = steps.iter().filter(|s| s.passed).count();
+    let failed_names: Vec<String> = steps.iter().filter(|s| !s.passed).map(|s| s.request_name.clone()).collect();
+    let summary = WebhookSummary { kind, name, total_steps: steps.len(), passed_steps, failed_steps: failed_names.len(), duration_ms, failed_names: &failed_names };
+    match send_webhook(url, on_fail, &summary).await {
+        Ok(true) => eprintln!("Webhook notified ({})", redact_url_query(url)),
+        Ok(false) => {}
+        Err(e) => eprintln!("Warning: webhook delivery failed: {e}"),
+    }
+}
+
 /// Runs a saved ApiForge flow YAML file headlessly against a collection and optional environment file.
-pub async fn run_flow_file(
-    flow_path: &Path, col_path: &Path, env_path: Option<&Path>, profile: Option<&str>, junit: Option<&Path>, markdown: Option<&Path>,
-) -> ExitCode {
-    let flow_val: Value = match std::fs::read_to_string(flow_path).map_err(|e| e.to_string()).and_then(|s| serde_yaml::from_str(&s).map_err(|e| e.to_string())) { Ok(v) => v, Err(e) => { eprintln!("Error loading flow: {e}"); return ExitCode::from(2); } };
-    let col: CollectionFile = match std::fs::read_to_string(col_path).map_err(|e| e.to_string()).and_then(|s| serde_yaml::from_str(&s).map_err(|e| e.to_string())) { Ok(c) => c, Err(e) => { eprintln!("Error loading collection: {e}"); return ExitCode::from(2); } };
-    let vars = match env_path { Some(p) => match load_env_profile(p, profile) { Ok(v) => v, Err(e) => { eprintln!("Error: {e}"); return ExitCode::from(2); } }, None => Vec::new() };
+pub async fn run_flow_file(cfg: FlowRunConfig<'_>) -> ExitCode {
+    let flow_val: Value = match std::fs::read_to_string(cfg.flow_path).map_err(|e| e.to_string()).and_then(|s| serde_yaml::from_str(&s).map_err(|e| e.to_string())) { Ok(v) => v, Err(e) => { eprintln!("Error loading flow: {e}"); return ExitCode::from(2); } };
+    let col: CollectionFile = match std::fs::read_to_string(cfg.col_path).map_err(|e| e.to_string()).and_then(|s| serde_yaml::from_str(&s).map_err(|e| e.to_string())) { Ok(c) => c, Err(e) => { eprintln!("Error loading collection: {e}"); return ExitCode::from(2); } };
+    let vars = match cfg.env_path { Some(p) => match load_env_profile(p, cfg.profile) { Ok(v) => v, Err(e) => { eprintln!("Error: {e}"); return ExitCode::from(2); } }, None => Vec::new() };
     let flow_name = flow_val.get("name").and_then(Value::as_str).unwrap_or("Test Flow").to_string();
     let nodes = flow_val.get("nodes").and_then(Value::as_array).cloned().unwrap_or_default();
     let started = Instant::now();
@@ -231,8 +260,9 @@ pub async fn run_flow_file(
     let (total, passed) = (state.steps.len(), state.steps.iter().filter(|s| s.passed).count());
     let failed = total.saturating_sub(passed);
     let (md, xml) = render_reports(&flow_name, &state.steps, total_ms);
-    if let Some(p) = junit { if let Err(e) = write_atomic_path(p, xml.as_bytes()) { eprintln!("Error writing JUnit: {e}"); return ExitCode::from(2); } }
-    if let Some(p) = markdown { if let Err(e) = write_atomic_path(p, md.as_bytes()) { eprintln!("Error writing Markdown: {e}"); return ExitCode::from(2); } }
+    if let Some(p) = cfg.junit { if let Err(e) = write_atomic_path(p, xml.as_bytes()) { eprintln!("Error writing JUnit: {e}"); return ExitCode::from(2); } }
+    if let Some(p) = cfg.markdown { if let Err(e) = write_atomic_path(p, md.as_bytes()) { eprintln!("Error writing Markdown: {e}"); return ExitCode::from(2); } }
+    notify_webhook_if_configured(cfg.webhook, cfg.webhook_on_fail, "flow", &flow_name, &state.steps, total_ms).await;
     println!("{flow_name} — {passed}/{total} passed ({failed} failed) in {total_ms} ms");
     if ok && failed == 0 { ExitCode::SUCCESS } else { ExitCode::from(1) }
 }
@@ -253,7 +283,6 @@ mod tests {
         std::fs::write(&json_p, r#"[{"id":1,"ok":true,"tag":null,"name":"alpha"}]"#).unwrap();
         let jrows = load_dataset_rows(&json_p).expect("json");
         assert_eq!((jrows[0]["id"].as_str(), jrows[0]["ok"].as_str(), jrows[0]["tag"].as_str()), ("1", "true", ""));
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[tokio::test]
@@ -266,8 +295,8 @@ mod tests {
         let (col_p, flow_p, junit_p, md_p) = (dir.join("col.yaml"), dir.join("flow.yaml"), dir.join("out.xml"), dir.join("out.md"));
         std::fs::write(&col_p, "id: c1\nname: Demo\nrequests: []\n").unwrap();
         std::fs::write(&flow_p, "id: f1\nname: Smoke Flow\nnodes:\n  - { id: c1, type: condition, name: Check, enabled: true, expression: 'status == 0', children: [{ id: l1, type: loop, name: Repeat, enabled: true, loopCount: 3, loopVar: idx, children: [{ id: d1, type: delay, name: Pause, enabled: true, delayMs: 0 }] }] }\n  - { id: p1, type: parallel, name: Fan, enabled: true, children: [{ id: d2, type: delay, name: P1, enabled: true, delayMs: 0 }, { id: d3, type: delay, name: P2, enabled: true, delayMs: 0 }] }\n").unwrap();
-        assert_eq!(run_flow_file(&flow_p, &col_p, None, None, Some(&junit_p), Some(&md_p)).await, ExitCode::SUCCESS);
+        let code = run_flow_file(FlowRunConfig { flow_path: &flow_p, col_path: &col_p, env_path: None, profile: None, junit: Some(&junit_p), markdown: Some(&md_p), webhook: None, webhook_on_fail: false }).await;
+        assert_eq!(code, ExitCode::SUCCESS);
         assert!(std::fs::read_to_string(&junit_p).unwrap().contains("Smoke Flow") && std::fs::read_to_string(&md_p).unwrap().contains("6/6 passed"));
-        let _ = std::fs::remove_dir_all(&dir);
     }
 }

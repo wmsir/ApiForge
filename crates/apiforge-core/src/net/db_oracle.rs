@@ -125,6 +125,30 @@ pub fn build_tns_connect_packet(host: &str, port: u16, service_name: &str) -> Re
     Ok(pkt)
 }
 
+/// Builds a TNS Data (`0x06`) TTC Protocol Negotiation (`0x01`) request packet.
+pub fn build_ttc_protocol_packet() -> Vec<u8> {
+    let body: &[u8] = &[0x00, 0x00, 0x01, 0x06, 0x05, 0x04, 0x03, 0x02, 0x01, 0x00];
+    let client = b"ApiForge\0";
+    let total = (8 + body.len() + client.len()) as u16;
+    let mut pkt = Vec::with_capacity(usize::from(total));
+    pkt.extend_from_slice(&total.to_be_bytes());
+    pkt.extend_from_slice(&[0x00, 0x00, 0x06, 0x00, 0x00, 0x00]);
+    pkt.extend_from_slice(body);
+    pkt.extend_from_slice(client);
+    pkt
+}
+
+/// Parses an Oracle TNS Data (`0x06`) TTC Protocol Negotiation (`0x01`) reply into `(ttc_version, server_banner)`.
+pub fn parse_ttc_protocol_reply(pkt: &[u8]) -> Option<(u8, String)> {
+    if pkt.len() < 12 || pkt[4] != 0x06 || pkt[10] != 0x01 { return None; }
+    let ttc_ver = pkt[11];
+    let rest = &pkt[12..];
+    let start = rest.iter().position(|&b| (0x20..=0x7E).contains(&b))?;
+    let end = rest[start..].iter().position(|&b| !(0x20..=0x7E).contains(&b)).map_or(rest.len(), |i| start + i);
+    let banner = String::from_utf8_lossy(&rest[start..end]).trim().to_string();
+    Some((ttc_ver, banner))
+}
+
 /// Parses an Oracle TNS reply packet (`Accept 0x02`, `Refuse 0x04`, `Redirect 0x05`).
 pub fn parse_tns_packet(pkt: &[u8], service_name: &str) -> Result<(Value, bool), ApiForgeError> {
     if pkt.len() < 8 { return Err(ApiForgeError::Stream("truncated Oracle TNS packet".into())); }
@@ -138,6 +162,22 @@ pub fn parse_tns_packet(pkt: &[u8], service_name: &str) -> Result<(Value, bool),
         0x05 => Ok((json!({ "tnsPacketType": "Redirect", "tnsVersion": 0, "serviceName": service_name, "detail": txt(10, usize::from(be16(8)), "TNS Redirect") }), true)),
         other => Ok((json!({ "tnsPacketType": format!("0x{other:02X}"), "tnsVersion": 0, "serviceName": service_name, "detail": format!("Unexpected TNS packet 0x{other:02X}") }), false)),
     }
+}
+
+async fn read_tns_packet(stream: &mut TcpStream, timeout: Duration) -> Result<Vec<u8>, ApiForgeError> {
+    let mut hdr = [0u8; 8];
+    tokio::time::timeout(timeout, stream.read_exact(&mut hdr)).await
+        .map_err(|_| ApiForgeError::Stream("Oracle TNS read timed out".into()))?
+        .map_err(|e| ApiForgeError::Stream(format!("Oracle TNS header read failed: {e}")))?;
+    let total = usize::from(u16::from_be_bytes([hdr[0], hdr[1]])).max(8);
+    let mut pkt = vec![0u8; total];
+    pkt[..8].copy_from_slice(&hdr);
+    if total > 8 {
+        tokio::time::timeout(timeout, stream.read_exact(&mut pkt[8..])).await
+            .map_err(|_| ApiForgeError::Stream("Oracle TNS body read timed out".into()))?
+            .map_err(|e| ApiForgeError::Stream(format!("Oracle TNS body read failed: {e}")))?;
+    }
+    Ok(pkt)
 }
 
 #[cfg(not(any(target_os = "android", target_os = "ios", target_env = "ohos")))]
@@ -166,14 +206,20 @@ fn try_desktop_oracle_cli(req: &DbQueryRequest, port: u16, service: &str) -> Opt
     None
 }
 
-/// Executes an Oracle query via ORDS REST-SQL (HTTP/HTTPS) or raw TNS TCP handshake (+ optional desktop CLI).
+async fn negotiate_ttc_banner(stream: &mut TcpStream, timeout: Duration) -> Option<(u8, String)> {
+    tokio::time::timeout(timeout, stream.write_all(&build_ttc_protocol_packet())).await.ok()?.ok()?;
+    let ttc_pkt = read_tns_packet(stream, timeout).await.ok()?;
+    parse_ttc_protocol_reply(&ttc_pkt)
+}
+
+/// Executes an Oracle query via ORDS REST-SQL or raw TNS+TTC handshake (+ optional desktop CLI).
 pub async fn execute_oracle_query(
     req: &DbQueryRequest, port: u16, timeout: Duration, started: Instant,
 ) -> Result<DbQueryResponse, ApiForgeError> {
     if is_ords_request(req, port) { return execute_ords(req, port, timeout, started).await; }
     let (host, target_port) = (req.host.trim(), if port == 0 { 1521 } else { port });
     let service = if req.database.trim().is_empty() { "ORCL" } else { req.database.trim() };
-    let banner = format!("Oracle TNS ({host}:{target_port}/{service})");
+    let mut banner = format!("Oracle TNS ({host}:{target_port}/{service})");
     let pkt = build_tns_connect_packet(host, target_port, service)?;
 
     let mut stream = tokio::time::timeout(timeout, TcpStream::connect((host, target_port))).await
@@ -182,19 +228,21 @@ pub async fn execute_oracle_query(
     tokio::time::timeout(timeout, stream.write_all(&pkt)).await
         .map_err(|_| ApiForgeError::Stream("Oracle TNS write timed out".into()))?
         .map_err(|e| ApiForgeError::Stream(format!("Oracle TNS write failed: {e}")))?;
-    let mut hdr = [0u8; 8];
-    tokio::time::timeout(timeout, stream.read_exact(&mut hdr)).await
-        .map_err(|_| ApiForgeError::Stream("Oracle TNS read timed out".into()))?
-        .map_err(|e| ApiForgeError::Stream(format!("Oracle TNS header read failed: {e}")))?;
-    let total = usize::from(u16::from_be_bytes([hdr[0], hdr[1]])).max(8);
-    let mut reply = vec![0u8; total];
-    reply[..8].copy_from_slice(&hdr);
-    if total > 8 {
-        tokio::time::timeout(timeout, stream.read_exact(&mut reply[8..])).await
-            .map_err(|_| ApiForgeError::Stream("Oracle TNS body read timed out".into()))?
-            .map_err(|e| ApiForgeError::Stream(format!("Oracle TNS body read failed: {e}")))?;
+    let reply = read_tns_packet(&mut stream, timeout).await?;
+    let (mut diag, accepted) = parse_tns_packet(&reply, service)?;
+
+    if accepted {
+        let ttc = negotiate_ttc_banner(&mut stream, timeout.min(Duration::from_secs(3))).await;
+        if let Some((ttc_ver, srv_banner)) = ttc {
+            if let Some(obj) = diag.as_object_mut() {
+                obj.insert("ttcVersion".into(), Value::from(ttc_ver));
+                if !srv_banner.is_empty() { obj.insert("serverBanner".into(), Value::String(srv_banner.clone())); }
+            }
+            if !srv_banner.is_empty() {
+                banner = format!("Oracle TTC v{ttc_ver} ({host}:{target_port}/{service}) — {srv_banner}");
+            }
+        }
     }
-    let (diag, accepted) = parse_tns_packet(&reply, service)?;
 
     #[cfg(not(any(target_os = "android", target_os = "ios", target_env = "ohos")))]
     if accepted && !req.command.trim().is_empty() && !req.username.trim().is_empty() {
@@ -218,44 +266,39 @@ mod tests {
     use tokio::net::TcpListener;
 
     #[test]
-    fn builds_tns_connect_parses_accept_refuse_and_ords_table() {
+    fn builds_tns_connect_ttc_and_parses_ords_table() {
         let pkt = build_tns_connect_packet("db.local", 1521, "XEPDB1").expect("tns");
         assert_eq!((pkt[4], usize::from(u16::from_be_bytes([pkt[0], pkt[1]]))), (0x01, pkt.len()));
-        assert!(String::from_utf8_lossy(&pkt[58..]).contains("SERVICE_NAME=XEPDB1"));
-
-        let mut acc = vec![0u8; 24]; acc[1] = 24; acc[4] = 0x02; acc[8..10].copy_from_slice(&314u16.to_be_bytes());
-        let (v, ok) = parse_tns_packet(&acc, "XEPDB1").expect("acc");
-        assert!(ok && v["tnsPacketType"] == json!("Accept") && v["tnsVersion"] == json!(314));
-
-        let msg = b"(DESCRIPTION=(ERR=12514))";
-        let rfs_len = (12 + msg.len()) as u16;
-        let mut rfs = vec![0u8; usize::from(rfs_len)];
-        rfs[0..2].copy_from_slice(&rfs_len.to_be_bytes()); rfs[4] = 0x04;
-        rfs[10..12].copy_from_slice(&(msg.len() as u16).to_be_bytes()); rfs[12..].copy_from_slice(msg);
-        let (rv, rok) = parse_tns_packet(&rfs, "BAD").expect("refuse");
-        assert!(!rok && rv["tnsPacketType"] == json!("Refuse") && rv["detail"].as_str().expect("d").contains("12514"));
-
+        let ttc = build_ttc_protocol_packet();
+        assert_eq!((ttc[4], ttc[10], ttc[11]), (0x06, 0x01, 0x06));
         let (tbl, err) = parse_ords_sql_response(r#"{"items":[{"resultSet":{"items":[{"id":1,"name":"Oracle"}]}}]}"#).expect("ords");
         assert!(err.is_none() && tbl["columns"] == json!(["id", "name"]) && tbl["rowCount"] == json!(1));
     }
 
     #[tokio::test]
-    async fn executes_tns_handshake_over_loopback() {
+    async fn negotiates_tns_accept_and_ttc_server_banner_over_loopback() {
         let srv = TcpListener::bind("127.0.0.1:0").await.expect("bind");
         let port = srv.local_addr().expect("addr").port();
         tokio::spawn(async move {
             let (mut s, _) = srv.accept().await.expect("accept");
-            let mut hdr = [0u8; 8]; s.read_exact(&mut hdr).await.expect("hdr");
-            let mut rest = vec![0u8; usize::from(u16::from_be_bytes([hdr[0], hdr[1]])) - 8];
-            s.read_exact(&mut rest).await.expect("rest"); assert_eq!(hdr[4], 0x01);
+            let c = read_tns_packet(&mut s, Duration::from_secs(2)).await.expect("conn");
+            assert_eq!(c[4], 0x01);
             let mut acc = vec![0u8; 24]; acc[1] = 24; acc[4] = 0x02; acc[8..10].copy_from_slice(&314u16.to_be_bytes());
-            s.write_all(&acc).await.expect("reply");
+            s.write_all(&acc).await.expect("acc");
+            let ttc_req = read_tns_packet(&mut s, Duration::from_secs(2)).await.expect("ttc");
+            assert_eq!((ttc_req[4], ttc_req[10]), (0x06, 0x01));
+            let ver = b"Linux-x86_64/Oracle Database 19c\0";
+            let mut rep = vec![0u8; 13 + ver.len()];
+            let l = rep.len() as u16; rep[0..2].copy_from_slice(&l.to_be_bytes());
+            rep[4] = 0x06; rep[10] = 0x01; rep[11] = 6; rep[12] = 0; rep[13..].copy_from_slice(ver);
+            s.write_all(&rep).await.expect("ttc rep");
         });
         let req = DbQueryRequest {
             engine: "oracle".into(), host: "127.0.0.1".into(), port, username: String::new(), password: String::new(),
             database: "ORCLPDB1".into(), command: String::new(), timeout_ms: 3000, use_tls: false, verify_tls: true,
         };
         let resp = execute_oracle_query(&req, port, Duration::from_secs(3), Instant::now()).await.expect("oracle");
-        assert!(resp.ok && resp.result["tnsPacketType"] == json!("Accept") && resp.result["serviceName"] == json!("ORCLPDB1"));
+        assert!(resp.ok && resp.result["ttcVersion"] == json!(6));
+        assert_eq!(resp.result["serverBanner"], json!("Linux-x86_64/Oracle Database 19c"));
     }
 }

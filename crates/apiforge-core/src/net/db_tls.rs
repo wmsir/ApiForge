@@ -102,7 +102,7 @@ impl ServerCertVerifier for InsecureDbCertVerifier {
     }
 }
 
-fn build_db_tls_config(verify_tls: bool) -> Result<Arc<ClientConfig>, ApiForgeError> {
+pub(crate) fn build_db_tls_config(verify_tls: bool) -> Result<Arc<ClientConfig>, ApiForgeError> {
     #[allow(deprecated)]
     let provider = Arc::new(rustls::crypto::ring::default_provider());
     let builder = ClientConfig::builder_with_provider(provider)

@@ -6,6 +6,7 @@ import type {
 } from "../types/api";
 import { interpolateTemplate, redactSecrets } from "./interpolation";
 import { createExpect } from "./scriptExpect";
+import { createScriptRequire } from "./scriptModules";
 import type { ScriptExecutionOutcome } from "./scriptRunner";
 
 export interface SendRequestInput {
@@ -25,6 +26,10 @@ export interface SendRequestResponse {
 
 export interface AsyncScriptOptions {
   depth?: number; maxDepth?: number; timeoutMs?: number;
+  collectionVars?: EnvVariable[];
+  iterationData?: Record<string, string>;
+  iteration?: number; iterationCount?: number;
+  cookies?: Array<{ name: string; value: string; domain?: string; path?: string }>;
   sendRequest?: (request: HttpRequestSpec, envVariables: EnvVariable[]) => Promise<HttpResponseData>;
   dbQuery?: (req: DbQueryRequest) => Promise<DbQueryResponse>;
 }
@@ -51,12 +56,7 @@ function makeVarStore(initial: EnvVariable[], onChange: (key: string, value: str
         map.set(key, v);
         onChange(key, v);
       },
-      unset: (k: string): void => {
-        const key = String(k).trim();
-        if (!key) return;
-        map.delete(key);
-        onChange(key, null);
-      },
+      unset: (k: string): void => { const key = String(k).trim(); if (key) { map.delete(key); onChange(key, null); } },
       toObject: (): Record<string, string> => Object.fromEntries(map.entries()),
     },
   };
@@ -120,9 +120,7 @@ function buildResponseApi(resp: HttpResponseData) {
           const ok = typeof expected === "number" ? resp.status === expected : resp.statusText === expected;
           if (!ok) throw new Error(`Expected status ${String(expected)} but got ${resp.status} ${resp.statusText}`);
         },
-        header: (name: string) => {
-          if (!w.headers.has(name)) throw new Error(`Expected response header "${name}" to exist`);
-        },
+        header: (name: string) => { if (!w.headers.has(name)) throw new Error(`Expected response header "${name}" to exist`); },
         jsonBody: (path?: string) => {
           const parsed: unknown = JSON.parse(resp.body);
           if (path && (!parsed || typeof parsed !== "object" || !(path in (parsed as Record<string, unknown>)))) {
@@ -131,6 +129,22 @@ function buildResponseApi(resp: HttpResponseData) {
         },
       },
     },
+  };
+}
+
+function buildCookiesApi(resp: HttpResponseData | null, req: HttpRequestSpec, extra?: AsyncScriptOptions["cookies"]) {
+  const map = new Map<string, string>();
+  const rawHeader = req.headers.find((h) => h.enabled && h.key.toLowerCase() === "cookie")?.value ?? "";
+  for (const part of rawHeader.split(";")) {
+    const eq = part.indexOf("=");
+    if (eq > 0) map.set(part.slice(0, eq).trim(), part.slice(eq + 1).trim());
+  }
+  for (const c of extra ?? []) if (c.name) map.set(c.name, c.value);
+  for (const c of resp?.cookies ?? []) if (c.name) map.set(c.name, c.value);
+  return {
+    get: (name: string) => map.get(String(name)), has: (name: string) => map.has(String(name)),
+    toObject: () => Object.fromEntries(map.entries()),
+    all: () => Array.from(map.entries()).map(([name, value]) => ({ name, value })),
   };
 }
 
@@ -146,24 +160,23 @@ const EMPTY_ERR_RESP: HttpResponseData = {
 };
 
 async function runScriptCore(
-  phase: "pre" | "post",
-  code: string,
-  request: HttpRequestSpec,
-  response: HttpResponseData | null,
-  envVars: EnvVariable[],
-  globalVars: EnvVariable[],
-  opts: AsyncScriptOptions = {}
+  phase: "pre" | "post", code: string, request: HttpRequestSpec, response: HttpResponseData | null,
+  envVars: EnvVariable[], globalVars: EnvVariable[], opts: AsyncScriptOptions = {}
 ): Promise<ScriptExecutionOutcome> {
   const clonedReq = structuredClone(request);
   const envUpdates: { key: string; value: string | null }[] = [];
   const globalUpdates: { key: string; value: string | null }[] = [];
+  const collectionUpdates: { key: string; value: string | null }[] = [];
   const logs: ScriptLogEntry[] = [];
   const tests: ScriptTestResult[] = [];
-  const allSecrets = [...globalVars, ...envVars];
-  if (!code.trim()) return { request: clonedReq, envUpdates, globalUpdates, logs, tests, error: null };
+  let nextRequest: string | null | undefined;
+  const allSecrets = [...globalVars, ...(opts.collectionVars ?? []), ...envVars];
+  if (!code.trim()) return { request: clonedReq, envUpdates, globalUpdates, collectionUpdates, logs, tests, error: null };
 
   const globalsStore = makeVarStore(globalVars, (key, value) => globalUpdates.push({ key, value }));
+  const colStore = makeVarStore(opts.collectionVars ?? [], (key, value) => collectionUpdates.push({ key, value }));
   const envStore = makeVarStore(envVars, (key, value) => envUpdates.push({ key, value }));
+  const iterMap = new Map<string, string>(Object.entries(opts.iterationData ?? {}));
   const pendingOps: Promise<void>[] = [];
   const depth = opts.depth ?? 0;
   const maxDepth = opts.maxDepth ?? DEFAULT_MAX_DEPTH;
@@ -171,8 +184,9 @@ async function runScriptCore(
 
   const currentMergedVars = (): EnvVariable[] => {
     const merged = new Map<string, EnvVariable>();
-    for (const [k, v] of globalsStore.map) merged.set(k, { key: k, value: v, secret: false, enabled: true });
-    for (const [k, v] of envStore.map) merged.set(k, { key: k, value: v, secret: false, enabled: true });
+    for (const src of [globalsStore.map, colStore.map, envStore.map, iterMap]) {
+      for (const [k, v] of src) merged.set(k, { key: k, value: v, secret: false, enabled: true });
+    }
     return Array.from(merged.values());
   };
 
@@ -180,16 +194,12 @@ async function runScriptCore(
     if (logs.length < MAX_LOGS) logs.push({ level, phase, message: redactSecrets(formatArgs(args), allSecrets) });
   };
   const sandboxConsole = {
-    log: (...a: unknown[]) => pushLog("log", a),
-    info: (...a: unknown[]) => pushLog("info", a),
-    warn: (...a: unknown[]) => pushLog("warn", a),
-    error: (...a: unknown[]) => pushLog("error", a),
+    log: (...a: unknown[]) => pushLog("log", a), info: (...a: unknown[]) => pushLog("info", a),
+    warn: (...a: unknown[]) => pushLog("warn", a), error: (...a: unknown[]) => pushLog("error", a),
   };
+  const setNextRequest = (target: string | null): void => { nextRequest = target === null ? null : String(target); };
 
-  const sendReq = (
-    urlOrReq: string | SendRequestInput,
-    cb?: (err: Error | null, res?: SendRequestResponse) => void
-  ): Promise<SendRequestResponse> => {
+  const sendReq = (urlOrReq: string | SendRequestInput, cb?: (err: Error | null, res?: SendRequestResponse) => void): Promise<SendRequestResponse> => {
     const promise = (async () => {
       if (depth >= maxDepth) throw new Error(`pm.sendRequest max recursion depth (${maxDepth}) exceeded`);
       if (++subRequestCount > MAX_SUB_REQUESTS) throw new Error(`pm.sendRequest call limit (${MAX_SUB_REQUESTS}) exceeded`);
@@ -207,19 +217,26 @@ async function runScriptCore(
   };
 
   const pm: Record<string, unknown> = {
-    environment: envStore.api,
-    globals: globalsStore.api,
+    environment: envStore.api, globals: globalsStore.api, collectionVariables: colStore.api,
+    iterationData: {
+      get: (k: string) => iterMap.get(String(k)), has: (k: string) => iterMap.has(String(k)),
+      toObject: () => Object.fromEntries(iterMap.entries()),
+    },
+    cookies: buildCookiesApi(response, clonedReq, opts.cookies),
+    info: {
+      eventName: phase === "pre" ? "prerequest" : "test", requestName: clonedReq.name, requestId: clonedReq.id,
+      iteration: opts.iteration ?? 0, iterationCount: opts.iterationCount ?? 1,
+    },
+    execution: { setNextRequest },
     variables: {
-      get: (k: string) => envStore.api.get(k) ?? globalsStore.api.get(k),
-      has: (k: string) => envStore.api.has(k) || globalsStore.api.has(k),
+      get: (k: string) => iterMap.get(String(k)) ?? envStore.api.get(k) ?? colStore.api.get(k) ?? globalsStore.api.get(k),
+      has: (k: string) => iterMap.has(String(k)) || envStore.api.has(k) || colStore.api.has(k) || globalsStore.api.has(k),
       set: (k: string, v: unknown) => envStore.api.set(k, v),
       replaceIn: (tpl: string) => interpolateTemplate(String(tpl), currentMergedVars()),
     },
     request: {
-      get url() { return clonedReq.url; },
-      set url(v: string) { clonedReq.url = String(v); },
-      get method() { return clonedReq.method; },
-      set method(v: string) { clonedReq.method = String(v).toUpperCase(); },
+      get url() { return clonedReq.url; }, set url(v: string) { clonedReq.url = String(v); },
+      get method() { return clonedReq.method; }, set method(v: string) { clonedReq.method = String(v).toUpperCase(); },
       headers: {
         get: (n: string) => clonedReq.headers.find((h) => h.enabled && h.key.toLowerCase() === String(n).toLowerCase())?.value,
         add: (item: { key: string; value: string } | string, val?: string) => {
@@ -237,14 +254,12 @@ async function runScriptCore(
       },
     },
     response: response ? buildResponseApi(response) : undefined,
-    expect: createExpect,
-    sendRequest: sendReq,
+    expect: createExpect, sendRequest: sendReq,
     db: {
       query: (req: DbQueryRequest): Promise<DbQueryResponse> => {
         const vars = currentMergedVars();
         return (opts.dbQuery ?? dbExecuteQuery)({
-          ...req,
-          host: interpolateTemplate(req.host, vars),
+          ...req, host: interpolateTemplate(req.host, vars),
           username: req.username ? interpolateTemplate(req.username, vars) : req.username,
           password: req.password ? interpolateTemplate(req.password, vars) : req.password,
           database: req.database ? interpolateTemplate(req.database, vars) : req.database,
@@ -268,13 +283,13 @@ async function runScriptCore(
   let timer: ReturnType<typeof setTimeout> | null = null;
   try {
     const runner = new AsyncFunction(
-      "pm", "fox", "console", "window", "document", "globalThis", "self",
+      "pm", "fox", "postman", "require", "console", "window", "document", "globalThis", "self",
       "fetch", "XMLHttpRequest", "WebSocket", "localStorage", "sessionStorage",
       "indexedDB", "navigator", "location", `"use strict";\n${code}`
     );
     const timeoutMs = opts.timeoutMs ?? DEFAULT_TIMEOUT_MS;
     const runPromise = (async () => {
-      await runner(pm, pm, sandboxConsole, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined);
+      await runner(pm, pm, { setNextRequest }, createScriptRequire(), sandboxConsole, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined);
       while (pendingOps.length > 0) await Promise.allSettled(pendingOps.splice(0, pendingOps.length));
     })();
     const timeoutPromise = new Promise<never>((_, reject) => {
@@ -287,7 +302,10 @@ async function runScriptCore(
   } finally {
     if (timer !== null) clearTimeout(timer);
   }
-  return { request: clonedReq, envUpdates, globalUpdates, logs, tests, error };
+  return {
+    request: clonedReq, envUpdates, globalUpdates, collectionUpdates, logs, tests, error,
+    ...(nextRequest !== undefined ? { nextRequest } : {}),
+  };
 }
 
 export function runPreRequestScriptAsync(

@@ -1,18 +1,12 @@
 import { dbExecuteQuery } from "../services/protocolBridge";
 import { extractErrorMessage, sendHttpRequest } from "../services/tauriBridge";
 import type {
-  AuthConfig,
-  CollectionFile,
-  DbQueryRequest,
-  DbQueryResponse,
-  EnvVariable,
-  HttpRequestSpec,
-  HttpResponseData,
-  KeyValueItem,
+  AuthConfig, CollectionFile, DbQueryRequest, DbQueryResponse, EnvVariable,
+  HttpRequestSpec, HttpResponseData, KeyValueItem,
 } from "../types/api";
 import type { FlowNode, FlowRunReport, FlowStepOutcome, SavedTestFlow } from "../types/v028";
 import { runPostResponseScriptAsync, runPreRequestScriptAsync } from "./asyncScriptRunner";
-import { topologicalDagOrder } from "./freeDagEngine";
+import { executeDagNodes, hasCustomDagGraph, type DagFlowState, type NodeExecOutcome } from "./flowDagExec";
 import { interpolateTemplate, redactSecrets } from "./interpolation";
 import { evaluateJsonPath } from "./jsonPath";
 
@@ -26,15 +20,6 @@ export interface FlowExecutionHooks {
     collectionHeaders?: KeyValueItem[] | null
   ) => Promise<HttpResponseData>;
   dbQuery?: (req: DbQueryRequest) => Promise<DbQueryResponse>;
-}
-
-interface FlowState {
-  envVars: EnvVariable[];
-  globalVars: EnvVariable[];
-  lastStatus: number;
-  lastBody: unknown;
-  lastDurationMs: number;
-  steps: FlowStepOutcome[];
 }
 
 const MAX_LOOP_COUNT = 100;
@@ -55,14 +40,14 @@ function applyVarUpdates(vars: EnvVariable[], updates: { key: string; value: str
   return next;
 }
 
-function mergedVarList(state: FlowState): EnvVariable[] {
+function mergedVarList(state: DagFlowState): EnvVariable[] {
   const map = new Map<string, EnvVariable>();
   for (const v of state.globalVars) if (v.enabled && v.key.trim()) map.set(v.key.trim(), v);
   for (const v of state.envVars) if (v.enabled && v.key.trim()) map.set(v.key.trim(), v);
   return Array.from(map.values());
 }
 
-function evaluateCondition(expr: string, state: FlowState): boolean {
+function evaluateCondition(expr: string, state: DagFlowState): boolean {
   const trimmed = expr.trim();
   if (!trimmed) return false;
   const varList = mergedVarList(state);
@@ -89,7 +74,7 @@ async function sleepCancellable(ms: number, isCancelled: () => boolean): Promise
   return Math.max(0, Math.round(performance.now() - start));
 }
 
-function applyResponseExtractors(req: HttpRequestSpec, resp: HttpResponseData, state: FlowState): void {
+function applyResponseExtractors(req: HttpRequestSpec, resp: HttpResponseData, state: DagFlowState): void {
   for (const ext of resp.extractedVars ?? []) {
     if (ext.matched && ext.value !== null && ext.targetVar.trim()) {
       state.envVars = applyVarUpdates(state.envVars, [{ key: ext.targetVar.trim(), value: ext.value }]);
@@ -117,15 +102,15 @@ async function runNode(
   node: FlowNode,
   depth: number,
   collection: CollectionFile,
-  state: FlowState,
+  state: DagFlowState,
   hooks: FlowExecutionHooks
-): Promise<boolean> {
+): Promise<NodeExecOutcome> {
   const isCancelled = hooks.isCancelled ?? (() => false);
   const emit = (step: FlowStepOutcome) => { state.steps.push(step); hooks.onStep?.(step); };
-  if (isCancelled()) return false;
+  if (isCancelled()) return { ok: false };
   if (!node.enabled) {
     emit({ nodeId: node.id, nodeName: node.name, nodeType: node.type, passed: true, skipped: true, durationMs: 0, detail: "Skipped (disabled)", depth });
-    return true;
+    return { ok: true };
   }
 
   const t0 = performance.now();
@@ -137,14 +122,14 @@ async function runNode(
   if (node.type === "delay") {
     const waited = await sleepCancellable(node.delayMs ?? 0, isCancelled);
     emit({ nodeId: node.id, nodeName: node.name, nodeType: node.type, passed: true, durationMs: waited, detail: `Waited ${waited} ms`, depth });
-    return true;
+    return { ok: true };
   }
 
   if (node.type === "request") {
     const rawReq = collection.requests.find((r) => r.id === node.requestId);
     if (!rawReq) {
       emit({ nodeId: node.id, nodeName: node.name, nodeType: node.type, passed: false, durationMs: elapsed(), detail: `Request not found: ${node.requestId ?? "(none)"}`, depth });
-      return false;
+      return { ok: false };
     }
     try {
       const pre = await runPreRequestScriptAsync(rawReq.preRequestScript ?? "", rawReq, state.envVars, state.globalVars, scriptOpts);
@@ -165,17 +150,17 @@ async function runNode(
       const passed = !pre.error && !post.error && (checks.length === 0 ? resp.status < 400 : checks.every(Boolean));
       const detail = redactSecrets(pre.error ?? post.error ?? `${pre.request.method} ${resp.status} ${resp.statusText}`, mergedVarList(state));
       emit({ nodeId: node.id, nodeName: node.name || rawReq.name, nodeType: node.type, passed, durationMs: resp.durationMs, status: resp.status, detail, depth });
-      return passed;
+      return { ok: passed };
     } catch (err) {
       emit({ nodeId: node.id, nodeName: node.name || rawReq.name, nodeType: node.type, passed: false, durationMs: elapsed(), detail: redactSecrets(extractErrorMessage(err), mergedVarList(state)), depth });
-      return false;
+      return { ok: false };
     }
   }
 
   if (node.type === "db_query") {
     if (!node.dbConfig) {
       emit({ nodeId: node.id, nodeName: node.name, nodeType: node.type, passed: false, durationMs: elapsed(), detail: "Missing database configuration", depth });
-      return false;
+      return { ok: false };
     }
     try {
       const vars = mergedVarList(state);
@@ -190,10 +175,10 @@ async function runNode(
       });
       if (node.saveVar?.trim()) state.envVars = applyVarUpdates(state.envVars, [{ key: node.saveVar.trim(), value: res.rawText }]);
       emit({ nodeId: node.id, nodeName: node.name, nodeType: node.type, passed: res.ok, durationMs: res.durationMs, detail: redactSecrets(res.error ?? res.banner, vars), depth });
-      return res.ok;
+      return { ok: res.ok };
     } catch (err) {
       emit({ nodeId: node.id, nodeName: node.name, nodeType: node.type, passed: false, durationMs: elapsed(), detail: extractErrorMessage(err), depth });
-      return false;
+      return { ok: false };
     }
   }
 
@@ -206,7 +191,7 @@ async function runNode(
     const passed = !out.error && !failedTest;
     const detail = out.error ?? (failedTest ? `Failed: ${failedTest.name} (${failedTest.error ?? "assertion"})` : `Executed (${out.tests.length} tests, ${out.logs.length} logs)`);
     emit({ nodeId: node.id, nodeName: node.name, nodeType: node.type, passed, durationMs: elapsed(), detail, depth });
-    return passed;
+    return { ok: passed };
   }
 
   if (node.type === "condition") {
@@ -214,15 +199,15 @@ async function runNode(
     try { matched = evaluateCondition(node.expression ?? "", state); }
     catch (err) {
       emit({ nodeId: node.id, nodeName: node.name, nodeType: node.type, passed: false, durationMs: elapsed(), detail: `Condition error: ${extractErrorMessage(err)}`, depth });
-      return false;
+      return { ok: false, conditionMatched: false };
     }
     emit({ nodeId: node.id, nodeName: node.name, nodeType: node.type, passed: true, durationMs: elapsed(), detail: `${node.expression ?? ""} -> ${matched ? "TRUE (Then)" : "FALSE (Else)"}`, depth });
     let allOk = true;
     for (const child of matched ? (node.children ?? []) : (node.elseChildren ?? [])) {
       if (isCancelled()) break;
-      if (!(await runNode(child, depth + 1, collection, state, hooks))) allOk = false;
+      if (!(await runNode(child, depth + 1, collection, state, hooks)).ok) allOk = false;
     }
-    return allOk;
+    return { ok: allOk, conditionMatched: matched };
   }
 
   if (node.type === "loop") {
@@ -234,19 +219,19 @@ async function runNode(
       state.envVars = applyVarUpdates(state.envVars, [{ key: loopVar, value: String(i) }]);
       for (const child of node.children ?? []) {
         if (isCancelled()) break;
-        if (!(await runNode(child, depth + 1, collection, state, hooks))) allOk = false;
+        if (!(await runNode(child, depth + 1, collection, state, hooks)).ok) allOk = false;
       }
       completed++;
     }
     emit({ nodeId: node.id, nodeName: node.name, nodeType: node.type, passed: allOk, durationMs: elapsed(), detail: `Completed ${completed}/${count} iterations (${loopVar})`, depth });
-    return allOk;
+    return { ok: allOk };
   }
 
   const children = node.children ?? [];
   const results = await Promise.all(children.map(async (child) => {
-    const branch: FlowState = { envVars: structuredClone(state.envVars), globalVars: structuredClone(state.globalVars), lastStatus: state.lastStatus, lastBody: state.lastBody, lastDurationMs: state.lastDurationMs, steps: [] };
-    const ok = await runNode(child, depth + 1, collection, branch, { ...hooks, onStep: (s) => hooks.onStep?.(s) });
-    return { ok, branch };
+    const branch: DagFlowState = { envVars: structuredClone(state.envVars), globalVars: structuredClone(state.globalVars), lastStatus: state.lastStatus, lastBody: state.lastBody, lastDurationMs: state.lastDurationMs, steps: [] };
+    const res = await runNode(child, depth + 1, collection, branch, { ...hooks, onStep: (s) => hooks.onStep?.(s) });
+    return { ok: res.ok, branch };
   }));
   let allOk = true;
   for (const r of results) {
@@ -255,7 +240,7 @@ async function runNode(
     state.envVars = applyVarUpdates(state.envVars, r.branch.envVars.map((v) => ({ key: v.key, value: v.value })));
   }
   emit({ nodeId: node.id, nodeName: node.name, nodeType: node.type, passed: allOk, durationMs: elapsed(), detail: `Ran ${children.length} branches in parallel`, depth });
-  return allOk;
+  return { ok: allOk };
 }
 
 export async function executeTestFlow(
@@ -267,12 +252,20 @@ export async function executeTestFlow(
 ): Promise<FlowRunReport> {
   const startedAt = Date.now();
   const t0 = performance.now();
-  const state: FlowState = { envVars: structuredClone(envVars), globalVars: structuredClone(globalVars), lastStatus: 0, lastBody: null, lastDurationMs: 0, steps: [] };
-  const orderedRoots = topologicalDagOrder(flow.nodes);
-  for (const node of orderedRoots) {
-    if (hooks.isCancelled?.()) break;
-    await runNode(node, 0, collection, state, hooks);
+  const state: DagFlowState = { envVars: structuredClone(envVars), globalVars: structuredClone(globalVars), lastStatus: 0, lastBody: null, lastDurationMs: 0, steps: [] };
+  const isCancelled = hooks.isCancelled ?? (() => false);
+
+  if (hasCustomDagGraph(flow.nodes)) {
+    await executeDagNodes(flow.nodes, state, isCancelled, (node, branchState) =>
+      runNode(node, 0, collection, branchState, hooks)
+    );
+  } else {
+    for (const node of flow.nodes) {
+      if (isCancelled()) break;
+      await runNode(node, 0, collection, state, hooks);
+    }
   }
+
   return {
     flowId: flow.id,
     flowName: flow.name,

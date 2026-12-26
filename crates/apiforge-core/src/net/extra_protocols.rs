@@ -2,7 +2,7 @@ use std::future::Future;
 use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
-use serde_json::{json, Map, Value};
+use serde_json::json;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpStream;
 
@@ -12,7 +12,6 @@ use crate::net::db_tls::{upgrade_to_tls, DbStream};
 use crate::net::redact::now_ms;
 
 const MAX_FRAME_BYTES: usize = 4 * 1024 * 1024;
-const MAX_BSON_DEPTH: u8 = 32;
 const MAX_MQTT_MESSAGES: usize = 200;
 fn default_mqtt_port() -> u16 { 1883 }
 fn default_listen_ms() -> u64 { 2_500 }
@@ -40,116 +39,6 @@ pub struct MqttActionResponse {
 
 async fn io_to<T, E: std::fmt::Display>(t: Duration, f: impl Future<Output = Result<T, E>>, ctx: &str) -> Result<T, ApiForgeError> {
     tokio::time::timeout(t, f).await.map_err(|_| ApiForgeError::Stream(format!("{ctx} timed out")))?.map_err(|e| ApiForgeError::Stream(format!("{ctx} failed: {e}")))
-}
-
-fn push_bson_elem(out: &mut Vec<u8>, key: &str, val: &Value, depth: u8) -> Result<(), ApiForgeError> {
-    if depth > MAX_BSON_DEPTH || key.contains('\0') { return Err(ApiForgeError::InvalidInput("invalid BSON key or nesting".into())); }
-    let pk = |b: &mut Vec<u8>, tag: u8| { b.push(tag); b.extend_from_slice(key.as_bytes()); b.push(0); };
-    match val {
-        Value::Null => pk(out, 0x0A),
-        Value::Bool(b) => { pk(out, 0x08); out.push(u8::from(*b)); }
-        Value::Number(n) => match n.as_i64() {
-            Some(i) => if let Ok(v) = i32::try_from(i) { pk(out, 0x10); out.extend_from_slice(&v.to_le_bytes()); } else { pk(out, 0x12); out.extend_from_slice(&i.to_le_bytes()); },
-            None => { pk(out, 0x01); out.extend_from_slice(&n.as_f64().unwrap_or(0.0).to_le_bytes()); }
-        },
-        Value::String(s) => { pk(out, 0x02); out.extend_from_slice(&((s.len() + 1) as i32).to_le_bytes()); out.extend_from_slice(s.as_bytes()); out.push(0); }
-        Value::Object(m) => { pk(out, 0x03); out.extend_from_slice(&encode_bson_map(m, depth + 1)?); }
-        Value::Array(arr) => {
-            pk(out, 0x04); let mut sub = vec![0u8; 4];
-            for (i, item) in arr.iter().enumerate() { push_bson_elem(&mut sub, &i.to_string(), item, depth + 1)?; }
-            sub.push(0); let l = (sub.len() as i32).to_le_bytes(); sub[..4].copy_from_slice(&l); out.extend_from_slice(&sub);
-        }
-    }
-    Ok(())
-}
-
-fn encode_bson_map(map: &Map<String, Value>, depth: u8) -> Result<Vec<u8>, ApiForgeError> {
-    let mut buf = vec![0u8; 4];
-    for (k, v) in map { if k != "$db" { push_bson_elem(&mut buf, k, v, depth)?; } }
-    if let Some(db_val) = map.get("$db") { push_bson_elem(&mut buf, "$db", db_val, depth)?; }
-    buf.push(0); let l = (buf.len() as i32).to_le_bytes(); buf[..4].copy_from_slice(&l); Ok(buf)
-}
-
-fn read_cstr(buf: &[u8], pos: &mut usize) -> Result<String, ApiForgeError> {
-    let rel = buf.get(*pos..).and_then(|s| s.iter().position(|&b| b == 0)).ok_or_else(|| ApiForgeError::Stream("unterminated BSON cstring".into()))?;
-    let s = String::from_utf8_lossy(&buf[*pos..*pos + rel]).into_owned(); *pos += rel + 1; Ok(s)
-}
-
-fn hex_slice(b: &[u8], pos: &mut usize, n: usize) -> Value {
-    let s: String = b[*pos..*pos + n].iter().map(|x| format!("{x:02x}")).collect(); *pos += n; Value::String(s)
-}
-
-fn decode_bson_doc(buf: &[u8], pos: &mut usize, depth: u8) -> Result<Value, ApiForgeError> {
-    if depth > MAX_BSON_DEPTH || *pos + 5 > buf.len() { return Err(ApiForgeError::Stream("invalid BSON document".into())); }
-    let start = *pos; let doc_len = i32::from_le_bytes([buf[start], buf[start + 1], buf[start + 2], buf[start + 3]]);
-    if doc_len < 5 || start.saturating_add(doc_len as usize) > buf.len() { return Err(ApiForgeError::Stream("invalid BSON length".into())); }
-    let end = start + doc_len as usize; *pos += 4;
-    let mut map = Map::new();
-    while *pos + 1 < end {
-        let tag = buf[*pos]; *pos += 1; let key = read_cstr(buf, pos)?;
-        let val = match tag {
-            0x01 if *pos + 8 <= end => { let v = f64::from_le_bytes(buf[*pos..*pos + 8].try_into().unwrap_or([0; 8])); *pos += 8; json!(v) }
-            0x02 | 0x0D | 0x0E if *pos + 4 <= end => {
-                let n = i32::from_le_bytes(buf[*pos..*pos + 4].try_into().unwrap_or([0; 4])); *pos += 4;
-                if n < 1 || pos.saturating_add(n as usize) > end { return Err(ApiForgeError::Stream("truncated BSON string".into())); }
-                let s = String::from_utf8_lossy(&buf[*pos..*pos + n as usize - 1]).into_owned(); *pos += n as usize; Value::String(s)
-            }
-            0x03 => decode_bson_doc(buf, pos, depth + 1)?,
-            0x04 => {
-                let mut pairs: Vec<(usize, Value)> = match decode_bson_doc(buf, pos, depth + 1)? { Value::Object(m) => m.into_iter().map(|(k, v)| (k.parse().unwrap_or(usize::MAX), v)).collect(), _ => Vec::new() };
-                pairs.sort_by_key(|(i, _)| *i); Value::Array(pairs.into_iter().map(|(_, v)| v).collect())
-            }
-            0x05 if *pos + 5 <= end => {
-                let n = i32::from_le_bytes(buf[*pos..*pos + 4].try_into().unwrap_or([0; 4])); *pos += 5;
-                if n < 0 || pos.saturating_add(n as usize) > end { return Err(ApiForgeError::Stream("truncated BSON binary".into())); }
-                hex_slice(buf, pos, n as usize)
-            }
-            0x06 | 0x0A => Value::Null,
-            0x07 if *pos + 12 <= end => hex_slice(buf, pos, 12),
-            0x08 if *pos < end => { let b = buf[*pos] != 0; *pos += 1; Value::Bool(b) }
-            0x09 | 0x11 | 0x12 if *pos + 8 <= end => { let v = i64::from_le_bytes(buf[*pos..*pos + 8].try_into().unwrap_or([0; 8])); *pos += 8; Value::from(v) }
-            0x0B => { let (p, o) = (read_cstr(buf, pos)?, read_cstr(buf, pos)?); Value::String(format!("/{p}/{o}")) }
-            0x10 if *pos + 4 <= end => { let v = i32::from_le_bytes(buf[*pos..*pos + 4].try_into().unwrap_or([0; 4])); *pos += 4; Value::from(v) }
-            0x13 if *pos + 16 <= end => hex_slice(buf, pos, 16),
-            0x7F => Value::String("MaxKey".into()),
-            0xFF => Value::String("MinKey".into()),
-            other => return Err(ApiForgeError::Stream(format!("unsupported BSON type 0x{other:02x}"))),
-        };
-        map.insert(key, val);
-    }
-    *pos = end; Ok(Value::Object(map))
-}
-
-/// Executes a MongoDB JSON command via pure-Rust BSON + `OP_MSG` (opcode 2013).
-pub async fn execute_mongodb_cmd(req: &DbQueryRequest, port: u16, timeout: Duration, started: Instant) -> Result<DbQueryResponse, ApiForgeError> {
-    let (host, target_port) = (req.host.trim(), if port == 0 { 27017 } else { port });
-    let db = if req.database.trim().is_empty() { "admin" } else { req.database.trim() };
-    let mut cmd_map = if req.command.trim().is_empty() {
-        let mut m = Map::new(); m.insert("ping".into(), Value::from(1)); m
-    } else {
-        match serde_json::from_str::<Value>(req.command.trim()) {
-            Ok(Value::Object(m)) => m,
-            Ok(_) => return Err(ApiForgeError::InvalidInput("MongoDB command must be a JSON object".into())),
-            Err(e) => return Err(ApiForgeError::InvalidInput(format!("invalid MongoDB JSON command: {e}"))),
-        }
-    };
-    cmd_map.entry("$db".to_string()).or_insert_with(|| Value::String(db.to_string()));
-    let bson = encode_bson_map(&cmd_map, 0)?;
-    let mut frame = Vec::with_capacity(21 + bson.len());
-    for n in [(21 + bson.len()) as i32, 1, 0, 2013, 0] { frame.extend_from_slice(&n.to_le_bytes()); }
-    frame.push(0u8); frame.extend_from_slice(&bson);
-    let mut stream = io_to(timeout, TcpStream::connect((host, target_port)), "MongoDB connect").await?;
-    io_to(timeout, stream.write_all(&frame), "MongoDB write").await?;
-    let mut hdr = [0u8; 16]; io_to(timeout, stream.read_exact(&mut hdr), "MongoDB header").await?;
-    let (total, opcode) = (i32::from_le_bytes([hdr[0], hdr[1], hdr[2], hdr[3]]) as usize, i32::from_le_bytes([hdr[12], hdr[13], hdr[14], hdr[15]]));
-    if !(21..=MAX_FRAME_BYTES).contains(&total) || opcode != 2013 { return Err(ApiForgeError::Stream(format!("unexpected MongoDB reply (len={total}, op={opcode})"))); }
-    let mut body = vec![0u8; total - 16]; io_to(timeout, stream.read_exact(&mut body), "MongoDB body").await?;
-    if body.get(4) != Some(&0) { return Err(ApiForgeError::Stream("unsupported MongoDB OP_MSG section".into())); }
-    let mut pos = 5usize; let result = decode_bson_doc(&body, &mut pos, 0)?;
-    let ok_flag = result.get("ok").and_then(|v| v.as_f64().or_else(|| v.as_i64().map(|n| n as f64))).unwrap_or(1.0) >= 1.0;
-    let error = (!ok_flag).then(|| result.get("errmsg").and_then(Value::as_str).unwrap_or("MongoDB command failed").to_string());
-    let raw_text = serde_json::to_string_pretty(&result).unwrap_or_else(|_| result.to_string());
-    Ok(DbQueryResponse { ok: ok_flag, engine: "mongodb".into(), duration_ms: started.elapsed().as_millis() as u64, banner: format!("MongoDB OP_MSG ({host}:{target_port}/{db})"), result, raw_text, error })
 }
 
 fn read_be_i16(b: &[u8], p: &mut usize) -> Result<i16, ApiForgeError> {
@@ -287,25 +176,12 @@ mod tests {
     use super::*;
     use tokio::net::TcpListener;
 
-    fn db_req(engine: &str, port: u16, db: &str, cmd: &str) -> DbQueryRequest {
-        serde_json::from_value(json!({ "engine": engine, "host": "127.0.0.1", "port": port, "database": db, "command": cmd, "timeoutMs": 3000 })).expect("db req")
+    fn db_req(engine: &str, port: u16) -> DbQueryRequest {
+        serde_json::from_value(json!({ "engine": engine, "host": "127.0.0.1", "port": port, "timeoutMs": 3000 })).expect("db req")
     }
 
     #[tokio::test]
-    async fn tests_mongodb_kafka_and_mqtt_over_loopback() {
-        let msrv = TcpListener::bind("127.0.0.1:0").await.expect("bind"); let mport = msrv.local_addr().expect("addr").port();
-        tokio::spawn(async move {
-            let (mut s, _) = msrv.accept().await.expect("acc"); let mut hdr = [0u8; 16]; s.read_exact(&mut hdr).await.expect("hdr");
-            let mut body = vec![0u8; i32::from_le_bytes(hdr[..4].try_into().unwrap()) as usize - 16]; s.read_exact(&mut body).await.expect("body");
-            let mut pos = 5; let rd = decode_bson_doc(&body, &mut pos, 0).expect("req"); assert_eq!((&rd["ping"], &rd["$db"]), (&json!(1), &json!("app")));
-            let mut rep = Map::new(); rep.insert("ok".into(), json!(1.0)); rep.insert("version".into(), json!("7.0"));
-            let rb = encode_bson_map(&rep, 0).expect("enc"); let mut out = Vec::new();
-            for n in [(21 + rb.len()) as i32, 2, 1, 2013, 0] { out.extend_from_slice(&n.to_le_bytes()); }
-            out.push(0); out.extend_from_slice(&rb); s.write_all(&out).await.expect("write");
-        });
-        let mresp = execute_mongodb_cmd(&db_req("mongodb", mport, "app", r#"{"ping":1}"#), mport, Duration::from_secs(2), Instant::now()).await.expect("mongo");
-        assert!(mresp.ok && mresp.result["version"] == json!("7.0"));
-
+    async fn tests_kafka_probe_and_mqtt_over_loopback() {
         let ksrv = TcpListener::bind("127.0.0.1:0").await.expect("bind"); let kport = ksrv.local_addr().expect("addr").port();
         tokio::spawn(async move {
             let (mut s, _) = ksrv.accept().await.expect("acc"); let mut lb = [0u8; 4]; s.read_exact(&mut lb).await.expect("len");
@@ -316,7 +192,7 @@ mod tests {
             p.extend_from_slice(&1i32.to_be_bytes()); p.extend_from_slice(&0i16.to_be_bytes()); for n in [0i32, 1, 0, 0] { p.extend_from_slice(&n.to_be_bytes()); }
             s.write_all(&(p.len() as i32).to_be_bytes()).await.expect("wl"); s.write_all(&p).await.expect("wp");
         });
-        let kresp = probe_kafka_broker(&db_req("kafka", kport, "", ""), kport, Duration::from_secs(2), Instant::now()).await.expect("kafka");
+        let kresp = probe_kafka_broker(&db_req("kafka", kport), kport, Duration::from_secs(2), Instant::now()).await.expect("kafka");
         assert!(kresp.ok && kresp.result["brokers"][0]["nodeId"] == json!(1) && kresp.result["topics"][0]["name"] == json!("orders"));
 
         let qsrv = TcpListener::bind("127.0.0.1:0").await.expect("bind"); let qport = qsrv.local_addr().expect("addr").port();

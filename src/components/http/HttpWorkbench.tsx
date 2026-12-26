@@ -5,13 +5,14 @@ import { isTabDirty, type RequestTab } from "../../hooks/useRequestTabs";
 import { useResizablePane } from "../../hooks/useResizablePane";
 import type { I18nDict } from "../../i18n";
 import type {
-  CollectionFile, EndpointStatusTag, EnvVariable, ExtractedVarResult, HttpRequestSpec,
+  CollectionFile, EnvVariable, ExtractedVarResult, HttpRequestSpec,
   HttpResponseData, Locale,
 } from "../../types/api";
 import { methodBadgeClass } from "../../utils/format";
 import { interpolatePreviewUrl } from "../../utils/interpolation";
 import { CodeSnippetModal } from "./CodeSnippetModal";
 import { DynamicVarPopover } from "./DynamicVarPopover";
+import { HttpWorkbenchV050Bar } from "./HttpWorkbenchV050Bar";
 import { RequestDocView } from "./RequestDocView";
 import { RequestTabs } from "./RequestTabs";
 import type { PinnedBaseline } from "./ResponseDiffView";
@@ -20,7 +21,6 @@ import { TabStrip } from "./TabStrip";
 import { VarChipsBar } from "./VarChipsBar";
 
 const METHODS = ["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"];
-const STATUS_TAGS: EndpointStatusTag[] = ["", "developing", "testing", "completed", "deprecated"];
 
 interface HttpWorkbenchProps {
   dict: I18nDict;
@@ -103,14 +103,6 @@ export function HttpWorkbench(p: HttpWorkbenchProps) {
     copyTimerRef.current = setTimeout(() => { copyTimerRef.current = null; setCopied(false); }, 1600);
   };
 
-  const statusLabel = (tag: EndpointStatusTag) => {
-    if (tag === "developing") return dict.statusDeveloping;
-    if (tag === "testing") return dict.statusTesting;
-    if (tag === "completed") return dict.statusCompleted;
-    if (tag === "deprecated") return dict.statusDeprecated;
-    return dict.statusNone;
-  };
-
   return (
     <div className="flex-1 flex flex-col min-h-0 min-w-0">
       <TabStrip
@@ -139,18 +131,13 @@ export function HttpWorkbench(p: HttpWorkbenchProps) {
               onChange={(e) => onChange({ ...request, name: e.target.value })}
               className="px-2 py-0.5 text-xs font-semibold rounded border border-transparent hover:border-slate-700 focus:border-indigo-500 bg-transparent text-slate-100 outline-none min-w-32 max-w-64 flex-1"
             />
-            <select
-              aria-label={dict.endpointStatusLabel}
-              value={request.statusTag ?? ""}
-              onChange={(e) => onChange({ ...request, statusTag: e.target.value as EndpointStatusTag })}
-              className="h-6 px-1.5 text-[11px] rounded border border-slate-800 bg-slate-950 text-slate-300 outline-none cursor-pointer"
-            >
-              {STATUS_TAGS.map((tag) => (
-                <option key={tag || "none"} value={tag} className="bg-slate-900">
-                  {statusLabel(tag)}
-                </option>
-              ))}
-            </select>
+            <HttpWorkbenchV050Bar
+              dict={dict}
+              request={request}
+              response={p.response}
+              onChange={onChange}
+              onNotify={onNotify}
+            />
           </div>
 
           <div className="flex items-center gap-1.5 flex-wrap">

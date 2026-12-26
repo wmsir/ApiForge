@@ -12,9 +12,11 @@ export interface ScriptExecutionOutcome {
   request: HttpRequestSpec;
   envUpdates: { key: string; value: string | null }[];
   globalUpdates: { key: string; value: string | null }[];
+  collectionUpdates?: { key: string; value: string | null }[];
   logs: ScriptLogEntry[];
   tests: ScriptTestResult[];
   error: string | null;
+  nextRequest?: string | null;
 }
 
 function makeVarStore(

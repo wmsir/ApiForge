@@ -34,6 +34,12 @@ pub struct GrpcInvokeRequest {
     pub timeout_ms: u64,
     #[serde(default = "default_true")]
     pub verify_tls: bool,
+    #[serde(default)]
+    pub client_cert_path: String,
+    #[serde(default)]
+    pub client_key_path: String,
+    #[serde(default)]
+    pub ca_cert_path: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -151,7 +157,29 @@ pub async fn invoke_grpc_unary(req: GrpcInvokeRequest) -> Result<GrpcInvokeRespo
     }
 
     let target_url = format!("{endpoint}/{full_service}/{method}");
-    let client = shared_client_with_tls(false, req.verify_tls)?;
+    let has_custom_tls = !req.client_cert_path.trim().is_empty()
+        || !req.client_key_path.trim().is_empty()
+        || !req.ca_cert_path.trim().is_empty();
+    let custom_client = if has_custom_tls {
+        let tls_cfg = crate::net::grpc_bidi::build_grpc_tls_config(
+            req.verify_tls, &req.ca_cert_path, &req.client_cert_path, &req.client_key_path,
+            &[b"h2".as_slice(), b"http/1.1".as_slice()],
+        )?;
+        Some(
+            reqwest::Client::builder()
+                .redirect(reqwest::redirect::Policy::none())
+                .user_agent(concat!("ApiForge/", env!("CARGO_PKG_VERSION")))
+                .use_preconfigured_tls((*tls_cfg).clone())
+                .build()
+                .map_err(|e| ApiForgeError::Http(format!("failed to create gRPC mTLS client: {e}")))?,
+        )
+    } else {
+        None
+    };
+    let client = match custom_client.as_ref() {
+        Some(c) => c,
+        None => shared_client_with_tls(false, req.verify_tls)?,
+    };
     let started = Instant::now();
     let response = client
         .post(&target_url)
@@ -241,9 +269,24 @@ mod tests {
         let out = invoke_grpc_unary(GrpcInvokeRequest {
             endpoint: format!("http://{addr}"), proto_source: proto.into(), service_name: "Echo".into(),
             method_name: "Say".into(), request_json: r#"{"msg":"hi"}"#.into(), metadata: vec![], timeout_ms: 5000, verify_tls: true,
+            client_cert_path: String::new(), client_key_path: String::new(), ca_cert_path: String::new(),
         }).await.expect("invoke");
         assert_eq!(out.grpc_status, 0);
         assert!(out.response_json.contains("world"));
         let _ = srv.await;
+
+        let dir = tempfile::tempdir().expect("tmp");
+        let generated = rcgen::generate_simple_self_signed(vec!["localhost".into()]).expect("rcgen");
+        let (cp, kp) = (dir.path().join("cli.pem"), dir.path().join("cli-key.pem"));
+        std::fs::write(&cp, generated.cert.pem()).expect("cert");
+        std::fs::write(&kp, generated.key_pair.serialize_pem()).expect("key");
+        let bad_mtls = invoke_grpc_unary(GrpcInvokeRequest {
+            endpoint: "https://127.0.0.1:1".into(), proto_source: String::new(), service_name: "Echo".into(),
+            method_name: "Say".into(), request_json: "{}".into(), metadata: vec![], timeout_ms: 500, verify_tls: true,
+            client_cert_path: cp.display().to_string(), client_key_path: String::new(), ca_cert_path: String::new(),
+        }).await;
+        assert!(bad_mtls.is_err());
+        let tls_ok = crate::net::grpc_bidi::build_grpc_tls_config(true, &cp.display().to_string(), &cp.display().to_string(), &kp.display().to_string(), &[b"h2".as_slice(), b"http/1.1".as_slice()]).expect("mtls");
+        assert!(reqwest::Client::builder().use_preconfigured_tls((*tls_ok).clone()).build().is_ok());
     }
 }

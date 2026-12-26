@@ -1,26 +1,150 @@
+#[path = "db_mssql_types.rs"]
+pub mod db_mssql_types;
+
+use std::pin::Pin;
+use std::task::{Context, Poll};
 use std::time::{Duration, Instant};
 
+use rustls_pki_types::ServerName;
 use serde_json::{json, Map, Value};
-use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
+use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt, ReadBuf};
 use tokio::net::TcpStream;
+use tokio_rustls::client::TlsStream;
+use tokio_rustls::TlsConnector;
 
 use crate::error::ApiForgeError;
-use crate::net::aws_sigv4::hex_lower;
 use crate::net::db_client::{DbQueryRequest, DbQueryResponse};
-use crate::net::db_tls::{upgrade_to_tls, DbStream};
+use crate::net::db_tls::build_db_tls_config;
+use db_mssql_types::{decode_tds_value, decode_utf16le, parse_colmetadata, ru16, ru64, utf16le_bytes, TdsCol};
 
 const TDS_MAX_PKT: usize = 4096;
 const MAX_MSG_BYTES: usize = 4 * 1024 * 1024;
 const MAX_ROWS: usize = 500;
-const MAX_COLS: usize = 1024;
 const DEFAULT_SQL: &str = "SELECT @@VERSION AS version";
 
-#[derive(Clone, Debug)]
-struct TdsCol { name: String, type_id: u8, max_len: usize, scale: u8 }
+/// Wraps a stream so TLS handshake records travel inside TDS `0x12` PreLogin packets,
+/// then switches to raw pass-through once `finish_handshake()` is invoked.
+pub struct TdsTlsStream<S> {
+    inner: S, handshake: bool, hdr: [u8; 8], hdr_pos: usize,
+    pkt_rem: usize, out_buf: Vec<u8>, out_pos: usize, pkt_id: u8,
+}
 
-fn utf16le_bytes(s: &str) -> Vec<u8> { s.encode_utf16().flat_map(u16::to_le_bytes).collect() }
-fn decode_utf16le(b: &[u8]) -> String {
-    String::from_utf16_lossy(&b.as_chunks::<2>().0.iter().map(|&c| u16::from_le_bytes(c)).collect::<Vec<_>>())
+impl<S: AsyncWrite + Unpin> TdsTlsStream<S> {
+    pub fn new(inner: S) -> Self {
+        Self { inner, handshake: true, hdr: [0; 8], hdr_pos: 0, pkt_rem: 0, out_buf: Vec::new(), out_pos: 0, pkt_id: 1 }
+    }
+    pub fn finish_handshake(&mut self) { self.handshake = false; }
+
+    fn poll_drain_out(&mut self, cx: &mut Context<'_>) -> Poll<std::io::Result<()>> {
+        while self.out_pos < self.out_buf.len() {
+            match Pin::new(&mut self.inner).poll_write(cx, &self.out_buf[self.out_pos..]) {
+                Poll::Pending => return Poll::Pending,
+                Poll::Ready(Err(e)) => return Poll::Ready(Err(e)),
+                Poll::Ready(Ok(0)) => return Poll::Ready(Err(std::io::ErrorKind::WriteZero.into())),
+                Poll::Ready(Ok(n)) => self.out_pos += n,
+            }
+        }
+        self.out_buf.clear(); self.out_pos = 0;
+        Poll::Ready(Ok(()))
+    }
+}
+
+impl<S: AsyncRead + AsyncWrite + Unpin> AsyncRead for TdsTlsStream<S> {
+    fn poll_read(self: Pin<&mut Self>, cx: &mut Context<'_>, buf: &mut ReadBuf<'_>) -> Poll<std::io::Result<()>> {
+        let me = self.get_mut();
+        if !me.handshake { return Pin::new(&mut me.inner).poll_read(cx, buf); }
+        if me.poll_drain_out(cx)?.is_pending() { return Poll::Pending; }
+        loop {
+            if me.pkt_rem > 0 {
+                let mut tmp = [0u8; 4096];
+                let cap = tmp.len().min(buf.remaining()).min(me.pkt_rem);
+                if cap == 0 { return Poll::Ready(Ok(())); }
+                let mut rb = ReadBuf::new(&mut tmp[..cap]);
+                match Pin::new(&mut me.inner).poll_read(cx, &mut rb) {
+                    Poll::Pending => return Poll::Pending,
+                    Poll::Ready(Err(e)) => return Poll::Ready(Err(e)),
+                    Poll::Ready(Ok(())) => {
+                        let n = rb.filled().len();
+                        if n > 0 { buf.put_slice(rb.filled()); me.pkt_rem -= n; }
+                        return Poll::Ready(Ok(()));
+                    }
+                }
+            }
+            while me.hdr_pos < 8 {
+                let mut rb = ReadBuf::new(&mut me.hdr[me.hdr_pos..8]);
+                match Pin::new(&mut me.inner).poll_read(cx, &mut rb) {
+                    Poll::Pending => return Poll::Pending,
+                    Poll::Ready(Err(e)) => return Poll::Ready(Err(e)),
+                    Poll::Ready(Ok(())) => {
+                        let n = rb.filled().len();
+                        if n == 0 { return Poll::Ready(Ok(())); }
+                        me.hdr_pos += n;
+                    }
+                }
+            }
+            let pkt_len = usize::from(u16::from_be_bytes([me.hdr[2], me.hdr[3]]));
+            me.hdr_pos = 0;
+            if pkt_len < 8 { return Poll::Ready(Err(std::io::Error::new(std::io::ErrorKind::InvalidData, "invalid TDS TLS packet length"))); }
+            me.pkt_rem = pkt_len - 8;
+        }
+    }
+}
+
+impl<S: AsyncWrite + Unpin> AsyncWrite for TdsTlsStream<S> {
+    fn poll_write(self: Pin<&mut Self>, cx: &mut Context<'_>, buf: &[u8]) -> Poll<std::io::Result<usize>> {
+        let me = self.get_mut();
+        if !me.handshake { return Pin::new(&mut me.inner).poll_write(cx, buf); }
+        if me.poll_drain_out(cx)?.is_pending() { return Poll::Pending; }
+        if buf.is_empty() { return Poll::Ready(Ok(0)); }
+        let n = buf.len().min(TDS_MAX_PKT - 8);
+        let (total, eom, pid) = ((n + 8) as u16, u8::from(n == buf.len()), me.pkt_id);
+        me.pkt_id = me.pkt_id.wrapping_add(1);
+        me.out_buf.clear(); me.out_pos = 0;
+        me.out_buf.extend_from_slice(&[0x12, eom, (total >> 8) as u8, (total & 0xFF) as u8, 0, 0, pid, 0]);
+        me.out_buf.extend_from_slice(&buf[..n]);
+        let _ = me.poll_drain_out(cx)?;
+        Poll::Ready(Ok(n))
+    }
+    fn poll_flush(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<std::io::Result<()>> {
+        let me = self.get_mut();
+        if me.handshake && me.poll_drain_out(cx)?.is_pending() { return Poll::Pending; }
+        Pin::new(&mut me.inner).poll_flush(cx)
+    }
+    fn poll_shutdown(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<std::io::Result<()>> {
+        let me = self.get_mut();
+        if me.handshake && me.poll_drain_out(cx)?.is_pending() { return Poll::Pending; }
+        Pin::new(&mut me.inner).poll_shutdown(cx)
+    }
+}
+
+enum MssqlStream { Plain(TcpStream), Tls(Box<TlsStream<TdsTlsStream<TcpStream>>>) }
+
+impl AsyncRead for MssqlStream {
+    fn poll_read(self: Pin<&mut Self>, cx: &mut Context<'_>, buf: &mut ReadBuf<'_>) -> Poll<std::io::Result<()>> {
+        match self.get_mut() { Self::Plain(s) => Pin::new(s).poll_read(cx, buf), Self::Tls(s) => Pin::new(s.as_mut()).poll_read(cx, buf) }
+    }
+}
+impl AsyncWrite for MssqlStream {
+    fn poll_write(self: Pin<&mut Self>, cx: &mut Context<'_>, buf: &[u8]) -> Poll<std::io::Result<usize>> {
+        match self.get_mut() { Self::Plain(s) => Pin::new(s).poll_write(cx, buf), Self::Tls(s) => Pin::new(s.as_mut()).poll_write(cx, buf) }
+    }
+    fn poll_flush(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<std::io::Result<()>> {
+        match self.get_mut() { Self::Plain(s) => Pin::new(s).poll_flush(cx), Self::Tls(s) => Pin::new(s.as_mut()).poll_flush(cx) }
+    }
+    fn poll_shutdown(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<std::io::Result<()>> {
+        match self.get_mut() { Self::Plain(s) => Pin::new(s).poll_shutdown(cx), Self::Tls(s) => Pin::new(s.as_mut()).poll_shutdown(cx) }
+    }
+}
+
+async fn upgrade_tds_tls(stream: TcpStream, host: &str, verify_tls: bool, timeout: Duration) -> Result<MssqlStream, ApiForgeError> {
+    let clean = host.trim().trim_start_matches('[').trim_end_matches(']').to_string();
+    let sni = ServerName::try_from(clean).map_err(|e| ApiForgeError::InvalidInput(format!("invalid TLS host name: {e}")))?;
+    let cfg = build_db_tls_config(verify_tls)?;
+    let mut tls = tokio::time::timeout(timeout, TlsConnector::from(cfg).connect(sni, TdsTlsStream::new(stream)))
+        .await.map_err(|_| ApiForgeError::Stream("SQL Server TDS-TLS handshake timed out".into()))?
+        .map_err(|e| ApiForgeError::Stream(format!("SQL Server TDS-TLS handshake failed: {e}")))?;
+    tls.get_mut().0.finish_handshake();
+    Ok(MssqlStream::Tls(Box::new(tls)))
 }
 
 /// Applies TDS 7.x nibble-swap + XOR `0xA5` password obfuscation to UTF-16LE bytes.
@@ -108,86 +232,6 @@ async fn read_tds_msg<S: AsyncRead + Unpin>(s: &mut S, timeout: Duration) -> Res
     Ok(out)
 }
 
-fn ru8(b: &[u8], p: &mut usize) -> Option<u8> { let &v = b.get(*p)?; *p += 1; Some(v) }
-fn ru16(b: &[u8], p: &mut usize) -> Option<u16> { let s = b.get(*p..*p + 2)?; *p += 2; Some(u16::from_le_bytes([s[0], s[1]])) }
-fn ru32(b: &[u8], p: &mut usize) -> Option<u32> { let s = b.get(*p..*p + 4)?; *p += 4; Some(u32::from_le_bytes([s[0], s[1], s[2], s[3]])) }
-fn ru64(b: &[u8], p: &mut usize) -> Option<u64> { let s = b.get(*p..*p + 8)?; *p += 8; Some(u64::from_le_bytes([s[0], s[1], s[2], s[3], s[4], s[5], s[6], s[7]])) }
-
-fn read_plp(b: &[u8], p: &mut usize) -> Option<Option<Vec<u8>>> {
-    if ru64(b, p)? == u64::MAX { return Some(None); }
-    let mut data = Vec::new();
-    loop {
-        let clen = ru32(b, p)? as usize;
-        if clen == 0 { break; }
-        let end = p.checked_add(clen)?;
-        data.extend_from_slice(b.get(*p..end)?); *p = end;
-    }
-    Some(Some(data))
-}
-
-fn parse_colmetadata(b: &[u8], p: &mut usize) -> Option<Vec<TdsCol>> {
-    let count = ru16(b, p)?;
-    if count == 0xFFFF { return Some(Vec::new()); }
-    let mut cols = Vec::with_capacity(usize::from(count).min(MAX_COLS));
-    for i in 0..usize::from(count).min(MAX_COLS) {
-        let (_, _, tid) = (ru32(b, p)?, ru16(b, p)?, ru8(b, p)?);
-        let (mut max_len, mut scale) = (0usize, 0u8);
-        match tid {
-            0x1F | 0x28 | 0x30 | 0x32 | 0x34 | 0x38 | 0x3A..=0x3E | 0x7A | 0x7F => {}
-            0x24..=0x27 | 0x2F | 0x68 | 0x6D..=0x6F => { max_len = usize::from(ru8(b, p)?); }
-            0x29..=0x2B => { scale = ru8(b, p)?; }
-            0x6A | 0x6C => { max_len = usize::from(ru8(b, p)?); let _ = ru8(b, p)?; scale = ru8(b, p)?; }
-            0xA5 | 0xAD => { max_len = usize::from(ru16(b, p)?); }
-            0xA7 | 0xAF | 0xE7 | 0xEF => { max_len = usize::from(ru16(b, p)?); if *p + 5 > b.len() { return None; } *p += 5; }
-            _ => return None,
-        }
-        let nlen = usize::from(ru8(b, p)?) * 2;
-        let raw = decode_utf16le(b.get(*p..*p + nlen)?); *p += nlen;
-        cols.push(TdsCol { name: if raw.is_empty() { format!("col_{i}") } else { raw }, type_id: tid, max_len, scale });
-    }
-    Some(cols)
-}
-
-fn decode_tds_value(col: &TdsCol, b: &[u8], p: &mut usize) -> Option<Value> {
-    let flt = |v: f64| serde_json::Number::from_f64(v).map_or(Value::Null, Value::Number);
-    match col.type_id {
-        0x1F => Some(Value::Null),
-        0x30 => Some(Value::from(ru8(b, p)?)),
-        0x32 => Some(Value::from(ru8(b, p)? != 0)),
-        0x34 => Some(Value::from(ru16(b, p)? as i16)),
-        0x38 => Some(Value::from(ru32(b, p)? as i32)),
-        0x7F => Some(Value::from(ru64(b, p)? as i64)),
-        0x3B => Some(flt(f64::from(f32::from_bits(ru32(b, p)?)))),
-        0x3E => Some(flt(f64::from_bits(ru64(b, p)?))),
-        0x26 => match ru8(b, p)? { 0 => Some(Value::Null), 1 => Some(Value::from(ru8(b, p)?)), 2 => Some(Value::from(ru16(b, p)? as i16)), 4 => Some(Value::from(ru32(b, p)? as i32)), 8 => Some(Value::from(ru64(b, p)? as i64)), _ => None },
-        0x68 => match ru8(b, p)? { 0 => Some(Value::Null), _ => Some(Value::from(ru8(b, p)? != 0)) },
-        0x6D => match ru8(b, p)? { 0 => Some(Value::Null), 4 => Some(flt(f64::from(f32::from_bits(ru32(b, p)?)))), 8 => Some(flt(f64::from_bits(ru64(b, p)?))), _ => None },
-        0x24 => match ru8(b, p)? {
-            0 => Some(Value::Null),
-            16 => { let s = b.get(*p..*p + 16)?; *p += 16; Some(Value::String(format!("{:08x}-{:04x}-{:04x}-{:02x}{:02x}-{:02x}{:02x}{:02x}{:02x}{:02x}{:02x}", u32::from_le_bytes([s[0], s[1], s[2], s[3]]), u16::from_le_bytes([s[4], s[5]]), u16::from_le_bytes([s[6], s[7]]), s[8], s[9], s[10], s[11], s[12], s[13], s[14], s[15]))) }
-            n => { *p = p.saturating_add(usize::from(n)).min(b.len()); Some(Value::Null) }
-        },
-        0xE7 | 0xEF | 0xA7 | 0xAF | 0xA5 | 0xAD => {
-            let opt = if col.max_len == 0xFFFF { read_plp(b, p)? } else {
-                let l = ru16(b, p)?;
-                if l == 0xFFFF { None } else { let end = p.checked_add(usize::from(l))?; let s = b.get(*p..end)?.to_vec(); *p = end; Some(s) }
-            };
-            Some(opt.map_or(Value::Null, |d| Value::String(match col.type_id {
-                0xE7 | 0xEF => decode_utf16le(&d), 0xA5 | 0xAD => format!("0x{}", hex_lower(&d)), _ => String::from_utf8_lossy(&d).into_owned(),
-            })))
-        }
-        0x6A | 0x6C => {
-            let l = usize::from(ru8(b, p)?);
-            if l == 0 { return Some(Value::Null); }
-            let raw = b.get(*p..*p + l)?; *p += l;
-            let (d, sc) = (raw[1..].iter().enumerate().take(16).fold(0u128, |a, (i, &x)| a | (u128::from(x) << (i * 8))).to_string(), usize::from(col.scale));
-            let txt = if sc == 0 { d } else if d.len() <= sc { format!("0.{}{}", "0".repeat(sc - d.len()), d) } else { format!("{}.{}", &d[..d.len() - sc], &d[d.len() - sc..]) };
-            Some(Value::String(if raw[0] == 0 { format!("-{txt}") } else { txt }))
-        }
-        _ => None,
-    }
-}
-
 struct ParsedTokens { columns: Vec<String>, rows: Vec<Value>, errors: Vec<String>, server_info: String, affected: u64, login_ok: bool }
 
 fn parse_token_stream(buf: &[u8]) -> ParsedTokens {
@@ -234,7 +278,7 @@ fn parse_token_stream(buf: &[u8]) -> ParsedTokens {
     out
 }
 
-/// Executes a SQL Server TDS 7.4 query over TCP or optional TLS.
+/// Executes a SQL Server TDS 7.4 query over TCP or TDS-framed TLS.
 pub async fn execute_mssql_query(req: &DbQueryRequest, port: u16, timeout: Duration, started: Instant) -> Result<DbQueryResponse, ApiForgeError> {
     let (host, target_port) = (req.host.trim(), if port == 0 { 1433 } else { port });
     let mut tcp = tokio::time::timeout(timeout, TcpStream::connect((host, target_port))).await
@@ -243,8 +287,8 @@ pub async fn execute_mssql_query(req: &DbQueryRequest, port: u16, timeout: Durat
 
     write_tds_msg(&mut tcp, 0x12, &build_prelogin_payload(req.use_tls), timeout).await?;
     let (pre_ver, srv_enc) = parse_prelogin_reply(&read_tds_msg(&mut tcp, timeout).await?);
-    let mut stream = if (req.use_tls && srv_enc != 0x02) || srv_enc == 0x03 { upgrade_to_tls(tcp, host, req.verify_tls, timeout).await? } else { DbStream::Plain(tcp) };
-    let banner = format!("SQL Server TDS 7.4 ({host}:{target_port}){}", if matches!(stream, DbStream::Tls(_)) { " [TLS]" } else { "" });
+    let mut stream = if (req.use_tls && srv_enc != 0x02) || srv_enc == 0x03 { upgrade_tds_tls(tcp, host, req.verify_tls, timeout).await? } else { MssqlStream::Plain(tcp) };
+    let banner = format!("SQL Server TDS 7.4 ({host}:{target_port}){}", if matches!(stream, MssqlStream::Tls(_)) { " [TLS]" } else { "" });
 
     write_tds_msg(&mut stream, 0x10, &build_login7_payload("ApiForge", req.username.trim(), &req.password, host, req.database.trim()), timeout).await?;
     let ltok = parse_token_stream(&read_tds_msg(&mut stream, timeout).await?);
@@ -263,47 +307,5 @@ pub async fn execute_mssql_query(req: &DbQueryRequest, port: u16, timeout: Durat
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use tokio::net::TcpListener;
-
-    #[test]
-    fn obfuscates_password_and_frames_login7() {
-        assert_eq!(obfuscate_tds_password("Ab"), vec![0xB1, 0xA5, 0x83, 0xA5]);
-        let l7 = build_login7_payload("host", "sa", "secret", "srv", "appdb");
-        assert_eq!((u32::from_le_bytes(l7[0..4].try_into().expect("len")) as usize, u32::from_le_bytes(l7[4..8].try_into().expect("ver"))), (l7.len(), 0x7400_0004));
-        let (off, len) = (usize::from(u16::from_le_bytes([l7[68], l7[69]])), usize::from(u16::from_le_bytes([l7[70], l7[71]])) * 2);
-        assert_eq!(decode_utf16le(&l7[off..off + len]), "appdb");
-    }
-
-    #[tokio::test]
-    async fn executes_full_tds_handshake_and_query_over_loopback() {
-        let srv = TcpListener::bind("127.0.0.1:0").await.expect("bind");
-        let port = srv.local_addr().expect("addr").port();
-        tokio::spawn(async move {
-            let (mut s, _) = srv.accept().await.expect("accept");
-            let t = Duration::from_secs(2);
-            let _ = read_tds_msg(&mut s, t).await.expect("prelogin");
-            write_tds_msg(&mut s, 0x04, &[0x00, 0, 11, 0, 6, 0x01, 0, 17, 0, 1, 0xFF, 16, 0, 4, 1, 0, 0, 0x02], t).await.expect("pre");
-            let _ = read_tds_msg(&mut s, t).await.expect("login7");
-            let prog = utf16le_bytes("SQL Server");
-            let mut ack = vec![0xAD];
-            ack.extend_from_slice(&((10 + prog.len()) as u16).to_le_bytes());
-            ack.extend_from_slice(&[1, 0x74, 0, 0, 4, (prog.len() / 2) as u8]); ack.extend_from_slice(&prog);
-            ack.extend_from_slice(&[16, 0, 0, 1, 0xFD, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
-            write_tds_msg(&mut s, 0x04, &ack, t).await.expect("ack");
-            let _ = read_tds_msg(&mut s, t).await.expect("batch");
-            let (c1, c2, nv) = (utf16le_bytes("id"), utf16le_bytes("name"), utf16le_bytes("ApiForge"));
-            let mut q = vec![0x81, 2, 0, 0, 0, 0, 0, 0, 0, 0x38, (c1.len() / 2) as u8];
-            q.extend_from_slice(&c1); q.extend_from_slice(&[0, 0, 0, 0, 0, 0, 0xE7, 100, 0, 0, 0, 0, 0, 0, (c2.len() / 2) as u8]);
-            q.extend_from_slice(&c2); q.push(0xD1); q.extend_from_slice(&42i32.to_le_bytes());
-            q.extend_from_slice(&(nv.len() as u16).to_le_bytes()); q.extend_from_slice(&nv);
-            q.extend_from_slice(&[0xFD, 0x10, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0]);
-            write_tds_msg(&mut s, 0x04, &q, t).await.expect("rows");
-        });
-        let req = DbQueryRequest { engine: "mssql".into(), host: "127.0.0.1".into(), port, username: "sa".into(), password: "pw".into(), database: "master".into(), command: "SELECT 42 AS id, N'ApiForge' AS name".into(), timeout_ms: 3000, use_tls: false, verify_tls: true };
-        let resp = execute_mssql_query(&req, port, Duration::from_secs(3), Instant::now()).await.expect("mssql");
-        assert!(resp.ok && resp.result["rowCount"] == json!(1));
-        assert_eq!((&resp.result["columns"], &resp.result["rows"]), (&json!(["id", "name"]), &json!([{ "id": 42, "name": "ApiForge" }])));
-    }
-}
+#[path = "db_mssql_tests.rs"]
+mod tests;

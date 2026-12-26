@@ -1,5 +1,6 @@
 import type { KeyValueItem, ProxyTrafficEntry } from "./api";
 import type { DbQueryRequest, SocketEncoding, SocketProtocol } from "./protocols";
+import type { DagBranchEdge } from "./v050";
 
 export interface ClientCertConfig {
   id: string;
@@ -21,7 +22,10 @@ export type WorkspaceAssetKind =
   | "proxy_sessions"
   | "monitors"
   | "plugins"
-  | "comments";
+  | "comments"
+  | "schema_models"
+  | "mock_expectations"
+  | "endpoint_revisions";
 
 export interface SavedGrpcSpec {
   id: string;
@@ -108,6 +112,7 @@ export interface FlowNode {
   elseChildren?: FlowNode[];
   canvasPos?: { x: number; y: number };
   nextNodeIds?: string[];
+  branchEdges?: DagBranchEdge[];
 }
 
 export interface SavedTestFlow {

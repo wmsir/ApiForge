@@ -15,11 +15,10 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import type { I18nDict, Locale } from "../../i18n";
 import { copyTextToClipboard } from "../../services/tauriBridge";
 import type { HttpRequestSpec, HttpResponseData, ProxyTrafficEntry } from "../../types/api";
-import { formatHexDump } from "../../utils/cryptoTools";
 import { buildCurlClient } from "../../utils/curl";
 import { formatBytes, formatMs, parseAndFormatJson } from "../../utils/format";
-import { decodeProtobufWireToJson } from "../../utils/protobufDecode";
 import { CodeSnippetModal } from "../http/CodeSnippetModal";
+import { ProxySpecialInspectors } from "./ProxySpecialInspectors";
 
 interface ProxyDetailInspectorProps {
   dict: I18nDict;
@@ -62,7 +61,8 @@ export function ProxyDetailInspector({
   onPinForDiff,
   onQuickRule,
 }: ProxyDetailInspectorProps) {
-  const [tab, setTab] = useState<"response" | "request" | "hex" | "proto" | "ws" | "overview">("response");
+  const [tab, setTab] = useState<"response" | "request" | "inspect" | "ws" | "overview">("response");
+  const [protoSource, setProtoSource] = useState("");
   const [copiedCurl, setCopiedCurl] = useState(false);
   const [showCode, setShowCode] = useState(false);
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -77,19 +77,6 @@ export function ProxyDetailInspector({
     () => (entry?.responseBodyPreview ? parseAndFormatJson(entry.responseBodyPreview).formatted : ""),
     [entry?.responseBodyPreview]
   );
-  const protoDecoded = useMemo(() => {
-    if (!entry || tab !== "proto") return "";
-    const raw = entry.responseBodyPreview || entry.requestBodyPreview || "";
-    if (!raw) return dict.emptyValue;
-    const res = decodeProtobufWireToJson(raw);
-    return res.ok ? (res.json ?? dict.emptyValue) : (res.error ?? dict.emptyValue);
-  }, [entry, tab, dict.emptyValue]);
-  const hexOutput = useMemo(() => {
-    if (!entry || tab !== "hex") return "";
-    const reqHex = entry.requestBodyPreview ? `# Request\n${formatHexDump(entry.requestBodyPreview)}\n\n` : "";
-    const respHex = entry.responseBodyPreview ? `# Response\n${formatHexDump(entry.responseBodyPreview)}` : "";
-    return `${reqHex}${respHex}` || dict.emptyValue;
-  }, [entry, tab, dict.emptyValue]);
 
   if (!entry) {
     return (
@@ -217,8 +204,7 @@ export function ProxyDetailInspector({
         {([
           { id: "response", label: `${dict.proxyTabResponse} (${entry.responseHeaders.length})` },
           { id: "request", label: `${dict.proxyTabRequest} (${entry.requestHeaders.length})` },
-          { id: "hex", label: dict.proxyHexView },
-          { id: "proto", label: "Protobuf" },
+          { id: "inspect", label: (dict as Record<string, string>).proxySpecialInspectTab || "GraphQL / gRPC / Hex" },
           ...(entry.wsFrames && entry.wsFrames.length > 0
             ? [{ id: "ws" as const, label: `WS (${entry.wsFrames.length})` }]
             : []),
@@ -277,16 +263,13 @@ export function ProxyDetailInspector({
         </div>
       )}
 
-      {tab === "hex" && (
-        <pre className="p-2.5 rounded border border-slate-800 bg-slate-950 font-mono text-[11px] text-emerald-300 overflow-auto max-h-96 whitespace-pre">
-          {hexOutput}
-        </pre>
-      )}
-
-      {tab === "proto" && (
-        <pre className="p-2.5 rounded border border-slate-800 bg-slate-950 font-mono text-[11px] text-sky-300 overflow-auto max-h-96 whitespace-pre-wrap break-all">
-          {protoDecoded}
-        </pre>
+      {tab === "inspect" && (
+        <ProxySpecialInspectors
+          dict={dict}
+          entry={entry}
+          protoSource={protoSource}
+          onProtoSourceChange={setProtoSource}
+        />
       )}
 
       {tab === "ws" && (

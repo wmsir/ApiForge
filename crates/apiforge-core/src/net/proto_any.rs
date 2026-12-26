@@ -95,6 +95,11 @@ fn decode_b64(s: &str) -> Option<Vec<u8>> {
 
 fn unpack_any_parts(type_url: String, value_bytes: &[u8], schema: Option<&ProtoSchema>, depth: u8) -> Value {
     let type_name = resolve_any_type_name(&type_url);
+    if !type_name.is_empty() && crate::net::proto_wkt::is_wkt_type(type_name)
+        && (type_name.starts_with("google.protobuf.") || schema.is_none_or(|s| s.find_message(type_name).is_none()))
+    {
+        return json!({ "@type": type_url, "value": crate::net::proto_wkt::decode_wkt(type_name, value_bytes) });
+    }
     let resolved = if type_name.is_empty() { None } else { schema.and_then(|s| s.find_message(type_name).map(|m| (s, m))) };
     if let Some((sc, msg)) = resolved {
         let decoded = expand_any_rec(decode_proto_to_json(value_bytes, Some(sc), Some(&msg.name)), Some(sc), depth.saturating_add(1));
@@ -122,7 +127,14 @@ pub fn pack_protobuf_any(json_obj: &Map<String, Value>, schema: Option<&ProtoSch
     } else {
         let type_name = resolve_any_type_name(type_url);
         let target = if type_name.is_empty() { None } else { schema.and_then(|s| s.find_message(type_name).map(|m| (s, m))) };
-        if let Some((sc, msg)) = target {
+        if !type_name.is_empty() && crate::net::proto_wkt::is_wkt_type(type_name)
+            && (type_name.starts_with("google.protobuf.") || target.is_none())
+        {
+            let wkt_val = json_obj.get("value").cloned().unwrap_or_else(|| {
+                Value::Object(json_obj.iter().filter(|(k, _)| !matches!(k.as_str(), "@type" | "type_url" | "typeUrl")).map(|(k, v)| (k.clone(), v.clone())).collect())
+            });
+            crate::net::proto_wkt::encode_wkt(type_name, &wkt_val)?
+        } else if let Some((sc, msg)) = target {
             let inner: Map<String, Value> = json_obj.iter()
                 .filter(|(k, _)| !matches!(k.as_str(), "@type" | "type_url" | "typeUrl" | "rawHex" | "raw_hex" | "decodedUnknown"))
                 .map(|(k, v)| (k.clone(), v.clone())).collect();
@@ -208,5 +220,8 @@ mod tests {
         assert_eq!((&expanded["id"], &expanded["detail"]["@type"], &expanded["detail"]["name"]), (&json!("env-1"), &json!("type.googleapis.com/demo.v1.User"), &json!("Ada")));
         assert!(pack_protobuf_any(&Map::new(), Some(&schema)).is_err());
         assert!(pack_protobuf_any(json!({"@type":"type.googleapis.com/x","rawHex":"abc"}).as_object().expect("m"), None).is_err());
+        let ts_any = json!({"@type":"type.googleapis.com/google.protobuf.Timestamp","value":"2026-01-02T03:04:05Z"}).as_object().cloned().expect("ts");
+        let ts_packed = pack_protobuf_any(&ts_any, None).expect("pack wkt");
+        assert_eq!(unpack_protobuf_any(&ts_packed, None)["value"], json!("2026-01-02T03:04:05Z"));
     }
 }

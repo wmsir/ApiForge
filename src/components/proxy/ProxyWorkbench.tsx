@@ -22,6 +22,7 @@ import { executeProxyScript } from "../../utils/proxyScriptRunner";
 import { ProGateBanner } from "../ProGateBanner";
 import { ProxyBreakpointModal } from "./ProxyBreakpointModal";
 import { ProxyAdvancedNetTab } from "./ProxyAdvancedNetTab";
+import { ProxyCaptureTree, type ProxyCaptureFilter } from "./ProxyCaptureTree";
 import { ProxyDetailInspector } from "./ProxyDetailInspector";
 import { ProxyDiffView } from "./ProxyDiffView";
 import { ProxyCertAndMobileTab, ProxyReverseTab } from "./ProxyReverseAndCertTabs";
@@ -67,6 +68,7 @@ export function ProxyWorkbench(p: ProxyWorkbenchProps) {
   const [bpQueue, setBpQueue] = useState<BreakpointPauseEvent[]>([]);
   const [activeSessionName, setActiveSessionName] = useState<string | null>(null);
   const [sessionEntries, setSessionEntries] = useState<ProxyTrafficEntry[] | null>(null);
+  const [treeFilter, setTreeFilter] = useState<ProxyCaptureFilter>({ kind: "all", value: "" });
   const harInputRef = useRef<HTMLInputElement>(null);
   const visibleEntries = sessionEntries ?? entries;
 
@@ -92,11 +94,13 @@ export function ProxyWorkbench(p: ProxyWorkbenchProps) {
 
   const searchFiltered = useMemo(() => {
     const q = deferredFilter.trim().toLowerCase();
-    if (!q) return visibleEntries;
-    return visibleEntries.filter((e) =>
-      e.url.toLowerCase().includes(q) || e.method.toLowerCase().includes(q) || String(e.status).includes(q) || (e.host ?? "").toLowerCase().includes(q)
-    );
-  }, [visibleEntries, deferredFilter]);
+    return visibleEntries.filter((e) => {
+      if (treeFilter.kind === "app" && (e.processName || "Unknown") !== treeFilter.value) return false;
+      if (treeFilter.kind === "domain" && (e.host || "") !== treeFilter.value) return false;
+      if (!q) return true;
+      return e.url.toLowerCase().includes(q) || e.method.toLowerCase().includes(q) || String(e.status).includes(q) || (e.host ?? "").toLowerCase().includes(q);
+    });
+  }, [visibleEntries, deferredFilter, treeFilter]);
 
   const selected = useMemo(
     () => visibleEntries.find((e) => e.id === selectedId) ?? searchFiltered[0] ?? null,
@@ -282,7 +286,15 @@ export function ProxyWorkbench(p: ProxyWorkbenchProps) {
       {tab === "traffic" && (
         <div className="flex-1 flex flex-col min-h-0">
           <ProxySessionsBar dict={dict} currentEntries={visibleEntries} activeSessionName={activeSessionName} onLoadSession={(loaded, name) => { setActiveSessionName(name); setSessionEntries(name ? loaded : null); setSelectedId(null); setDiffPair(null); }} onNotify={onNotify} />
-          <div className="flex-1 grid grid-cols-1 lg:grid-cols-[1.1fr_1fr] min-h-0 divide-y lg:divide-y-0 lg:divide-x divide-slate-800">
+          <div className="flex-1 grid grid-cols-1 lg:grid-cols-[210px_1.05fr_1fr] min-h-0 divide-y lg:divide-y-0 lg:divide-x divide-slate-800">
+            <ProxyCaptureTree
+              dict={dict}
+              entries={visibleEntries}
+              proxyPort={status.running ? status.port : port}
+              selectedFilter={treeFilter}
+              onSelectFilter={setTreeFilter}
+              onImportEntries={(imported) => { onEntriesChange([...imported, ...entries]); onNotify(`${dict.proxyImportHar}: ${imported.length}`); }}
+            />
             <ProxyTrafficList dict={dict} locale={locale} entries={searchFiltered} selectedId={selected?.id ?? null} bookmarks={bookmarks} onSelect={setSelectedId} onToggleBookmark={(id) => setBookmarks((prev) => { const n = new Set(prev); if (n.has(id)) n.delete(id); else n.add(id); return n; })} />
             {diffPair && diffPair.right ? (
               <ProxyDiffView dict={dict} locale={locale} left={diffPair.left} right={diffPair.right} onSwap={() => setDiffPair((prev) => (prev && prev.right ? { left: prev.right, right: prev.left } : prev))} onClose={() => setDiffPair(null)} />

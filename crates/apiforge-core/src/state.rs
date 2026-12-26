@@ -8,6 +8,7 @@ use crate::mcp::server::McpServerService;
 use crate::models::HistoryEntry;
 use crate::net::benchmark::BenchmarkManager;
 use crate::net::cookie_jar::CookieJar;
+use crate::net::graphql_sub::GraphqlSubService;
 use crate::net::grpc_bidi::GrpcBidiManager;
 use crate::net::lan_share::LanShareService;
 use crate::net::mock_server::MockService;
@@ -17,6 +18,7 @@ use crate::net::runner::CollectionRunner;
 use crate::net::socket_client::SocketManager;
 use crate::net::socketio_client::SocketIoManager;
 use crate::net::sse::SseManager;
+use crate::net::ssh_tunnel::SshTunnelService;
 use crate::net::team_hub::TeamHubService;
 use crate::net::tun_proxy::TransparentProxyService;
 use crate::net::websocket::WebSocketManager;
@@ -34,51 +36,28 @@ const APP_DATA_FOLDER: &str = "cn.fwpt.apiforge";
 /// Resolves a persistent OS user data directory without ever falling back to `std::env::temp_dir()`.
 pub fn fallback_user_data_dir() -> PathBuf {
     #[cfg(target_os = "windows")]
-    {
-        if let Some(dir) = std::env::var_os("LOCALAPPDATA").or_else(|| std::env::var_os("APPDATA")) {
-            let path = PathBuf::from(dir);
-            if !path.as_os_str().is_empty() {
-                return path.join(APP_DATA_FOLDER);
-            }
-        }
+    if let Some(dir) = std::env::var_os("LOCALAPPDATA").or_else(|| std::env::var_os("APPDATA")) {
+        let p = PathBuf::from(dir);
+        if !p.as_os_str().is_empty() { return p.join(APP_DATA_FOLDER); }
     }
     #[cfg(target_os = "macos")]
-    {
-        if let Some(home) = std::env::var_os("HOME") {
-            let path = PathBuf::from(home);
-            if !path.as_os_str().is_empty() {
-                return path
-                    .join("Library")
-                    .join("Application Support")
-                    .join(APP_DATA_FOLDER);
-            }
-        }
+    if let Some(home) = std::env::var_os("HOME") {
+        let p = PathBuf::from(home);
+        if !p.as_os_str().is_empty() { return p.join("Library").join("Application Support").join(APP_DATA_FOLDER); }
     }
     #[cfg(all(not(target_os = "windows"), not(target_os = "macos")))]
     {
-        if let Some(xdg) = std::env::var_os("XDG_DATA_HOME") {
-            let path = PathBuf::from(xdg);
-            if !path.as_os_str().is_empty() {
-                return path.join(APP_DATA_FOLDER);
-            }
+        if let Some(xdg) = std::env::var_os("XDG_DATA_HOME").map(PathBuf::from).filter(|p| !p.as_os_str().is_empty()) {
+            return xdg.join(APP_DATA_FOLDER);
         }
-        if let Some(home) = std::env::var_os("HOME") {
-            let path = PathBuf::from(home);
-            if !path.as_os_str().is_empty() {
-                return path.join(".local").join("share").join(APP_DATA_FOLDER);
-            }
+        if let Some(home) = std::env::var_os("HOME").map(PathBuf::from).filter(|p| !p.as_os_str().is_empty()) {
+            return home.join(".local").join("share").join(APP_DATA_FOLDER);
         }
         #[cfg(target_env = "ohos")]
-        {
-            return PathBuf::from("/data/storage/el2/base/haps/entry/files").join(APP_DATA_FOLDER);
-        }
+        return PathBuf::from("/data/storage/el2/base/haps/entry/files").join(APP_DATA_FOLDER);
     }
     #[cfg(not(target_env = "ohos"))]
-    {
-        std::env::current_dir()
-            .unwrap_or_else(|_| PathBuf::from("."))
-            .join(".apiforge-data")
-    }
+    std::env::current_dir().unwrap_or_else(|_| PathBuf::from(".")).join(".apiforge-data")
 }
 
 /// Returns the legacy temp-dir workspace location used by early versions prior to persistent migration.
@@ -189,6 +168,8 @@ pub struct AppState {
     pub lan_share: LanShareService,
     pub transparent_proxy: TransparentProxyService,
     pub team_hub: TeamHubService,
+    pub graphql_sub: GraphqlSubService,
+    pub ssh_tunnel: SshTunnelService,
 }
 
 impl AppState {
@@ -242,6 +223,8 @@ impl AppState {
             lan_share: LanShareService::default(),
             transparent_proxy: TransparentProxyService::default(),
             team_hub: TeamHubService::default(),
+            graphql_sub: GraphqlSubService::default(),
+            ssh_tunnel: SshTunnelService::default(),
         }
     }
 
@@ -330,6 +313,8 @@ impl AppState {
         self.mock.stop();
         self.lan_share.stop();
         self.team_hub.stop();
+        self.graphql_sub.close_all();
+        self.ssh_tunnel.stop_all();
         self.ws.disconnect_all();
         self.sse.disconnect_all();
         self.sockets.disconnect_all();

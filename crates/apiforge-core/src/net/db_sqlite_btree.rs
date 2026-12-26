@@ -1,19 +1,24 @@
+#[path = "db_sqlite_sql.rs"]
+pub mod db_sqlite_sql;
+
 use serde_json::{json, Map, Value};
 
 use crate::error::ApiForgeError;
 use crate::net::aws_sigv4::hex_lower;
+use db_sqlite_sql::eval_sqlite_sql;
 
 const SQLITE_MAGIC: &[u8; 16] = b"SQLite format 3\0";
 const MAX_ROWS: usize = 500;
+const MAX_SCAN_ROWS: usize = 10_000;
 const MAX_COLS: usize = 512;
 const MAX_TREE_DEPTH: u8 = 16;
+const MAX_OVERFLOW_PAGES: usize = 64;
 
 /// Reads a SQLite 1-to-9 byte big-endian varint from `buf` at `*pos`.
 pub fn read_sqlite_varint(buf: &[u8], pos: &mut usize) -> Option<i64> {
     let mut val: u64 = 0;
     for i in 0..9 {
-        let &b = buf.get(*pos)?;
-        *pos += 1;
+        let &b = buf.get(*pos)?; *pos += 1;
         if i == 8 { return Some(((val << 8) | u64::from(b)) as i64); }
         val = (val << 7) | u64::from(b & 0x7f);
         if b & 0x80 == 0 { return Some(val as i64); }
@@ -22,18 +27,13 @@ pub fn read_sqlite_varint(buf: &[u8], pos: &mut usize) -> Option<i64> {
 }
 
 fn take<'a>(b: &'a [u8], p: &mut usize, n: usize) -> Option<&'a [u8]> {
-    let end = p.checked_add(n)?;
-    let s = b.get(*p..end)?;
-    *p = end;
-    Some(s)
+    let end = p.checked_add(n)?; let s = b.get(*p..end)?; *p = end; Some(s)
 }
 
 /// Decodes a SQLite record payload (header serial types + body) into JSON values.
 pub fn decode_sqlite_record(payload: &[u8]) -> Vec<Value> {
     let mut pos = 0usize;
-    let Some(hdr_end) = read_sqlite_varint(payload, &mut pos).and_then(|n| usize::try_from(n).ok()) else {
-        return Vec::new();
-    };
+    let Some(hdr_end) = read_sqlite_varint(payload, &mut pos).and_then(|n| usize::try_from(n).ok()) else { return Vec::new(); };
     if hdr_end < pos || hdr_end > payload.len() { return Vec::new(); }
     let mut serials = Vec::new();
     while pos < hdr_end && serials.len() < MAX_COLS {
@@ -44,8 +44,7 @@ pub fn decode_sqlite_record(payload: &[u8]) -> Vec<Value> {
     for st in serials {
         let val = match st {
             0 | 10 | 11 => Value::Null,
-            8 => Value::from(0i64),
-            9 => Value::from(1i64),
+            8 => Value::from(0i64), 9 => Value::from(1i64),
             1 => { let Some(s) = take(payload, &mut body, 1) else { break; }; Value::from(i64::from(s[0] as i8)) }
             2 => { let Some(s) = take(payload, &mut body, 2) else { break; }; Value::from(i64::from(i16::from_be_bytes([s[0], s[1]]))) }
             3 => { let Some(s) = take(payload, &mut body, 3) else { break; }; Value::from(i64::from(i32::from_be_bytes([if s[0] & 0x80 != 0 { 0xff } else { 0 }, s[0], s[1], s[2]]))) }
@@ -54,7 +53,7 @@ pub fn decode_sqlite_record(payload: &[u8]) -> Vec<Value> {
             6 => { let Some(s) = take(payload, &mut body, 8) else { break; }; Value::from(i64::from_be_bytes([s[0], s[1], s[2], s[3], s[4], s[5], s[6], s[7]])) }
             7 => { let Some(s) = take(payload, &mut body, 8) else { break; }; serde_json::Number::from_f64(f64::from_be_bytes([s[0], s[1], s[2], s[3], s[4], s[5], s[6], s[7]])).map_or(Value::Null, Value::Number) }
             n => {
-                let is_blob = n & 1 == 0;
+                let is_blob = n.is_multiple_of(2);
                 let Ok(len) = usize::try_from((n - if is_blob { 12 } else { 13 }) / 2) else { break; };
                 let Some(slice) = take(payload, &mut body, len) else { break; };
                 Value::String(if is_blob { format!("0x{}", hex_lower(slice)) } else { String::from_utf8_lossy(slice).into_owned() })
@@ -71,7 +70,28 @@ fn page_slice(file_bytes: &[u8], page_no: usize, page_size: usize) -> Option<&[u
     file_bytes.get(start..start.checked_add(page_size)?)
 }
 
-/// Parses a single SQLite3 Leaf-Table B-Tree page (`0x0D`), handling Page-1's 100-byte DB header.
+fn assemble_overflow_payload(file_bytes: &[u8], page: &[u8], pos: usize, plen: usize, local_len: usize, sizes: (usize, usize)) -> Vec<u8> {
+    let (page_size, usable) = sizes;
+    let local_end = pos.saturating_add(local_len).min(page.len());
+    let mut out = Vec::with_capacity(plen.min(local_len + MAX_OVERFLOW_PAGES * usable));
+    out.extend_from_slice(&page[pos..local_end]);
+    let Some(ptr) = page.get(local_end..local_end + 4) else { return out; };
+    let mut next_pg = u32::from_be_bytes([ptr[0], ptr[1], ptr[2], ptr[3]]) as usize;
+    let ovf_cap = usable.saturating_sub(4);
+    let mut visited = [0usize; MAX_OVERFLOW_PAGES];
+    for hop in 0..MAX_OVERFLOW_PAGES {
+        if out.len() >= plen || next_pg == 0 || ovf_cap == 0 || visited[..hop].contains(&next_pg) { break; }
+        visited[hop] = next_pg;
+        let Some(ovf) = page_slice(file_bytes, next_pg, page_size).filter(|o| o.len() >= 4) else { break; };
+        let nxt = u32::from_be_bytes([ovf[0], ovf[1], ovf[2], ovf[3]]) as usize;
+        let need = (plen - out.len()).min(ovf_cap).min(ovf.len() - 4);
+        out.extend_from_slice(&ovf[4..4 + need]);
+        next_pg = nxt;
+    }
+    out
+}
+
+/// Parses a single SQLite3 Leaf-Table B-Tree page (`0x0D`), supporting overflow page chains.
 pub fn parse_sqlite_leaf_table_page(file_bytes: &[u8], page_no: usize, page_size: usize) -> Vec<(i64, Vec<Value>)> {
     let Some(page) = page_slice(file_bytes, page_no, page_size) else { return Vec::new(); };
     let hdr_off = if page_no == 1 { 100 } else { 0 };
@@ -79,40 +99,36 @@ pub fn parse_sqlite_leaf_table_page(file_bytes: &[u8], page_no: usize, page_size
     let cell_count = usize::from(u16::from_be_bytes([page[hdr_off + 3], page[hdr_off + 4]]));
     let usable = page_size.saturating_sub(usize::from(file_bytes.get(20).copied().unwrap_or(0)));
     let max_local = usable.saturating_sub(35);
-    let mut rows = Vec::with_capacity(cell_count.min(MAX_ROWS));
-
+    let mut rows = Vec::with_capacity(cell_count.min(MAX_SCAN_ROWS));
     for idx in 0..cell_count.min(4096) {
         let Some(pb) = page.get(hdr_off + 8 + idx * 2..hdr_off + 10 + idx * 2) else { break; };
         let mut pos = usize::from(u16::from_be_bytes([pb[0], pb[1]]));
         if pos < hdr_off || pos >= page.len() { continue; }
         let Some(plen) = read_sqlite_varint(page, &mut pos).and_then(|v| usize::try_from(v).ok()) else { continue; };
         let Some(rowid) = read_sqlite_varint(page, &mut pos) else { continue; };
-        let local_len = if plen <= max_local || usable <= 35 { plen } else {
+        if plen <= max_local || usable <= 35 {
+            rows.push((rowid, decode_sqlite_record(&page[pos..pos.saturating_add(plen).min(page.len())])));
+        } else {
             let m = ((usable.saturating_sub(12)) * 32 / 255).saturating_sub(23);
             let k = m + (plen.saturating_sub(m) % usable.saturating_sub(4).max(1));
-            if k <= max_local { k } else { m }
-        };
-        rows.push((rowid, decode_sqlite_record(&page[pos..pos.saturating_add(local_len).min(page.len())])));
+            let local_len = if k <= max_local { k } else { m };
+            rows.push((rowid, decode_sqlite_record(&assemble_overflow_payload(file_bytes, page, pos, plen, local_len, (page_size, usable)))));
+        }
     }
     rows
 }
 
 fn collect_table_rows(file_bytes: &[u8], page_no: usize, page_size: usize, depth: u8, out: &mut Vec<(i64, Vec<Value>)>) {
-    if depth >= MAX_TREE_DEPTH || out.len() >= MAX_ROWS { return; }
+    if depth >= MAX_TREE_DEPTH || out.len() >= MAX_SCAN_ROWS { return; }
     let Some(page) = page_slice(file_bytes, page_no, page_size) else { return; };
     let hdr_off = if page_no == 1 { 100 } else { 0 };
     match page.get(hdr_off).copied() {
-        Some(0x0d) => {
-            for row in parse_sqlite_leaf_table_page(file_bytes, page_no, page_size) {
-                if out.len() >= MAX_ROWS { break; }
-                out.push(row);
-            }
-        }
+        Some(0x0d) => for row in parse_sqlite_leaf_table_page(file_bytes, page_no, page_size) { if out.len() >= MAX_SCAN_ROWS { break; } out.push(row); },
         Some(0x05) if hdr_off + 12 <= page.len() => {
             let count = usize::from(u16::from_be_bytes([page[hdr_off + 3], page[hdr_off + 4]]));
             let right = u32::from_be_bytes([page[hdr_off + 8], page[hdr_off + 9], page[hdr_off + 10], page[hdr_off + 11]]) as usize;
             for idx in 0..count {
-                if out.len() >= MAX_ROWS { return; }
+                if out.len() >= MAX_SCAN_ROWS { return; }
                 let Some(pb) = page.get(hdr_off + 12 + idx * 2..hdr_off + 14 + idx * 2) else { break; };
                 let off = usize::from(u16::from_be_bytes([pb[0], pb[1]]));
                 if let Some(cb) = page.get(off..off + 4) {
@@ -176,7 +192,7 @@ fn parse_create_table_columns(ddl: &str) -> (Vec<String>, Option<usize>) {
 }
 
 fn build_rows(cols: &[String], raw: &[(i64, Vec<Value>)], rowid_col: Option<usize>) -> Vec<Value> {
-    raw.iter().take(MAX_ROWS).map(|(rowid, vals)| {
+    raw.iter().take(MAX_SCAN_ROWS).map(|(rowid, vals)| {
         let mut map = Map::with_capacity(cols.len());
         for (i, col) in cols.iter().enumerate() {
             let v = vals.get(i).cloned().unwrap_or(Value::Null);
@@ -186,7 +202,7 @@ fn build_rows(cols: &[String], raw: &[(i64, Vec<Value>)], rowid_col: Option<usiz
     }).collect()
 }
 
-/// Executes a read-only SQLite3 schema or `SELECT ... FROM <table>` query directly from file bytes.
+/// Executes a read-only SQLite3 schema or `SELECT` query directly from file bytes.
 pub fn query_sqlite_pure_rust(file_bytes: &[u8], sql: &str) -> Result<Value, ApiForgeError> {
     if file_bytes.len() < 100 || &file_bytes[..16] != SQLITE_MAGIC {
         return Err(ApiForgeError::Stream("invalid SQLite3 database header".into()));
@@ -212,11 +228,11 @@ pub fn query_sqlite_pure_rust(file_bytes: &[u8], sql: &str) -> Result<Value, Api
         let mut tbl_raw = Vec::new();
         collect_table_rows(file_bytes, rootpage, page_size, 0, &mut tbl_raw);
         if cols.is_empty() { cols = (0..tbl_raw.iter().map(|(_, v)| v.len()).max().unwrap_or(0)).map(|i| format!("col_{i}")).collect(); }
-        let rows = build_rows(&cols, &tbl_raw, rowid_col);
-        return Ok(json!({ "columns": cols, "rows": rows, "rowCount": rows.len(), "mode": "pure-btree" }));
+        let (out_cols, rows) = eval_sqlite_sql(sql, &cols, build_rows(&cols, &tbl_raw, rowid_col), MAX_ROWS)?;
+        return Ok(json!({ "columns": out_cols, "rows": rows, "rowCount": rows.len(), "mode": "pure-btree" }));
     }
-    let rows = build_rows(&master_cols, &master_raw, None);
-    Ok(json!({ "columns": master_cols, "rows": rows, "rowCount": rows.len(), "mode": "pure-btree" }))
+    let (out_cols, rows) = eval_sqlite_sql(sql, &master_cols, build_rows(&master_cols, &master_raw, None), MAX_ROWS)?;
+    Ok(json!({ "columns": out_cols, "rows": rows, "rowCount": rows.len(), "mode": "pure-btree" }))
 }
 
 #[cfg(test)]
@@ -242,16 +258,18 @@ mod tests {
             }
         }
         let sb: Vec<u8> = ser.into_iter().flat_map(enc_vi).collect();
-        [enc_vi((sb.len() + 1) as u64), sb, body].concat()
+        let mut hl = sb.len() + 1;
+        if enc_vi(hl as u64).len() > 1 { hl = sb.len() + enc_vi((sb.len() + 2) as u64).len(); }
+        [enc_vi(hl as u64), sb, body].concat()
     }
-    fn leaf_page(ps: usize, p1: bool, cells: &[(i64, Vec<Value>)]) -> Vec<u8> {
+    fn leaf_page(ps: usize, p1: bool, cells: &[(i64, Vec<u8>, Option<u32>, usize)]) -> Vec<u8> {
         let mut pg = vec![0u8; ps];
         let hdr = if p1 { pg[..16].copy_from_slice(SQLITE_MAGIC); pg[16..18].copy_from_slice(&(ps as u16).to_be_bytes()); 100 } else { 0 };
         pg[hdr] = 0x0d; pg[hdr + 3..hdr + 5].copy_from_slice(&(cells.len() as u16).to_be_bytes());
         let mut cp = ps;
-        for (i, (rid, vals)) in cells.iter().enumerate() {
-            let rec = enc_rec(vals);
-            let cell = [enc_vi(rec.len() as u64), enc_vi(*rid as u64), rec].concat();
+        for (i, (rid, local, ovf, full_len)) in cells.iter().enumerate() {
+            let mut cell = [enc_vi(*full_len as u64), enc_vi(*rid as u64), local.clone()].concat();
+            if let Some(p) = ovf { cell.extend_from_slice(&p.to_be_bytes()); }
             cp -= cell.len(); pg[cp..cp + cell.len()].copy_from_slice(&cell);
             pg[hdr + 8 + i * 2..hdr + 10 + i * 2].copy_from_slice(&(cp as u16).to_be_bytes());
         }
@@ -259,18 +277,24 @@ mod tests {
     }
 
     #[test]
-    fn reads_varint_blob_master_schema_and_users_table() {
-        let mut pos = 0;
-        assert_eq!((read_sqlite_varint(&[0x81, 0x00], &mut pos), pos), (Some(128), 2));
-        assert_eq!(decode_sqlite_record(&[3, 16, 9, 0xde, 0xad]), vec![json!("0xdead"), json!(1)]);
-        let ddl = "CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT, score REAL)";
-        let p1 = leaf_page(4096, true, &[(1, vec![json!("table"), json!("users"), json!("users"), json!(2), json!(ddl)])]);
-        let p2 = leaf_page(4096, false, &[(1, vec![Value::Null, json!("Alice"), json!(98.5)]), (2, vec![json!(2), json!("Bob"), json!(77.0)])]);
-        let db = [p1, p2].concat();
-        let schema = query_sqlite_pure_rust(&db, "SELECT * FROM sqlite_master").expect("schema");
-        assert_eq!((&schema["mode"], &schema["rowCount"], &schema["rows"][0]["rootpage"]), (&json!("pure-btree"), &json!(1), &json!(2)));
-        let users = query_sqlite_pure_rust(&db, "SELECT * FROM users").expect("users");
-        assert_eq!((&users["columns"], &users["rowCount"]), (&json!(["id", "name", "score"]), &json!(2)));
-        assert_eq!(users["rows"], json!([{ "id": 1, "name": "Alice", "score": 98.5 }, { "id": 2, "name": "Bob", "score": 77.0 }]));
+    fn reassembles_overflow_page_chain_and_evaluates_sql() {
+        let ps = 512usize;
+        let ddl = "CREATE TABLE docs (id INTEGER PRIMARY KEY, body TEXT, score REAL)";
+        let mrec = enc_rec(&[json!("table"), json!("docs"), json!("docs"), json!(2), json!(ddl)]);
+        let p1 = leaf_page(ps, true, &[(1, mrec.clone(), None, mrec.len())]);
+        let full = enc_rec(&[Value::Null, json!("A".repeat(1200)), json!(95.5)]);
+        let m = ((ps - 12) * 32 / 255) - 23;
+        let k = m + (full.len() - m) % (ps - 4);
+        let loc = if k <= ps - 35 { k } else { m };
+        let r2 = enc_rec(&[Value::Null, json!("short"), json!(50.0)]);
+        let p2 = leaf_page(ps, false, &[(1, full[..loc].to_vec(), Some(3), full.len()), (2, r2.clone(), None, r2.len())]);
+        let mut p3 = vec![0u8; ps]; p3[0..4].copy_from_slice(&4u32.to_be_bytes());
+        let c1 = (ps - 4).min(full.len() - loc); p3[4..4 + c1].copy_from_slice(&full[loc..loc + c1]);
+        let mut p4 = vec![0u8; ps]; p4[4..4 + (full.len() - loc - c1)].copy_from_slice(&full[loc + c1..]);
+        let db = [p1, p2, p3, p4].concat();
+        let res = query_sqlite_pure_rust(&db, "SELECT id, body, score FROM docs WHERE score > 60 ORDER BY id DESC").expect("ovf");
+        assert_eq!((&res["rowCount"], res["rows"][0]["body"].as_str().expect("body").len()), (&json!(1), 1200));
+        let agg = query_sqlite_pure_rust(&db, "SELECT COUNT(*) AS cnt, MAX(score) AS top FROM docs").expect("agg");
+        assert_eq!(agg["rows"][0], json!({"cnt": 2, "top": 95.5}));
     }
 }

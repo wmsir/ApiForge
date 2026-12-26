@@ -25,6 +25,7 @@ use crate::net::proxy_pipeline::execute_http_pipeline;
 use crate::net::proxy_process::lookup_client_process;
 use crate::net::proxy_rules::{load_proxy_rules, save_proxy_rules};
 use crate::net::proxy_script::ProxyScriptManager;
+use crate::net::proxy_socks::SocksAuthConfig;
 use crate::net::proxy_tunnel::{write_simple_response, ProxyContext};
 use crate::net::redact::sanitize_header_value;
 use crate::net::reverse_proxy::ReverseProxyManager;
@@ -53,6 +54,7 @@ pub struct ProxyService {
     breakpoints: Arc<BreakpointManager>,
     scripts: Arc<ProxyScriptManager>,
     client_certs: Arc<RwLock<Vec<ClientCertConfig>>>,
+    socks_auth: Arc<RwLock<SocksAuthConfig>>,
     reverse_proxy: Arc<ReverseProxyManager>,
     sys_proxy: SystemProxyGuard,
     last_entry_cb: Mutex<Option<EntryCallback>>,
@@ -75,6 +77,7 @@ impl ProxyService {
             breakpoints: Arc::new(BreakpointManager::default()),
             scripts: Arc::new(ProxyScriptManager::default()),
             client_certs: Arc::new(RwLock::new(Vec::new())),
+            socks_auth: Arc::new(RwLock::new(SocksAuthConfig::default())),
             reverse_proxy: Arc::new(ReverseProxyManager::default()),
             sys_proxy: SystemProxyGuard::default(),
             last_entry_cb: Mutex::new(None),
@@ -88,6 +91,15 @@ impl ProxyService {
     pub fn set_client_certs(&self, certs: Vec<ClientCertConfig>) {
         if let Ok(mut guard) = self.client_certs.write() { *guard = certs; }
     }
+
+    pub fn set_socks_auth(&self, cfg: SocksAuthConfig) -> Result<bool, ApiForgeError> {
+        cfg.validate()?;
+        let enabled = cfg.as_pair().is_some();
+        if let Ok(mut guard) = self.socks_auth.write() { *guard = cfg; }
+        Ok(enabled)
+    }
+
+    pub fn ca_manager(&self) -> Arc<ProxyCaManager> { Arc::clone(&self.ca) }
 
     pub fn exclude_hosts(&self) -> Vec<String> {
         self.exclude_hosts.read().map(|g| g.clone()).unwrap_or_default()
@@ -175,6 +187,7 @@ impl ProxyService {
             breakpoints: Arc::clone(&self.breakpoints),
             scripts: Arc::clone(&self.scripts),
             client_certs: Arc::clone(&self.client_certs),
+            socks_auth: Arc::clone(&self.socks_auth),
             mitm_enabled,
             callback: cb,
         }))

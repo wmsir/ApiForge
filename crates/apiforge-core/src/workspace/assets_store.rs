@@ -24,6 +24,11 @@ fn resolve_kind(kind: &str) -> Result<(&'static str, AssetFormat), ApiForgeError
         "plugins" => Ok(("plugins", AssetFormat::Json)),
         "comments" => Ok(("comments", AssetFormat::Yaml)),
         "proxy_sessions" => Ok(("proxy_sessions", AssetFormat::Json)),
+        "team_tokens" => Ok(("team_tokens", AssetFormat::Json)),
+        "collection_history" => Ok(("collection_history", AssetFormat::Json)),
+        "schema_models" => Ok(("schema_models", AssetFormat::Yaml)),
+        "mock_expectations" => Ok(("mock_expectations", AssetFormat::Json)),
+        "endpoint_revisions" => Ok(("endpoint_revisions", AssetFormat::Json)),
         other => Err(ApiForgeError::InvalidInput(format!(
             "unsupported workspace asset kind: {other}"
         ))),

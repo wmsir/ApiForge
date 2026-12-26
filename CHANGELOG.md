@@ -4,6 +4,30 @@ All notable changes to **ApiForge (棱镜接口)** will be documented in this fi
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-26
+
+### Added — Complete Enterprise Closure: CLI Webhook/Scripts, Persistent TLS Team Hub, SOCKS5 RFC 1929, Isolated Proxy Browser, Enterprise DB Auth/SQL/AMQP/STOMP/SSH Tunnel, Protobuf WKT/mTLS, GraphQL Subscriptions, Advanced Mock Expectations, Multi-Format Capture Import, HTTP/3 Runner, Script `require()` + `setNextRequest`, True Branching DAG, Schema Models Studio, Ramp-Up Load Charts & Offline/BYOK AI Assistant
+- **CLI `--webhook` & Headless Script Evaluator (`cli_webhook.rs`, `cli_script.rs`, `crates/apiforge-cli/src/main.rs`)**:
+  - Added `--webhook <url>` and `--webhook-on-fail` across `apiforge-cli run` and `apiforge-cli flow` (auto-formatting Feishu, DingTalk, WeCom, Slack, and generic JSON alerts) so OS Monitor Daemon tasks execute end-to-end.
+  - Added built-in headless pre/post script evaluation (`pm.environment.*`, `pm.globals.*`, `pm.collectionVariables.*`, `pm.test`, `pm.expect`, `pm.response.to.have.status`).
+- **Team Hub Persistence, Merge History, HTTPS/TLS & Try-It Proxy + SOCKS5 Auth & Isolated Browser (`team_hub.rs`, `team_hub_extra.rs`, `proxy_socks.rs`, `browser_launcher.rs`, `TeamHubModal.tsx`, `ProxyCaptureTree.tsx`, `ProxySpecialInspectors.tsx`)**:
+  - Persisted Team Hub RBAC tokens & collection revision snapshots to workspace assets, added `POST /api/collections/merge` (request-ID merge), `GET /api/history`, SSRF-safe `POST /api/try-it` CORS proxy, optional HTTPS/TLS mode, and frontend Live SSE auto-sync.
+  - Implemented RFC 1929 SOCKS5 username/password authentication (`0x02`) and a 1-click Isolated Proxy Browser launcher (Chrome / Edge / Brave / Firefox with clean temp profile).
+  - Upgraded Proxy Workbench with dual **Apps / Domains Tree**, multi-format **Capture Session Importer** (HAR 1.2, Charles `.chlsj`/`.xml`, Fiddler, Proxyman), and specialized **GraphQL / gRPC Protobuf / Hex Dump / Media & PDF** payload inspectors.
+- **Enterprise Database Protocols, RabbitMQ AMQP, STOMP, SSH Tunnel & HTTP/3 Request Runner (`db_mssql.rs`, `db_mssql_types.rs`, `db_sqlite_btree.rs`, `db_sqlite_sql.rs`, `db_oracle.rs`, `db_mongo.rs`, `kafka_wire.rs`, `kafka_sasl.rs`, `amqp_stomp.rs`, `ssh_tunnel.rs`, `http3_client.rs`, `ExtraProtocolsV050Panel.tsx`)**:
+  - Upgraded SQL Server TDS 7.4 with TDS-framed TLS PreLogin handshake (`TdsTlsStream`) and extended date/time/money/XML column decoding.
+  - Upgraded pure-Rust SQLite B-Tree reader with overflow page chains and a full read-only SQL evaluator (`WHERE`, `LIKE`, `IN`, `IS NULL`, `ORDER BY`, `LIMIT/OFFSET`, `COUNT/SUM/MIN/MAX/AVG`).
+  - Upgraded Oracle TCP 1521 with TTC protocol negotiation, MongoDB with TLS + SCRAM-SHA-256 + `mongodb+srv://`, and Kafka with SASL PLAIN/SCRAM-SHA-256 + RecordBatch v2 (plain & GZIP) + Consumer Groups (`ListGroups`).
+  - Added pure-Rust **RabbitMQ AMQP 0-9-1**, **STOMP 1.2**, **GraphQL Subscriptions (`graphql-transport-ws` / `graphql-ws`)**, **tRPC v10/v11**, **SSH Tunnel Manager**, and **HTTP/3 QPACK Request Runner**.
+- **Protobuf `oneof`/`map`/Well-Known Types, gRPC mTLS & Advanced Mock Expectations (`proto_wkt.rs`, `proto_codec.rs`, `grpc_bidi.rs`, `grpc_client.rs`, `mock_expectations.rs`, `MockExpectationsEditor.tsx`)**:
+  - Added Protobuf `oneof`, `map<K, V>`, `Timestamp`, `Duration`, `Struct`/`Value`/`ListValue`, and Wrapper types alongside gRPC client mTLS (`clientCertPath`/`clientKeyPath`/`caCertPath`).
+  - Added priority-ordered **Advanced Mock Expectations** matching query params, headers, and JSON body JSONPath with dynamic response template interpolation (`{{$uuid}}`, `{{$timestamp}}`, `{{req.query.*}}`, `{{req.body.*}}`).
+- **Postman `require()` Shims + `setNextRequest`, True Branching DAG, Reusable Schema Studio, Endpoint History, Multi-Step Ramp-Up Charts & AI Assistant (`scriptModules.ts`, `asyncScriptRunner.ts`, `flowDagExec.ts`, `FreeDagCanvasView.tsx`, `schemaModels.ts`, `SchemaModelsModal.tsx`, `EndpointLifecycleBar.tsx`, `scenarioBenchmark.ts`, `ScenarioBenchmarkPanel.tsx`, `ai_assistant.rs`, `AiAssistantModal.tsx`)**:
+  - Added zero-dependency `require('lodash' | 'dayjs' | 'moment' | 'crypto-js' | 'uuid' | 'ajv' | 'xml2js' | 'cheerio')`, `pm.execution.setNextRequest`, `pm.collectionVariables`, `pm.iterationData`, `pm.cookies`, and `pm.info`.
+  - Upgraded Free DAG Canvas & execution engine with **True/False conditional routing ports**, parallel fan-out + join convergence, Undo/Redo stack, multi-select, and live SVG Minimap.
+  - Added **Schema Models Studio** (`$ref`/`allOf`/`oneOf`, reverse from JSON, Mock generator, multi-language server scaffolds), **Endpoint Lifecycle & Snapshot Revision History**, **Multi-Step Ramp-Up Load Benchmark** with live SVG RPS/P95/P99/Error chart, and **Offline Smart + BYOK AI API Assistant**.
+- **17-Locale Parity**: Synchronized all 158 new UI keys (1,242 total keys) across all 17 supported locales.
+
 ## [0.4.0] - 2026-12-25
 
 ### Added — Ultimate Full Closure: HTTP/3 QUIC Decrypt & Probe, Transparent SNI/TUN Proxy, Mobile Companion App, SSL Pinning Helper, SQL Server/Oracle/Pure SQLite B-Tree, Protobuf Any, Self-Hosted RBAC Team Hub, 12-Plugin Marketplace + Insights Panel, Free Multi-Edge DAG & OS Monitor Daemon

@@ -1,3 +1,6 @@
+#[path = "db_mongo.rs"]
+pub mod db_mongo;
+
 use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
@@ -188,7 +191,7 @@ pub async fn execute_db_query(req: DbQueryRequest) -> Result<DbQueryResponse, Ap
         "clickhouse" | "ch" => crate::net::db_clickhouse::execute_clickhouse_query(&req, req.port, timeout, started).await,
         "mssql" | "sqlserver" | "tds" => crate::net::db_mssql::execute_mssql_query(&req, if req.port == 0 { 1433 } else { req.port }, timeout, started).await,
         "oracle" | "ora" => crate::net::db_oracle::execute_oracle_query(&req, if req.port == 0 { 1521 } else { req.port }, timeout, started).await,
-        "mongodb" | "mongo" => crate::net::extra_protocols::execute_mongodb_cmd(&req, if req.port == 0 { 27017 } else { req.port }, timeout, started).await,
+        "mongodb" | "mongo" => db_mongo::execute_mongodb_cmd(&req, if req.port == 0 { 27017 } else { req.port }, timeout, started).await,
         "kafka" => crate::net::extra_protocols::probe_kafka_broker(&req, if req.port == 0 { 9092 } else { req.port }, timeout, started).await,
         _ => Err(ApiForgeError::InvalidInput(format!("unsupported database engine: {engine}"))),
     }

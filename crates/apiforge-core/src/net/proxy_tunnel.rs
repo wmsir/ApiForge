@@ -30,6 +30,7 @@ pub(crate) struct ProxyContext {
     pub breakpoints: Arc<BreakpointManager>,
     pub scripts: Arc<ProxyScriptManager>,
     pub client_certs: Arc<RwLock<Vec<ClientCertConfig>>>,
+    pub socks_auth: Arc<RwLock<crate::net::proxy_socks::SocksAuthConfig>>,
     pub mitm_enabled: bool,
     pub callback: Arc<dyn Fn(ProxyTrafficEntry) + Send + Sync>,
 }

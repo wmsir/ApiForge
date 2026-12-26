@@ -10,8 +10,8 @@ use crate::net::proxy_mobile_companion::{build_ssl_pinning_guide, SslPinningGuid
 use crate::net::proxy_quic::{probe_http3_endpoint, Http3ProbeRequest, Http3ProbeResponse};
 use crate::net::team_hub::{
     team_hub_fetch_comments as core_fetch_comments, team_hub_post_comment as core_post_comment,
-    team_hub_pull as core_pull, team_hub_push as core_push, EndpointComment, TeamHubStatus,
-    TeamHubSyncRequest, TeamHubSyncResult, TeamRoleToken,
+    team_hub_pull as core_pull, team_hub_push as core_push, EndpointComment, TeamHubStartOptions,
+    TeamHubStatus, TeamHubSyncRequest, TeamHubSyncResult, TeamRoleToken,
 };
 use crate::net::tun_proxy::{TransparentProxyConfig, TransparentProxyStatus};
 use crate::state::AppState;
@@ -70,10 +70,16 @@ pub async fn team_hub_start(
     title: String,
     docs_html: String,
     mock_rules: Vec<MockRule>,
+    tls_enabled: Option<bool>,
 ) -> Result<TeamHubStatus, ApiForgeError> {
+    let use_tls = tls_enabled.unwrap_or(false);
+    let ca = use_tls.then(|| state.proxy.ca_manager());
     state
         .team_hub
-        .start(port, title, state.workspace_root(), docs_html, mock_rules)
+        .start_with_options(TeamHubStartOptions {
+            port, title, workspace_root: state.workspace_root(),
+            docs_html, mock_rules, tls_enabled: use_tls, ca,
+        })
         .await
 }
 

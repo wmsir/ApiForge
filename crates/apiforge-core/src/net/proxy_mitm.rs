@@ -142,7 +142,8 @@ pub(crate) async fn handle_socks_connection(
     process_name: String,
     ctx: Arc<ProxyContext>,
 ) {
-    let Ok(target) = handshake_socks(&mut stream, None).await else { return; };
+    let auth_cfg = ctx.socks_auth.read().map(|g| g.clone()).unwrap_or_default();
+    let Ok(target) = handshake_socks(&mut stream, auth_cfg.as_pair()).await else { return; };
     if target.protocol == "socks5-udp" {
         crate::net::proxy_socks_udp::handle_socks5_udp_associate(stream, process_name, ctx).await;
         return;

@@ -1,6 +1,6 @@
 [package]
 name = "apiforge-core"
-version = "0.4.0"
+version = "0.5.0"
 description = "Tauri-free pure-Rust core engine for ApiForge — HTTP/GraphQL, WebSocket/SSE, capture proxy, mock server, benchmark, MCP, YAML workspace, and HarmonyOS bridge runtime."
 authors = ["fwpt.cn <admin@fwpt.cn>"]
 edition = "2021"

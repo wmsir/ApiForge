@@ -182,11 +182,11 @@ export async function monitorDaemonInstall(request: MonitorDaemonRequest, uninst
 }
 
 export async function teamHubStart(
-  port: number, title: string, docsHtml: string, mockRules: MockRule[]
+  port: number, title: string, docsHtml: string, mockRules: MockRule[], tlsEnabled = false
 ): Promise<TeamHubStatus> {
-  return invokeOrPreview("team_hub_start", { port, title, docsHtml, mockRules }, () => {
+  return invokeOrPreview("team_hub_start", { port, title, docsHtml, mockRules, tlsEnabled }, () => {
     const p = port || 18880;
-    const localUrl = `http://127.0.0.1:${p}`;
+    const localUrl = `${tlsEnabled ? "https" : "http"}://127.0.0.1:${p}`;
     const tokens = previewTeamHub.tokens.length > 0
       ? previewTeamHub.tokens
       : [makePreviewToken("Default Admin", "admin")];

@@ -18,6 +18,7 @@ import type {
 import { formatBenchmarkJson, formatBenchmarkMarkdown } from "../../utils/benchmarkReport";
 import { formatMs } from "../../utils/format";
 import { ProGateBanner } from "../ProGateBanner";
+import { ScenarioBenchmarkPanel } from "../runner/ScenarioBenchmarkPanel";
 
 interface BenchmarkWorkbenchProps {
   dict: I18nDict;
@@ -42,6 +43,7 @@ export function BenchmarkWorkbench({
 }: BenchmarkWorkbenchProps) {
   const [concurrency, setConcurrency] = useState(8);
   const [totalRequests, setTotalRequests] = useState(100);
+  const [benchMode, setBenchMode] = useState<"single" | "scenario">("single");
   const [running, setRunning] = useState(false);
   const [progress, setProgress] = useState<BenchmarkProgress | null>(null);
   const [report, setReport] = useState<BenchmarkReport | null>(null);
@@ -117,12 +119,22 @@ export function BenchmarkWorkbench({
 
       <div className="p-4 border-b border-slate-800 bg-slate-900/70 space-y-3">
         <div className="flex items-center justify-between gap-2 flex-wrap">
-          <div>
-            <h2 className="text-sm font-semibold text-slate-100">{dict.benchTitle}</h2>
-            <p className="text-xs font-mono text-slate-400 mt-0.5">
-              {dict.benchTarget}: <span className="text-indigo-400 font-bold">{activeRequest.method}</span>{" "}
-              {activeRequest.url}
-            </p>
+          <div className="flex items-center gap-3 flex-wrap">
+            <div>
+              <h2 className="text-sm font-semibold text-slate-100">{dict.benchTitle}</h2>
+              <p className="text-xs font-mono text-slate-400 mt-0.5">
+                {dict.benchTarget}: <span className="text-indigo-400 font-bold">{activeRequest.method}</span>{" "}
+                {activeRequest.url}
+              </p>
+            </div>
+            <div className="flex items-center bg-slate-950 p-0.5 rounded-md border border-slate-800 text-[11px]">
+              <button type="button" onClick={() => setBenchMode("single")} className={`px-2.5 py-1 rounded cursor-pointer ${benchMode === "single" ? "bg-indigo-500 text-white font-semibold" : "text-slate-400 hover:text-slate-100"}`}>
+                {(dict as Record<string, string>).benchModeSingle || "Single Endpoint"}
+              </button>
+              <button type="button" onClick={() => setBenchMode("scenario")} className={`px-2.5 py-1 rounded cursor-pointer ${benchMode === "scenario" ? "bg-indigo-500 text-white font-semibold" : "text-slate-400 hover:text-slate-100"}`}>
+                {(dict as Record<string, string>).benchModeScenario || "Multi-Step Stages & Chart"}
+              </button>
+            </div>
           </div>
 
           <div className="flex items-center gap-3 flex-wrap">
@@ -196,6 +208,11 @@ export function BenchmarkWorkbench({
         )}
       </div>
 
+      {benchMode === "scenario" ? (
+        <div className="p-4">
+          <ScenarioBenchmarkPanel dict={dict} collection={activeCollection ?? null} envVariables={envVariables} />
+        </div>
+      ) : (
       <div className="p-4 space-y-4">
         {report ? (
           <>
@@ -285,6 +302,7 @@ export function BenchmarkWorkbench({
           <div className="py-12 text-center text-xs text-slate-500">{dict.benchEmptyHint}</div>
         )}
       </div>
+      )}
     </div>
   );
 }
