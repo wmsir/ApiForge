@@ -36,8 +36,16 @@ pub fn run() {
         feature = "direct-updater"
     ))]
     {
+        let updater_plugin = tauri_plugin_updater::Builder::new()
+            .header("X-FWPT-Client-App", "apiforge")
+            .and_then(|b| b.header("X-FWPT-Client-Version", env!("CARGO_PKG_VERSION")))
+            .and_then(|b| b.header("X-FWPT-Client-Platform", std::env::consts::OS))
+            .and_then(|b| b.header("X-FWPT-Client-Arch", std::env::consts::ARCH))
+            .and_then(|b| b.header("X-FWPT-Client-Intent", "self-update"))
+            .unwrap_or_else(|_| tauri_plugin_updater::Builder::new())
+            .build();
         builder = builder
-            .plugin(tauri_plugin_updater::Builder::new().build())
+            .plugin(updater_plugin)
             .plugin(tauri_plugin_process::init());
     }
 
