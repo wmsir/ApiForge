@@ -8,6 +8,7 @@ mod export_openapi;
 mod export_postman;
 pub mod git_branch_ops;
 pub mod git_ops;
+pub mod git_text_workspace;
 pub mod import;
 mod import_har;
 mod import_http_file;

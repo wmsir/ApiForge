@@ -18,6 +18,7 @@ import type { HttpRequestSpec, HttpResponseData, ProxyTrafficEntry } from "../..
 import { buildCurlClient } from "../../utils/curl";
 import { formatBytes, formatMs, parseAndFormatJson } from "../../utils/format";
 import { CodeSnippetModal } from "../http/CodeSnippetModal";
+import { ProxyComposeRepeatModal } from "./ProxyComposeRepeatModal";
 import { ProxySpecialInspectors } from "./ProxySpecialInspectors";
 
 interface ProxyDetailInspectorProps {
@@ -65,6 +66,7 @@ export function ProxyDetailInspector({
   const [protoSource, setProtoSource] = useState("");
   const [copiedCurl, setCopiedCurl] = useState(false);
   const [showCode, setShowCode] = useState(false);
+  const [composeTab, setComposeTab] = useState<"compose" | "repeat" | null>(null);
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => () => { if (timerRef.current) clearTimeout(timerRef.current); }, []);
@@ -132,6 +134,13 @@ export function ProxyDetailInspector({
             className="px-2.5 py-1 rounded-md bg-indigo-500 hover:bg-indigo-600 text-white text-xs font-semibold inline-flex items-center gap-1 cursor-pointer"
           >
             <RotateCcw className="w-3 h-3" /><span>{dict.proxyReplay}</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setComposeTab("compose")}
+            className="px-2 py-1 rounded-md border border-indigo-500/40 bg-indigo-950/60 text-indigo-200 hover:bg-indigo-500 hover:text-white text-xs font-semibold inline-flex items-center gap-1 cursor-pointer"
+          >
+            <span>{(dict as Record<string, string>).proxyComposeBtn || "Compose / Repeat"}</span>
           </button>
           <button
             type="button"
@@ -305,6 +314,15 @@ export function ProxyDetailInspector({
 
       {showCode && (
         <CodeSnippetModal dict={dict} request={reqSpec} envVariables={[]} onClose={() => setShowCode(false)} />
+      )}
+      {composeTab && (
+        <ProxyComposeRepeatModal
+          open={Boolean(composeTab)}
+          entry={entry}
+          initialTab={composeTab}
+          dict={dict}
+          onClose={() => setComposeTab(null)}
+        />
       )}
     </div>
   );

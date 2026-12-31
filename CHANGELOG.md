@@ -2,6 +2,15 @@
 
 All notable changes to **ApiForge (棱镜接口)** will be documented in this file.
 
+## [0.7.0] - 2026-12-31
+
+### Added
+- **Pro Response Inspector & Split Compare**: Built-in JSONPath live filter, Hex dump viewer, auto-JWT decoder with expiry badge, sandboxed HTML/media preview, schemaless Protobuf wire decoder, and side-by-side Split Diff drawer.
+- **API Cases, Inheritance Chain & Editor IntelliSense**: Named endpoint test cases (`Normal` / `Edge` / `Security` / `Custom`), Collection -> Folder -> Request inheritance chain viewer, and `{{var}}` / `pm.*` / SQL / GraphQL floating autocomplete with live value preview.
+- **Schema-First Designer, Interactive Docs Server & Git Text Workspace**: Visual Schema-First field editor syncing to request bodies, assertions, and fault-injected mocks; built-in local/LAN Interactive Docs portal with live Try-it-out; deterministic multi-file YAML directory workspace with Git conflict detection; remote OpenAPI/Swagger 3-way auto-sync.
+- **Proxy Compose/Repeat Advanced, Focus/Waterfall & Mobile/TUN Setup**: Inline Compose & Replay, concurrent N x M Repeat Advanced with p50/p95/p99 latency stats, Focus Hosts mode, body full-text search, proportional Waterfall timing bars, multi-NIC LAN IP selector, iOS/Android simulator CA provisioning, native TUN driver inspection, and QUIC/HTTP3 handshake probe.
+- **Database Pro Tools, Enhanced CLI Scripts & Context-Aware AI**: SQLite write/CTE/subquery engine, CSV/JSON/SQL export, inline cell edit SQL generator, Oracle TNS framing, Kafka live-tail regex filter, MongoDB aggregation pipeline builder, CLI script standard library (`CryptoJS`/`dayjs`/`_`/`$faker`), and one-click AI error diagnosis, edge-case generation, NL rule synthesis, and traffic anomaly triage.
+
 ## [Unreleased]
 
 ## [0.6.0] - 2026-12-26

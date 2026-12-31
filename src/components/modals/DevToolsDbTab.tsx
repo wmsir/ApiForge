@@ -6,6 +6,7 @@ import { copyTextToClipboard, extractErrorMessage } from "../../services/tauriBr
 import { sshTunnelList } from "../../services/v050Bridge";
 import type { DbEngine, DbQueryRequest, DbQueryResponse } from "../../types/protocols";
 import type { SshTunnelStatus } from "../../types/v050";
+import { DbProToolsDrawer } from "./DbProToolsDrawer";
 import { DbSchemaBrowserDrawer } from "./DbSchemaBrowserDrawer";
 import { DevToolsDubboPanel, DevToolsKafkaPanel } from "./DevToolsExtraProtocols";
 
@@ -45,6 +46,7 @@ export function DevToolsDbTab({ dict, onNotify }: DevToolsDbTabProps) {
   const [tunnels, setTunnels] = useState<SshTunnelStatus[]>([]);
   const [selectedTunnelId, setSelectedTunnelId] = useState("");
   const [showSchemaBrowser, setShowSchemaBrowser] = useState(false);
+  const [showProTools, setShowProTools] = useState(false);
   const [busy, setBusy] = useState(false);
   const [response, setResponse] = useState<DbQueryResponse | null>(null);
   const [errMsg, setErrMsg] = useState<string | null>(null);
@@ -267,6 +269,9 @@ export function DevToolsDbTab({ dict, onNotify }: DevToolsDbTabProps) {
             <button type="button" onClick={handleCopyResult} className="text-indigo-400 hover:underline inline-flex items-center gap-1 font-sans cursor-pointer">
               {copied ? <Check className="w-3 h-3 text-emerald-400" /> : <Copy className="w-3 h-3" />}<span>{copied ? dict.copied : dict.copyCode}</span>
             </button>
+            <button type="button" onClick={() => setShowProTools(true)} className="px-2 py-0.5 rounded border border-indigo-500/40 bg-indigo-950/60 text-indigo-300 hover:bg-indigo-500 hover:text-white font-sans cursor-pointer">
+              {tr(dict, "dbProToolsBtn", "Pro Tools (Export / Tail / Pipeline)")}
+            </button>
           </div>
           {(() => {
             const resObj = response.result && typeof response.result === "object" && !Array.isArray(response.result) ? (response.result as Record<string, unknown>) : null;
@@ -303,6 +308,18 @@ export function DevToolsDbTab({ dict, onNotify }: DevToolsDbTabProps) {
           onSelectQuery={(sql) => { setCommand(sql); setShowSchemaBrowser(false); }}
           onNotify={onNotify}
           onClose={() => setShowSchemaBrowser(false)}
+        />
+      )}
+
+      {showProTools && (
+        <DbProToolsDrawer
+          dict={dict}
+          request={buildRequest()}
+          columns={Array.isArray((response?.result as Record<string, unknown> | null)?.columns) ? ((response?.result as Record<string, unknown>).columns as string[]) : []}
+          rows={Array.isArray((response?.result as Record<string, unknown> | null)?.rows) ? ((response?.result as Record<string, unknown>).rows as Record<string, unknown>[]) : []}
+          onNotify={onNotify}
+          onMutationExecuted={setResponse}
+          onClose={() => setShowProTools(false)}
         />
       )}
     </div>

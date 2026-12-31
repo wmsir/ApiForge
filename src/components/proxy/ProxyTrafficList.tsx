@@ -4,6 +4,10 @@ import { useMemo, useRef, useState } from "react";
 import type { I18nDict, Locale } from "../../i18n";
 import type { ProxyTrafficEntry } from "../../types/api";
 import { formatMs, methodBadgeClass, statusBadgeClass } from "../../utils/format";
+import {
+  extractEntryHost, filterProxyEntriesAdvanced, ProxyWaterfallAndFocusBar,
+  WaterfallTimingBar, type ProxyHighlightFilter,
+} from "./ProxyWaterfallAndFocusBar";
 
 interface ProxyTrafficListProps {
   dict: I18nDict;
@@ -48,6 +52,10 @@ export function ProxyTrafficList({
   const [onlyBookmarked, setOnlyBookmarked] = useState(false);
   const [viewMode, setViewMode] = useState<"flat" | "tree">("flat");
   const [collapsedHosts, setCollapsedHosts] = useState<Set<string>>(() => new Set());
+  const [focusEnabled, setFocusEnabled] = useState(false);
+  const [focusedHosts, setFocusedHosts] = useState<string[]>([]);
+  const [bodyQuery, setBodyQuery] = useState("");
+  const [highlight, setHighlight] = useState<ProxyHighlightFilter>({ onlyErrors: false, onlySlow: false, onlyLarge: false });
 
   const processOptions = useMemo(() => {
     const set = new Set<string>();
@@ -56,7 +64,7 @@ export function ProxyTrafficList({
   }, [entries]);
 
   const filtered = useMemo(() => {
-    return entries.filter((e) => {
+    const base = entries.filter((e) => {
       if (onlyBookmarked && !bookmarks.has(e.id)) return false;
       if (processFilter !== "ALL" && (e.processName || "") !== processFilter) return false;
       if (methodFilter !== "ALL" && e.method.toUpperCase() !== methodFilter) return false;
@@ -73,7 +81,8 @@ export function ProxyTrafficList({
       }
       return true;
     });
-  }, [entries, onlyBookmarked, bookmarks, processFilter, methodFilter, statusFilter, typeFilter]);
+    return filterProxyEntriesAdvanced(base, { focusEnabled, focusedHosts, bodyQuery, highlight });
+  }, [entries, onlyBookmarked, bookmarks, processFilter, methodFilter, statusFilter, typeFilter, focusEnabled, focusedHosts, bodyQuery, highlight]);
 
   const groupedByHost = useMemo(() => {
     const map = new Map<string, ProxyTrafficEntry[]>();
@@ -133,6 +142,9 @@ export function ProxyTrafficList({
             {t}
           </span>
         ))}
+        <div className="w-14 shrink-0 hidden sm:block">
+          <WaterfallTimingBar durationMs={entry.durationMs} protocol={entry.protocol} sizeBytes={entry.sizeBytes} compact />
+        </div>
         <span className="font-mono text-[10px] text-slate-500 shrink-0">
           {formatMs(entry.durationMs, locale)}
         </span>
@@ -200,6 +212,21 @@ export function ProxyTrafficList({
           <span>{viewMode === "flat" ? dict.proxyDomainTree : dict.proxyFlatList}</span>
         </button>
       </div>
+
+      <ProxyWaterfallAndFocusBar
+        dict={dict}
+        entries={entries}
+        focusEnabled={focusEnabled}
+        onToggleFocusEnabled={() => setFocusEnabled((v) => !v)}
+        focusedHosts={focusedHosts}
+        onToggleFocusHost={(host) => setFocusedHosts((prev) => prev.includes(host) ? prev.filter((h) => h !== host) : [...prev, host])}
+        onClearFocusedHosts={() => setFocusedHosts([])}
+        bodyQuery={bodyQuery}
+        onBodyQueryChange={setBodyQuery}
+        highlight={highlight}
+        onHighlightChange={setHighlight}
+        selectedHost={selectedId ? (() => { const s = entries.find((e) => e.id === selectedId); return s ? extractEntryHost(s) : null; })() : null}
+      />
 
       <div ref={listRef} className="flex-1 overflow-y-auto p-2">
         {filtered.length === 0 ? (

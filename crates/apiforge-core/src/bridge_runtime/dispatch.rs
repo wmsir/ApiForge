@@ -24,6 +24,7 @@ use super::dispatch_v030::dispatch_v030_command;
 use super::dispatch_v040::dispatch_v040_command;
 use super::dispatch_v050::dispatch_v050_command;
 use super::dispatch_v060::dispatch_v060_command;
+use super::dispatch_v070::dispatch_v070_command;
 use super::dispatch_workspace::dispatch_workspace_command;
 use super::{push_control_to_clients, ClientMap, RUNNER_PROGRESS_EVENT, STREAM_FRAME_EVENT};
 
@@ -306,24 +307,12 @@ pub(crate) async fn dispatch_command(
             let c_emit = Arc::clone(&clients);
             let cid = client_id.to_string();
             let ch_id = a.channel_id;
-            let session_id = state
-                .sse
-                .connect_with_redirects(
-                    &a.url,
-                    &a.method,
-                    &a.headers,
-                    a.body,
-                    follow_redirects,
-                    move |frame| {
-                        push_control_to_clients(
-                            &c_emit,
-                            Some(&cid),
-                            STREAM_FRAME_EVENT,
-                            json!({ "channelId": ch_id, "frame": frame }),
-                        );
-                    },
-                )
-                .await?;
+            let session_id = state.sse.connect_with_redirects(
+                &a.url, &a.method, &a.headers, a.body, follow_redirects,
+                move |frame| {
+                    push_control_to_clients(&c_emit, Some(&cid), STREAM_FRAME_EVENT, json!({ "channelId": ch_id, "frame": frame }));
+                },
+            ).await?;
             to_val(session_id)
         }
         "sse_disconnect" => {
@@ -331,7 +320,6 @@ pub(crate) async fn dispatch_command(
             state.sse.disconnect(&a.session_id);
             Ok(Value::Null)
         }
-
         _ => {
             if let Some(res) = dispatch_workspace_command(&state, cmd, &args) { return res; }
             if let Some(res) = dispatch_pro_command(Arc::clone(&state), Arc::clone(&clients), client_id, cmd, &args).await { return res; }
@@ -341,6 +329,7 @@ pub(crate) async fn dispatch_command(
             if let Some(res) = dispatch_v040_command(Arc::clone(&state), cmd, &args).await { return res; }
             if let Some(res) = dispatch_v050_command(Arc::clone(&state), cmd, &args).await { return res; }
             if let Some(res) = dispatch_v060_command(Arc::clone(&state), cmd, &args).await { return res; }
+            if let Some(res) = dispatch_v070_command(Arc::clone(&state), cmd, &args).await { return res; }
             if let Some(res) = dispatch_mcp_command(state, clients, cmd, &args).await { return res; }
             Err(ApiForgeError::InvalidInput(format!("unknown command: {cmd}")))
         }

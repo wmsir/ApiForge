@@ -1,8 +1,9 @@
-import { AlertTriangle, Download, ShieldCheck, Table2 } from "lucide-react";
-import { useMemo } from "react";
+import { AlertTriangle, Download, ShieldCheck, Sparkles, Table2 } from "lucide-react";
+import { useMemo, useState } from "react";
 import type { I18nDict, Locale } from "../../i18n";
 import { saveTextWithDialog } from "../../services/tauriBridge";
 import { formatBytes, MAX_DISPLAY_CHARS, truncateForDisplay } from "../../utils/format";
+import { ResponseInspectorPro } from "./ResponseInspectorPro";
 
 interface ResponsePreviewViewProps {
   dict: I18nDict;
@@ -89,6 +90,7 @@ export function ResponsePreviewView({
   isJson = false,
   onNotify,
 }: ResponsePreviewViewProps) {
+  const [proMode, setProMode] = useState(false);
   const lowerCt = contentType.toLowerCase();
   const isHtmlOrSvg = lowerCt.includes("html") || lowerCt.includes("svg");
   const isXml = !isHtmlOrSvg && (lowerCt.includes("xml") || body.trimStart().startsWith("<?xml"));
@@ -133,8 +135,29 @@ export function ResponsePreviewView({
               {contentType.split(";")[0]?.trim() || contentType}
             </span>
           )}
+          <button
+            type="button"
+            onClick={() => setProMode((v) => !v)}
+            className={`px-2 py-0.5 rounded border text-[11px] inline-flex items-center gap-1 cursor-pointer ${proMode ? "border-indigo-500 bg-indigo-950 text-indigo-200 font-semibold" : "border-slate-700 bg-slate-900 text-slate-300 hover:border-indigo-500/60"}`}
+          >
+            <Sparkles className="w-3 h-3" />
+            <span>{proMode ? "Standard Preview" : "Pro Inspector (JSONPath / Hex / JWT / Protobuf)"}</span>
+          </button>
         </div>
       </div>
+
+      {proMode ? (
+        <div className="flex-1 min-h-0 flex flex-col">
+          <ResponseInspectorPro
+            dict={dict}
+            response={{
+              status: 200, statusText: "OK", durationMs: 0, sizeBytes: body.length,
+              contentType, finalUrl: "", headers: [], body, assertions: [], extractedVars: [],
+            }}
+          />
+        </div>
+      ) : (
+      <>
 
       {capped.truncated && !tableData && (
         <div className="px-3 py-1.5 border-b border-amber-500/30 bg-amber-950/40 text-amber-300 text-[11px] flex items-center gap-1.5">
@@ -174,6 +197,8 @@ export function ResponsePreviewView({
         <pre className="flex-1 overflow-auto p-3 text-xs font-mono leading-relaxed whitespace-pre-wrap break-all text-slate-200">
           {textPreview || dict.emptyValue}
         </pre>
+      )}
+      </>
       )}
     </div>
   );

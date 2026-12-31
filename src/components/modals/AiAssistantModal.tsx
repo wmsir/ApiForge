@@ -7,6 +7,7 @@ import { copyTextToClipboard, extractErrorMessage } from "../../services/tauriBr
 import { aiAssistRun } from "../../services/v050Bridge";
 import type { HttpRequestSpec, HttpResponseData, KeyValueItem } from "../../types/api";
 import type { AiAssistAction, AiAssistResponse } from "../../types/v050";
+import { AiContextActionsBar } from "./AiContextActionsBar";
 
 export interface AiAssistantModalProps {
   open: boolean;
@@ -213,6 +214,21 @@ export function AiAssistantModal({
         </div>
 
         <div className="flex-1 overflow-y-auto p-4 space-y-3">
+          <AiContextActionsBar
+            dict={dict}
+            activeRequest={activeRequest}
+            activeResponse={activeResponse}
+            provider={provider}
+            baseUrl={baseUrl}
+            apiKey={apiKey}
+            model={model}
+            onApplyPatch={(patchJson) => {
+              try {
+                const parsed = JSON.parse(patchJson) as Partial<HttpRequestSpec>;
+                onApplyRequest({ ...activeRequest, ...parsed });
+              } catch { /* ignore invalid JSON */ }
+            }}
+          />
           <div className="space-y-1.5">
             <div className="flex items-center justify-between text-[11px] text-slate-400 font-mono">
               <span className="truncate">Context: <strong className="text-indigo-300">{activeRequest.method}</strong> {activeRequest.url || "/"}</span>

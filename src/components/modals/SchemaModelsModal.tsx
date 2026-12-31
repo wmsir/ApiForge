@@ -8,6 +8,8 @@ import type { SchemaFieldDef, SchemaFieldType, SchemaModelDef } from "../../type
 import {
   generateMockFromModel, generateServerScaffold, modelToJsonSchema, reverseModelFromJson,
 } from "../../utils/schemaModels";
+import { SchemaDesignerTab } from "./SchemaDesignerTab";
+import { SpecAutoSyncCard } from "./SpecAutoSyncCard";
 
 export interface SchemaModelsModalProps {
   dict: I18nDict;
@@ -58,6 +60,7 @@ export function SchemaModelsModal({ dict, models, onSaveModels, onClose, sampleJ
   const [scaffoldPath, setScaffoldPath] = useState("/api/v1/resource");
   const [mockTick, setMockTick] = useState(0);
   const [showReverse, setShowReverse] = useState(false);
+  const [modalTab, setModalTab] = useState<"models" | "designer" | "sync">("models");
   const [reverseName, setReverseName] = useState("GeneratedModel");
   const [reverseText, setReverseText] = useState(sampleJson ?? '{\n  "id": "ord_1001",\n  "amount": 99.5,\n  "paid": true\n}');
   const [errMsg, setErrMsg] = useState<string | null>(null);
@@ -174,6 +177,21 @@ export function SchemaModelsModal({ dict, models, onSaveModels, onClose, sampleJ
           </div>
         )}
 
+        <div className="px-4 py-1.5 border-b border-slate-800 bg-slate-950/60 flex items-center gap-1.5 text-[11px]">
+          {(["models", "designer", "sync"] as const).map((t) => (
+            <button key={t} type="button" onClick={() => setModalTab(t)} className={`px-2.5 py-1 rounded-md border font-semibold cursor-pointer ${modalTab === t ? "border-indigo-500 bg-indigo-950 text-indigo-200" : "border-transparent text-slate-400 hover:text-slate-200"}`}>
+              {t === "models" ? tr(dict, "schemaModelsTab", "Data Models") : t === "designer" ? tr(dict, "schemaDesignerTab", "Schema-First, Docs & Git") : tr(dict, "specAutoSyncTab", "Remote Spec Sync")}
+            </button>
+          ))}
+        </div>
+
+        {modalTab === "designer" && (
+          <div className="flex-1 overflow-y-auto p-4 min-h-0"><SchemaDesignerTab dict={dict} /></div>
+        )}
+        {modalTab === "sync" && (
+          <div className="flex-1 overflow-y-auto p-4 min-h-0"><SpecAutoSyncCard dict={dict} /></div>
+        )}
+        {modalTab === "models" && (
         <div className="flex-1 grid grid-cols-1 lg:grid-cols-12 min-h-0 divide-y lg:divide-y-0 lg:divide-x divide-slate-800">
           <div className="lg:col-span-3 flex flex-col min-h-0 bg-slate-950/50">
             <div className="p-2.5 border-b border-slate-800 space-y-2">
@@ -315,6 +333,7 @@ export function SchemaModelsModal({ dict, models, onSaveModels, onClose, sampleJ
             )}
           </div>
         </div>
+        )}
       </div>
     </div>
   );

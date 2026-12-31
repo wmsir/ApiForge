@@ -1,5 +1,7 @@
 #[path = "cli_script_lex.rs"]
 mod lex;
+#[path = "cli_script_stdlib.rs"]
+mod stdlib;
 
 use std::collections::HashMap;
 use std::time::Duration;
@@ -63,7 +65,12 @@ fn eval_expr(expr: &str, st: &EvalState<'_>, vars: &[EnvVariable]) -> Value {
         }
     }
     let root_name = t.split(['.', '[']).next().unwrap_or("");
-    if let Some(local) = st.locals.get(root_name) { return traverse_path(local, &t[root_name.len()..]); }
+    if let Some(local) = st.locals.get(root_name).filter(|_| !t.ends_with(')')) {
+        return traverse_path(local, &t[root_name.len()..]);
+    }
+    if let Some(v) = stdlib::try_eval_stdlib(t, &|sub| eval_expr(sub, st, vars)) {
+        return v;
+    }
     Value::String(t.to_string())
 }
 

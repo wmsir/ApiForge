@@ -7,7 +7,9 @@ import { RAW_CONTENT_TYPES } from "../../utils/httpHeadersCatalog";
 import { generateSmartMockJson } from "../../utils/jsonFaker";
 import { generateMockFromSchema } from "../../utils/schemaValidator";
 import { KeyValueEditor } from "../KeyValueEditor";
+import { IntelliSenseOverlay } from "./IntelliSenseOverlay";
 import { MultipartEditor } from "./MultipartEditor";
+import { getEditorSuggestions, resolveHoverVarPreview } from "../../utils/editorIntelliSense";
 
 interface BodyEditorProps {
   dict: I18nDict;
@@ -31,6 +33,17 @@ export function BodyEditor({ dict, request, onChange, onNotify }: BodyEditorProp
   };
 
   const body = request.body;
+  const [cursorPos, setCursorPos] = useState(-1);
+  const suggestions = useMemo(() => {
+    if (body.mode !== "json" || cursorPos < 0) return [];
+    const before = body.content.slice(0, cursorPos);
+    if (!before.includes("{{")) return [];
+    return getEditorSuggestions(body.content, cursorPos, { envVars: {}, mode: "json" }).slice(0, 8);
+  }, [body, cursorPos]);
+  const hoverPreview = useMemo(() => {
+    if (body.mode !== "json" || cursorPos < 0) return null;
+    return resolveHoverVarPreview(body.content, cursorPos, {});
+  }, [body, cursorPos]);
 
   const jsonValidation = useMemo(() => {
     if (body.mode !== "json") return null;
@@ -162,14 +175,35 @@ export function BodyEditor({ dict, request, onChange, onNotify }: BodyEditorProp
       </div>
 
       {body.mode === "json" && (
-        <textarea
-          value={body.content}
-          onChange={(e) => onChange({ ...request, body: { mode: "json", content: e.target.value } })}
-          rows={10}
-          spellCheck={false}
-          className="w-full flex-1 p-2.5 text-xs font-mono rounded-md border border-slate-700 bg-slate-950 text-slate-100 outline-none focus:border-indigo-500 resize-none"
-          placeholder='{"key": "value"}'
-        />
+        <div className="relative flex-1 flex flex-col">
+          <textarea
+            value={body.content}
+            onChange={(e) => {
+              const val = e.target.value;
+              setCursorPos(e.target.selectionStart ?? val.length);
+              onChange({ ...request, body: { mode: "json", content: val } });
+            }}
+            onClick={(e) => setCursorPos(e.currentTarget.selectionStart ?? 0)}
+            onKeyUp={(e) => setCursorPos(e.currentTarget.selectionStart ?? 0)}
+            rows={10}
+            spellCheck={false}
+            className="w-full flex-1 p-2.5 text-xs font-mono rounded-md border border-slate-700 bg-slate-950 text-slate-100 outline-none focus:border-indigo-500 resize-none"
+            placeholder='{"key": "value"}'
+          />
+          <IntelliSenseOverlay
+            dict={dict}
+            open={suggestions.length > 0 || Boolean(hoverPreview)}
+            suggestions={suggestions}
+            hoverPreview={hoverPreview}
+            onSelect={(item) => {
+              const insert = item.insertText || item.label;
+              const before = body.content.slice(0, cursorPos).replace(/\{\{[^}]*$/, "");
+              const after = body.content.slice(cursorPos);
+              onChange({ ...request, body: { mode: "json", content: `${before}${insert}${after}` } });
+            }}
+            onClose={() => setCursorPos(-1)}
+          />
+        </div>
       )}
 
       {body.mode === "raw" && (

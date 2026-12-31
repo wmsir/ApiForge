@@ -15,6 +15,7 @@ import {
 import type { Http3ProbeResponse, SslPinningGuide, TransparentProxyStatus } from "../../types/v040";
 import type { BrowserLaunchResult, Http3ResponseData } from "../../types/v050";
 import { DeviceQaPanel } from "./DeviceQaPanel";
+import { MobileSetupAndTunCard } from "./MobileSetupAndTunCard";
 
 export interface ProxyAdvancedNetTabProps {
   dict: I18nDict;
@@ -294,6 +295,7 @@ export function ProxyAdvancedNetTab({ dict, proxyPort, lanIp, excludeHosts, onAd
         </section>
 
         <DeviceQaPanel dict={dict} proxyPort={safeProxyPort} lanIp={lanIp} onNotify={onNotify} />
+        <MobileSetupAndTunCard dict={dict} proxyPort={safeProxyPort} onNotify={onNotify} />
       </div>
     </div>
   );
