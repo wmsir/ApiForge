@@ -90,10 +90,14 @@ fn normalize_endpoint_path(raw_url: &str) -> String {
     let mut normalized = String::new();
     for seg in path_part.split('/').filter(|s| !s.is_empty()) {
         normalized.push('/');
-        if (seg.starts_with('{') && seg.ends_with('}')) || seg.starts_with(':') {
+        let low = seg.to_ascii_lowercase();
+        let is_param = (low.starts_with('{') && low.ends_with('}'))
+            || (low.starts_with("%7b") && low.ends_with("%7d"))
+            || low.starts_with(':');
+        if is_param {
             normalized.push_str("{param}");
         } else {
-            normalized.push_str(&seg.to_ascii_lowercase());
+            normalized.push_str(&low);
         }
     }
     if normalized.is_empty() {
