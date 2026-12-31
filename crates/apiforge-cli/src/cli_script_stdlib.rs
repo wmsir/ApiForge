@@ -83,6 +83,7 @@ fn b64_decode(input: &str) -> Vec<u8> {
     out
 }
 
+#[allow(clippy::chunks_exact_to_as_chunks)]
 fn hex_decode(input: &str) -> Vec<u8> {
     let nib = |c: u8| match c { b'0'..=b'9' => Some(c - b'0'), b'a'..=b'f' => Some(c - b'a' + 10), b'A'..=b'F' => Some(c - b'A' + 10), _ => None };
     input.trim().as_bytes().chunks_exact(2).filter_map(|p| Some((nib(p[0])? << 4) | nib(p[1])?)).collect()
