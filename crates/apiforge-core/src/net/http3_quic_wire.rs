@@ -222,6 +222,7 @@ pub fn parse_quic_packet(buf: &[u8]) -> Result<ParsedQuicPacket, ApiForgeError> 
     let (mut supported_versions, mut retry_token) = (Vec::new(), Vec::new());
     match kind {
         QuicPacketKind::VersionNegotiation => {
+            #[allow(clippy::chunks_exact_to_as_chunks)]
             for chunk in buf[after_cids..].chunks_exact(4) {
                 let v = u32::from_be_bytes([chunk[0], chunk[1], chunk[2], chunk[3]]);
                 if v != 0 { supported_versions.push(v); }

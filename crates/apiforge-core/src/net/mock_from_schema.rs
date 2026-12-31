@@ -208,7 +208,7 @@ fn build_rule(id: String, name: String, method: &str, path: String, status: u16,
     apply_fault_profile(base, fault)
 }
 
-fn pick_openapi_response<'a>(op: &'a Value) -> (u16, Option<&'a Value>) {
+fn pick_openapi_response(op: &Value) -> (u16, Option<&Value>) {
     let Some(responses) = op.get("responses").and_then(Value::as_object) else {
         return (200, None);
     };
