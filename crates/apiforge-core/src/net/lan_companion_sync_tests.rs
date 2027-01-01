@@ -17,7 +17,7 @@ async fn send_raw_http(port: u16, method: &str, path: &str, headers: &[(&str, &s
     let text = String::from_utf8_lossy(&out);
     let (head, raw_body) = text.split_once("\r\n\r\n").unwrap_or((&text, ""));
     let code = head.lines().next().and_then(|l| l.split_whitespace().nth(1)).and_then(|c| c.parse::<u16>().ok()).unwrap_or(0);
-    let json = serde_json::from_str(raw_body).unwrap_or_else(|_| Value::Null);
+    let json = serde_json::from_str(raw_body).unwrap_or(Value::Null);
     (code, json)
 }
 

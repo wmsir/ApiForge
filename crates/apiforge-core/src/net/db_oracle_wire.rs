@@ -126,7 +126,7 @@ pub fn parse_ora_error(data: &[u8]) -> Option<OracleErrorInfo> {
         if dlen >= 4 {
             let numeric_code = upper[pos + 4..pos + 4 + dlen].parse::<u32>().ok()?;
             let rest = &text[pos..];
-            let end = rest.find(|c: char| matches!(c, '\0' | '\r' | '\n')).unwrap_or(rest.len());
+            let end = rest.find(['\0', '\r', '\n']).unwrap_or(rest.len());
             return Some(OracleErrorInfo {
                 code: format!("ORA-{numeric_code:05}"),
                 numeric_code,
