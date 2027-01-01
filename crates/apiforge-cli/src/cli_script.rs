@@ -272,7 +272,7 @@ fn eval_script_inner(script: &str, ctx: &ScriptEvalContext<'_>, vars: &mut Vec<E
         let env_map: HashMap<String, String> = vars.iter().filter(|v| v.enabled).map(|v| (v.key.clone(), v.value.clone())).collect();
         let hdr_json = serde_json::to_string(ctx.headers).unwrap_or_else(|_| "[]".into());
         let es = crate::cli_js_engine::run_cli_es_script(script, ctx.status.unwrap_or(0), ctx.body, &hdr_json, &env_map);
-        for (k, v) in es.env_updates { upsert_env_var(vars, &k, &v); }
+        for (k, v) in es.env_updates { upsert_env_var(vars, &k, &v, false); }
         let assertions = es.tests.into_iter().enumerate().map(|(i, (name, passed, err))| AssertionResult {
             rule_id: format!("es-script-{}", i + 1), kind: AssertionKind::JsonFieldExists,
             target: name, expected: "pass".into(), actual: err.unwrap_or_else(|| "ok".into()), passed,
