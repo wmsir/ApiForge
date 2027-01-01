@@ -1,4 +1,4 @@
-import { BookOpen, Check, Code2, Columns2, Copy, Play, Rows2, Save, Send, Square } from "lucide-react";
+import { BookOpen, Check, Code2, Columns2, Copy, Play, Rows2, Save, Send, Server, Square } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useHttpRequestActions } from "../../hooks/useHttpRequestActions";
 import { isTabDirty, type RequestTab } from "../../hooks/useRequestTabs";
@@ -12,6 +12,7 @@ import { methodBadgeClass } from "../../utils/format";
 import { interpolatePreviewUrl } from "../../utils/interpolation";
 import { CodeSnippetModal } from "./CodeSnippetModal";
 import { DynamicVarPopover } from "./DynamicVarPopover";
+import { EndpointQuickMockView } from "./EndpointQuickMockView";
 import { HttpWorkbenchV050Bar } from "./HttpWorkbenchV050Bar";
 import { RequestDocView } from "./RequestDocView";
 import { RequestTabs } from "./RequestTabs";
@@ -23,50 +24,28 @@ import { VarChipsBar } from "./VarChipsBar";
 const METHODS = ["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"];
 
 interface HttpWorkbenchProps {
-  dict: I18nDict;
-  locale: Locale;
-  tabs: RequestTab[];
-  activeTabId: string;
-  onSelectTab: (tabId: string) => void;
-  onCloseTab: (tabId: string) => void;
-  onNewTab: () => void;
-  onDuplicateTab?: (tabId: string) => void;
-  onCloseOtherTabs?: (tabId: string) => void;
-  onCloseSavedTabs?: () => void;
-  cookieCount: number;
-  onOpenCookieJar: () => void;
-  onOpenEnvModal?: () => void;
-  onInspectJwt?: (token: string) => void;
-  onOpenTypeGen?: (jsonBody: string) => void;
+  dict: I18nDict; locale: Locale; tabs: RequestTab[]; activeTabId: string;
+  onSelectTab: (tabId: string) => void; onCloseTab: (tabId: string) => void; onNewTab: () => void;
+  onDuplicateTab?: (tabId: string) => void; onCloseOtherTabs?: (tabId: string) => void; onCloseSavedTabs?: () => void;
+  cookieCount: number; onOpenCookieJar: () => void; onOpenEnvModal?: () => void;
+  onInspectJwt?: (token: string) => void; onOpenTypeGen?: (jsonBody: string) => void;
   onSaveAsMock?: (req: HttpRequestSpec, resp: HttpResponseData) => void;
-  activeCollection?: CollectionFile | null;
-  request: HttpRequestSpec;
-  envVariables: EnvVariable[];
-  currentEnvName: string;
-  response: HttpResponseData | null;
-  error: string | null;
-  loading: boolean;
-  loadingStartedAt: number | null;
-  baseline: PinnedBaseline | null;
-  autoApplyExtractors: boolean;
-  onChange: (next: HttpRequestSpec) => void;
-  onSend: () => void;
-  onCancel: () => void;
-  onSave: () => void;
-  onCopyCurl: () => Promise<boolean | void>;
-  onPinBaseline: (formattedBody: string) => void;
-  onClearBaseline: () => void;
+  activeCollection?: CollectionFile | null; request: HttpRequestSpec; envVariables: EnvVariable[];
+  currentEnvName: string; response: HttpResponseData | null; error: string | null;
+  loading: boolean; loadingStartedAt: number | null; baseline: PinnedBaseline | null;
+  autoApplyExtractors: boolean; onChange: (next: HttpRequestSpec) => void; onSend: () => void;
+  onCancel: () => void; onSave: () => void; onCopyCurl: () => Promise<boolean | void>;
+  onPinBaseline: (formattedBody: string) => void; onClearBaseline: () => void;
   onApplyExtractedVars: (vars: ExtractedVarResult[]) => void;
   onSaveEnvVar?: (key: string, value: string, secret: boolean) => Promise<void>;
-  onToggleAutoApply: (next: boolean) => void;
-  onNotify: (msg: string) => void;
+  onToggleAutoApply: (next: boolean) => void; onNotify: (msg: string) => void;
 }
 
 export function HttpWorkbench(p: HttpWorkbenchProps) {
   const { dict, locale, request, envVariables, onChange, onNotify } = p;
   const [copied, setCopied] = useState(false);
   const [showCode, setShowCode] = useState(false);
-  const [viewMode, setViewMode] = useState<"debug" | "doc">("debug");
+  const [viewMode, setViewMode] = useState<"debug" | "doc" | "mock">("debug");
   const [splitLayout, setSplitLayout] = useState<"horizontal" | "vertical">(() =>
     typeof localStorage !== "undefined" && localStorage.getItem("apiforge.splitLayout") === "vertical"
       ? "vertical"
@@ -135,6 +114,8 @@ export function HttpWorkbench(p: HttpWorkbenchProps) {
               dict={dict}
               request={request}
               response={p.response}
+              activeCollection={p.activeCollection}
+              envVariables={envVariables}
               onChange={onChange}
               onNotify={onNotify}
             />
@@ -159,6 +140,15 @@ export function HttpWorkbench(p: HttpWorkbenchProps) {
                 }`}
               >
                 <BookOpen className="w-3 h-3" /><span>{dict.modeDoc}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setViewMode("mock")}
+                className={`px-2 py-0.5 rounded inline-flex items-center gap-1 cursor-pointer ${
+                  viewMode === "mock" ? "bg-indigo-500 text-white font-medium" : "text-slate-400 hover:text-slate-100"
+                }`}
+              >
+                <Server className="w-3 h-3" /><span>{(dict as Record<string, string>).modeMock || "Mock"}</span>
               </button>
             </div>
 
@@ -256,6 +246,23 @@ export function HttpWorkbench(p: HttpWorkbenchProps) {
           onSwitchToDebug={() => setViewMode("debug")}
           onNotify={onNotify}
         />
+      ) : viewMode === "mock" ? (
+        <div className="flex-1 overflow-y-auto p-3 min-h-0">
+          <EndpointQuickMockView
+            dict={dict}
+            request={request}
+            response={p.response}
+            onSaveMockRule={(rule) => {
+              p.onSaveAsMock?.(request, {
+                status: rule.status, statusText: "OK", durationMs: rule.delayMs,
+                sizeBytes: rule.body.length, contentType: "application/json",
+                finalUrl: request.url, headers: [{ key: "Content-Type", value: "application/json", enabled: true }],
+                body: rule.body, assertions: [], extractedVars: [],
+              });
+            }}
+            onNotify={onNotify}
+          />
+        </div>
       ) : (
         <div
           ref={splitContainerRef}

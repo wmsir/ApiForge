@@ -2,7 +2,7 @@ import { CheckCircle2, FileCode2, Minimize2, Sparkles, Wand2, XCircle } from "lu
 import { useEffect, useMemo, useState } from "react";
 import type { I18nDict } from "../../i18n";
 import { listWorkspaceAssets } from "../../services/v028Bridge";
-import type { BodyConfig, HttpRequestSpec, JsonSchemaModel } from "../../types/api";
+import type { BodyConfig, EnvVariable, HttpRequestSpec, JsonSchemaModel } from "../../types/api";
 import { RAW_CONTENT_TYPES } from "../../utils/httpHeadersCatalog";
 import { generateSmartMockJson } from "../../utils/jsonFaker";
 import { generateMockFromSchema } from "../../utils/schemaValidator";
@@ -14,11 +14,12 @@ import { getEditorSuggestions, resolveHoverVarPreview } from "../../utils/editor
 interface BodyEditorProps {
   dict: I18nDict;
   request: HttpRequestSpec;
+  envVariables?: EnvVariable[];
   onChange: (next: HttpRequestSpec) => void;
   onNotify?: (msg: string) => void;
 }
 
-export function BodyEditor({ dict, request, onChange, onNotify }: BodyEditorProps) {
+export function BodyEditor({ dict, request, envVariables = [], onChange, onNotify }: BodyEditorProps) {
   const [schemas, setSchemas] = useState<JsonSchemaModel[]>([]);
   useEffect(() => {
     void listWorkspaceAssets<JsonSchemaModel>("schemas").then(setSchemas).catch(() => undefined);
@@ -34,16 +35,21 @@ export function BodyEditor({ dict, request, onChange, onNotify }: BodyEditorProp
 
   const body = request.body;
   const [cursorPos, setCursorPos] = useState(-1);
+  const envMap = useMemo(() => {
+    const out: Record<string, string> = {};
+    for (const v of envVariables) { if (v.enabled && v.key.trim()) out[v.key.trim()] = v.value; }
+    return out;
+  }, [envVariables]);
   const suggestions = useMemo(() => {
     if (body.mode !== "json" || cursorPos < 0) return [];
     const before = body.content.slice(0, cursorPos);
     if (!before.includes("{{")) return [];
-    return getEditorSuggestions(body.content, cursorPos, { envVars: {}, mode: "json" }).slice(0, 8);
-  }, [body, cursorPos]);
+    return getEditorSuggestions(body.content, cursorPos, { envVars: envMap, mode: "json" }).slice(0, 8);
+  }, [body, cursorPos, envMap]);
   const hoverPreview = useMemo(() => {
     if (body.mode !== "json" || cursorPos < 0) return null;
-    return resolveHoverVarPreview(body.content, cursorPos, {});
-  }, [body, cursorPos]);
+    return resolveHoverVarPreview(body.content, cursorPos, envMap);
+  }, [body, cursorPos, envMap]);
 
   const jsonValidation = useMemo(() => {
     if (body.mode !== "json") return null;

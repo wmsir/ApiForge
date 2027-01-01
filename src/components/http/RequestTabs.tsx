@@ -207,7 +207,7 @@ export function RequestTabs({
           />
         )}
 
-        {tab === "body" && <BodyEditor dict={dict} request={request} onChange={onChange} onNotify={onNotify} />}
+        {tab === "body" && <BodyEditor dict={dict} request={request} envVariables={envVariables} onChange={onChange} onNotify={onNotify} />}
 
         {tab === "graphql" && (
           <GraphqlEditor
@@ -222,7 +222,7 @@ export function RequestTabs({
         )}
 
         {tab === "scripts" && (
-          <ScriptsEditor dict={dict} locale={locale} request={request} onChange={onChange} />
+          <ScriptsEditor dict={dict} locale={locale} request={request} envVariables={envVariables} onChange={onChange} />
         )}
 
         {tab === "assertions" && (

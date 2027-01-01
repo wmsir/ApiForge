@@ -1,6 +1,6 @@
 [package]
 name = "apiforge-core"
-version = "0.7.0"
+version = "0.8.0"
 description = "Tauri-free pure-Rust core engine for ApiForge — HTTP/GraphQL, WebSocket/SSE, capture proxy, mock server, benchmark, MCP, YAML workspace, and HarmonyOS bridge runtime."
 authors = ["fwpt.cn <admin@fwpt.cn>"]
 edition = "2021"
@@ -34,6 +34,11 @@ bytes = "1"
 
 [target.'cfg(not(any(target_os = "android", target_os = "ios", target_env = "ohos")))'.dependencies]
 trash = "5"
+quinn = "0.11"
+h3 = "0.0.8"
+h3-quinn = "0.0.10"
+http = "1"
+rusqlite = { version = "0.32", features = ["bundled"] }
 
 [dev-dependencies]
 tempfile = "3"

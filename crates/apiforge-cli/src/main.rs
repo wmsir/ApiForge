@@ -1,3 +1,4 @@
+mod cli_js_engine;
 mod cli_script;
 mod cli_webhook;
 mod extra_cmds;

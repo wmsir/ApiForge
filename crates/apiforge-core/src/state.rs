@@ -11,6 +11,7 @@ use crate::net::cookie_jar::CookieJar;
 use crate::net::graphql_sub::GraphqlSubService;
 use crate::net::grpc_bidi::GrpcBidiManager;
 use crate::net::interactive_docs_server::InteractiveDocsService;
+use crate::net::lan_companion_sync::LanCompanionService;
 use crate::net::lan_share::LanShareService;
 use crate::net::mock_server::MockService;
 use crate::net::oauth2_pkce::OAuth2PkceManager;
@@ -172,6 +173,7 @@ pub struct AppState {
     pub graphql_sub: GraphqlSubService,
     pub ssh_tunnel: SshTunnelService,
     pub interactive_docs: InteractiveDocsService,
+    pub lan_companion: LanCompanionService,
 }
 
 impl AppState {
@@ -228,6 +230,7 @@ impl AppState {
             graphql_sub: GraphqlSubService::default(),
             ssh_tunnel: SshTunnelService::default(),
             interactive_docs: InteractiveDocsService::default(),
+            lan_companion: LanCompanionService::default(),
         }
     }
 
@@ -315,6 +318,7 @@ impl AppState {
         self.transparent_proxy.stop();
         self.mock.stop();
         self.lan_share.stop();
+        self.lan_companion.stop();
         self.interactive_docs.stop();
         self.team_hub.stop();
         self.graphql_sub.close_all();

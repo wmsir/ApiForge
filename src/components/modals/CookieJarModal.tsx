@@ -10,6 +10,7 @@ import {
 } from "../../services/tauriBridge";
 import type { StoredCookie } from "../../types/api";
 import { SECRET_MASK } from "../../utils/interpolation";
+import { BrowserCookieImportCard } from "./BrowserCookieImportCard";
 import { ConfirmModal } from "./ConfirmModal";
 
 interface CookieJarModalProps {
@@ -276,6 +277,20 @@ export function CookieJarModal({
               </tbody>
             </table>
           )}
+        </div>
+
+        <div className="px-4 py-2 border-b border-slate-800 bg-slate-950/40">
+          <BrowserCookieImportCard
+            dict={dict}
+            onImportedCookies={(imported) => {
+              void listCookies().then((list) => {
+                const merged = list.length >= imported.length ? list : [...imported, ...list];
+                setCookies(merged);
+                onCookiesChanged(merged.length);
+              }).catch(() => undefined);
+            }}
+            onNotify={onNotify}
+          />
         </div>
 
         <div className="px-4 py-3 border-t border-slate-800 flex items-center justify-between gap-2">

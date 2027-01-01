@@ -2,6 +2,16 @@
 
 All notable changes to **ApiForge (棱镜接口)** will be documented in this file.
 
+## [0.8.0] - 2027-01-01
+
+### Added
+- **Real HTTP/3 (QUIC), Embedded SQLite & Native Oracle TNS**: Desktop native HTTP/3 transport with ALPN negotiation, handshake RTT telemetry, and automatic fallback; embedded full-featured SQLite query/mutation engine with pagination and transactions; Oracle TTC8 wire negotiation with ORDS fallback.
+- **Full ES2023 CLI Script Engine & Execution Trace**: Full JavaScript script execution in `apiforge-cli` with `pm.*`, Chai-style `pm.expect`, `CryptoJS`, `dayjs`, `_`, `$faker`, and step-by-step variable diff tracing.
+- **AI LLM SSE Stream Renderer & Apifox 4-in-1 Endpoint View**: Automatic streaming aggregator for OpenAI, Claude, Gemini, DeepSeek (collapsible reasoning), and MCP Streamable HTTP with TTFT / tokens-per-second KPIs and tool call cards; integrated Debug / Doc / Cases / Mock endpoint modes.
+- **Live Environment IntelliSense, Recycle Bin & Batch Operations**: Live environment variable autocomplete and hover preview across Body and Scripts editors; soft-delete Recycle Bin with 30-day restore; multi-select bulk URL/header/status/timeout editor; full Schema-First & AI context callback wiring.
+- **Visual DDT Grid, CI/CD Pipeline Generator & Run Trends**: Interactive spreadsheet dataset editor with single-row debugging, run history pass-rate & latency sparklines, and one-click CI workflow generation (Cloud CI YAML, GitLab CI, Jenkinsfile, Shell).
+- **OS System Tray, LAN Companion Pairing, Browser Extension & OAuth2 Slots**: Desktop system tray with one-click System Proxy toggle; Desktop-to-Mobile/HarmonyOS LAN pairing PIN + QR real-time traffic and workspace sync; Chrome/Edge Manifest V3 companion extension bundle exporter; multi-source browser cookie importer (Firefox, Netscape, JSON, headers); OAuth2 multi-account token slots with loopback callback catcher; gRPC metadata presets & timed stream sender; WebRTC WHIP/WHEP signaling & bitrate charts.
+
 ## [0.7.0] - 2026-12-31
 
 ### Added

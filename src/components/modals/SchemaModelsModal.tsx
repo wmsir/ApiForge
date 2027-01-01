@@ -4,7 +4,9 @@ import {
 import { useEffect, useId, useMemo, useState } from "react";
 import type { I18nDict } from "../../i18n";
 import { copyTextToClipboard } from "../../services/tauriBridge";
+import type { CollectionFile } from "../../types/api";
 import type { SchemaFieldDef, SchemaFieldType, SchemaModelDef } from "../../types/v050";
+import type { GeneratedAssertionRule } from "../../utils/schemaSyncEngine";
 import {
   generateMockFromModel, generateServerScaffold, modelToJsonSchema, reverseModelFromJson,
 } from "../../utils/schemaModels";
@@ -12,11 +14,9 @@ import { SchemaDesignerTab } from "./SchemaDesignerTab";
 import { SpecAutoSyncCard } from "./SpecAutoSyncCard";
 
 export interface SchemaModelsModalProps {
-  dict: I18nDict;
-  models: SchemaModelDef[];
-  onSaveModels: (next: SchemaModelDef[]) => void | Promise<void>;
-  onClose: () => void;
-  sampleJson?: string;
+  dict: I18nDict; models: SchemaModelDef[]; onSaveModels: (next: SchemaModelDef[]) => void | Promise<void>;
+  onClose: () => void; sampleJson?: string; activeCol?: CollectionFile | null; envsJson?: string;
+  onSyncRequestBody?: (bodyJson: string) => void; onApplyAssertions?: (rules: GeneratedAssertionRule[]) => void;
 }
 
 type ScaffoldTarget = "ts-express" | "go-gin" | "python-fastapi" | "java-jaxrs";
@@ -47,7 +47,9 @@ function makeModel(index: number): SchemaModelDef {
   };
 }
 
-export function SchemaModelsModal({ dict, models, onSaveModels, onClose, sampleJson }: SchemaModelsModalProps) {
+export function SchemaModelsModal({
+  dict, models, onSaveModels, onClose, sampleJson, activeCol = null, envsJson = "[]", onSyncRequestBody, onApplyAssertions,
+}: SchemaModelsModalProps) {
   const titleId = useId();
   const [drafts, setDrafts] = useState<SchemaModelDef[]>(() =>
     models.length > 0 ? structuredClone(models) : [makeModel(0)]
@@ -186,10 +188,10 @@ export function SchemaModelsModal({ dict, models, onSaveModels, onClose, sampleJ
         </div>
 
         {modalTab === "designer" && (
-          <div className="flex-1 overflow-y-auto p-4 min-h-0"><SchemaDesignerTab dict={dict} /></div>
+          <div className="flex-1 overflow-y-auto p-4 min-h-0"><SchemaDesignerTab dict={dict} activeCol={activeCol} envsJson={envsJson} onSyncRequestBody={onSyncRequestBody} onApplyAssertions={onApplyAssertions} /></div>
         )}
         {modalTab === "sync" && (
-          <div className="flex-1 overflow-y-auto p-4 min-h-0"><SpecAutoSyncCard dict={dict} /></div>
+          <div className="flex-1 overflow-y-auto p-4 min-h-0"><SpecAutoSyncCard dict={dict} activeCol={activeCol} /></div>
         )}
         {modalTab === "models" && (
         <div className="flex-1 grid grid-cols-1 lg:grid-cols-12 min-h-0 divide-y lg:divide-y-0 lg:divide-x divide-slate-800">

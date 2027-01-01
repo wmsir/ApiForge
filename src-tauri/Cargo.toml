@@ -1,6 +1,6 @@
 [package]
 name = "apiforge"
-version = "0.7.0"
+version = "0.8.0"
 description = "ApiForge (棱镜接口) — Local-first, Git-friendly multi-protocol API workbench with HTTP/GraphQL, WebSocket/SSE, local HTTP capture proxy, mock server, and load benchmarking."
 authors = ["fwpt.cn <admin@fwpt.cn>"]
 edition = "2021"
@@ -18,7 +18,7 @@ tauri-build = { version = "2", features = [] }
 
 [dependencies]
 apiforge-core = { path = "../crates/apiforge-core" }
-tauri = { version = "2", features = [] }
+tauri = { version = "2", features = ["tray-icon"] }
 tauri-plugin-dialog = "2"
 tauri-plugin-opener = "2"
 tauri-plugin-log = "2"

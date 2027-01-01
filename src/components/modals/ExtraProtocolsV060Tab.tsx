@@ -7,6 +7,7 @@ import type {
   ExternalProgramResponse, OpenWireActionResponse, ThriftCallResponse, WebRtcChannelMessage,
 } from "../../types/v060";
 import { WebRtcDebugSession } from "../../utils/webrtcClient";
+import { WebRtcProPanel } from "../stream/WebRtcProPanel";
 
 export type ProtoV060Tab = "thrift" | "openwire" | "webrtc" | "extprog";
 
@@ -229,6 +230,7 @@ export function ExtraProtocolsV060Tab({ dict, activeTab }: ExtraProtocolsV060Tab
               </div>
             ))}
           </div>
+          <WebRtcProPanel dict={dict} />
         </div>
       )}
 

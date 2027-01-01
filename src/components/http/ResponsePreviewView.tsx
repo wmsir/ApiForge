@@ -2,7 +2,9 @@ import { AlertTriangle, Download, ShieldCheck, Sparkles, Table2 } from "lucide-r
 import { useMemo, useState } from "react";
 import type { I18nDict, Locale } from "../../i18n";
 import { saveTextWithDialog } from "../../services/tauriBridge";
+import { isAiSseResponse } from "../../utils/aiSseRenderer";
 import { formatBytes, MAX_DISPLAY_CHARS, truncateForDisplay } from "../../utils/format";
+import { AiSseStreamViewer } from "./AiSseStreamViewer";
 import { ResponseInspectorPro } from "./ResponseInspectorPro";
 
 interface ResponsePreviewViewProps {
@@ -90,7 +92,9 @@ export function ResponsePreviewView({
   isJson = false,
   onNotify,
 }: ResponsePreviewViewProps) {
-  const [proMode, setProMode] = useState(false);
+  const [proMode, setProMode] = useState<"standard" | "pro" | "ai_sse">(() =>
+    isAiSseResponse(contentType, body) ? "ai_sse" : "standard"
+  );
   const lowerCt = contentType.toLowerCase();
   const isHtmlOrSvg = lowerCt.includes("html") || lowerCt.includes("svg");
   const isXml = !isHtmlOrSvg && (lowerCt.includes("xml") || body.trimStart().startsWith("<?xml"));
@@ -137,16 +141,27 @@ export function ResponsePreviewView({
           )}
           <button
             type="button"
-            onClick={() => setProMode((v) => !v)}
-            className={`px-2 py-0.5 rounded border text-[11px] inline-flex items-center gap-1 cursor-pointer ${proMode ? "border-indigo-500 bg-indigo-950 text-indigo-200 font-semibold" : "border-slate-700 bg-slate-900 text-slate-300 hover:border-indigo-500/60"}`}
+            onClick={() => setProMode((v) => (v === "pro" ? "standard" : "pro"))}
+            className={`px-2 py-0.5 rounded border text-[11px] inline-flex items-center gap-1 cursor-pointer ${proMode === "pro" ? "border-indigo-500 bg-indigo-950 text-indigo-200 font-semibold" : "border-slate-700 bg-slate-900 text-slate-300 hover:border-indigo-500/60"}`}
           >
             <Sparkles className="w-3 h-3" />
-            <span>{proMode ? "Standard Preview" : "Pro Inspector (JSONPath / Hex / JWT / Protobuf)"}</span>
+            <span>{proMode === "pro" ? "Standard Preview" : "Pro Inspector"}</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setProMode((v) => (v === "ai_sse" ? "standard" : "ai_sse"))}
+            className={`px-2 py-0.5 rounded border text-[11px] inline-flex items-center gap-1 cursor-pointer ${proMode === "ai_sse" ? "border-emerald-500 bg-emerald-950 text-emerald-200 font-semibold" : "border-slate-700 bg-slate-900 text-slate-300 hover:border-emerald-500/60"}`}
+          >
+            <span>{(dict as Record<string, string>).aiSsePreviewBtn || "AI SSE Stream"}</span>
           </button>
         </div>
       </div>
 
-      {proMode ? (
+      {proMode === "ai_sse" ? (
+        <div className="flex-1 min-h-0 overflow-y-auto p-2">
+          <AiSseStreamViewer dict={dict} body={body} />
+        </div>
+      ) : proMode === "pro" ? (
         <div className="flex-1 min-h-0 flex flex-col">
           <ResponseInspectorPro
             dict={dict}

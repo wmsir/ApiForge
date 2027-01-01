@@ -7,6 +7,7 @@ import { copyTextToClipboard, extractErrorMessage } from "../../services/tauriBr
 import { aiAssistRun } from "../../services/v050Bridge";
 import type { HttpRequestSpec, HttpResponseData, KeyValueItem } from "../../types/api";
 import type { AiAssistAction, AiAssistResponse } from "../../types/v050";
+import type { ApiEndpointCase } from "../../types/v070";
 import { AiContextActionsBar } from "./AiContextActionsBar";
 
 export interface AiAssistantModalProps {
@@ -17,6 +18,7 @@ export interface AiAssistantModalProps {
   activeResponse: HttpResponseData | null;
   onApplyRequest: (next: HttpRequestSpec) => void;
   onApplyPostScript: (script: string) => void;
+  onAddCases?: (cases: ApiEndpointCase[], rawJson: string) => void;
 }
 
 type ProviderKind = "offline" | "openai" | "ollama" | "custom";
@@ -93,7 +95,7 @@ function mergeGeneratedRequest(base: HttpRequestSpec, generatedJson: string): Ht
 }
 
 export function AiAssistantModal({
-  open, onClose, dict, activeRequest, activeResponse, onApplyRequest, onApplyPostScript,
+  open, onClose, dict, activeRequest, activeResponse, onApplyRequest, onApplyPostScript, onAddCases,
 }: AiAssistantModalProps) {
   const titleId = useId();
   const initial = useMemo(loadSavedConfig, []);
@@ -222,6 +224,7 @@ export function AiAssistantModal({
             baseUrl={baseUrl}
             apiKey={apiKey}
             model={model}
+            onAddCases={onAddCases}
             onApplyPatch={(patchJson) => {
               try {
                 const parsed = JSON.parse(patchJson) as Partial<HttpRequestSpec>;

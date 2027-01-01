@@ -9,6 +9,7 @@ import type {
   ScriptTestResult,
 } from "../../types/api";
 import { SECRET_MASK } from "../../utils/interpolation";
+import { ScriptTracePanel } from "./ScriptTracePanel";
 
 export function ResponseHeadersView({
   dict,
@@ -175,6 +176,11 @@ export function ResponseAssertionsView({
               </div>
             </div>
           )}
+          <ScriptTracePanel
+            dict={dict}
+            logs={scriptLogs.map((l) => `[${l.phase}:${l.level}] ${l.message}`)}
+            tests={scriptTests.map((t) => ({ name: t.name, passed: t.passed, error: t.error ?? undefined }))}
+          />
         </>
       )}
     </div>

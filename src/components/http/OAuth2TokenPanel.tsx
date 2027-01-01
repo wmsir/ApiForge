@@ -4,6 +4,7 @@ import type { I18nDict } from "../../i18n";
 import { extractErrorMessage, fetchOAuth2Token } from "../../services/tauriBridge";
 import type { EnvVariable, OAuth2TokenRequest } from "../../types/api";
 import { OAuth2RefreshBar } from "./OAuth1AndRefreshFields";
+import { OAuth2SlotsPanel } from "./OAuth2SlotsPanel";
 
 interface OAuth2TokenPanelProps {
   dict: I18nDict;
@@ -188,6 +189,14 @@ export function OAuth2TokenPanel({
         expiresAtMs={lastExpiresAt}
         verifyTls={verifyTls}
         onApplyToken={onApplyToken}
+        onNotify={onNotify}
+      />
+      <OAuth2SlotsPanel
+        dict={dict}
+        onApplyToken={(tok, slot) => {
+          void onApplyToken(tok, saveToEnv);
+          onNotify?.(`Switched OAuth2 slot: ${slot}`);
+        }}
         onNotify={onNotify}
       />
     </div>

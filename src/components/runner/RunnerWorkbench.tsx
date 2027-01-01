@@ -1,19 +1,19 @@
-import { Clock, GitBranch, ListChecks, Play, Square } from "lucide-react";
+import { BarChart3, Clock, GitBranch, ListChecks, Play, Square, Table2 } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { UseMonitorSchedulerResult } from "../../hooks/useMonitorScheduler";
 import type { I18nDict, Locale } from "../../i18n";
 import * as api from "../../services/tauriBridge";
 import type {
-  CollectionFile,
-  CollectionRunProgress,
-  CollectionRunReport,
-  EnvVariable,
+  CollectionFile, CollectionRunProgress, CollectionRunReport, EnvVariable,
 } from "../../types/api";
+import type { DdtGridDataset } from "../../types/v080";
 import { createBatchQueue } from "../../utils/batchQueue";
 import {
   aggregateIterationReports, mergeRowIntoEnvVars, type RunnerDataset,
 } from "../../utils/runnerDataset";
 import { runScriptedCollection } from "../../utils/scriptedRunner";
+import { CiPipelineAndTrendsPanel } from "./CiPipelineAndTrendsPanel";
+import { DdtGridEditor } from "./DdtGridEditor";
 import { MonitorsPanel } from "./MonitorsPanel";
 import { RunnerDatasetBar } from "./RunnerDatasetBar";
 import { RunnerResultsPanel } from "./RunnerResultsPanel";
@@ -62,7 +62,8 @@ export function RunnerWorkbench({
   const [progress, setProgress] = useState<CollectionRunProgress | null>(null);
   const [report, setReport] = useState<CollectionRunReport | null>(null);
   const [reportFormat, setReportFormat] = useState<"markdown" | "junit">("markdown");
-  const [runnerMode, setRunnerMode] = useState<"list" | "flow" | "monitors">("list");
+  const [runnerMode, setRunnerMode] = useState<"list" | "flow" | "monitors" | "ddt" | "ci">("list");
+  const [ddtGrid, setDdtGrid] = useState<DdtGridDataset>({ name: "Dataset", columns: ["userId", "role"], rows: [{ userId: "101", role: "admin" }] });
   const cancelRequestedRef = useRef(false);
 
   const checkedSet = useMemo(() => new Set(checkedIds), [checkedIds]);
@@ -243,6 +244,12 @@ export function RunnerWorkbench({
             <button type="button" onClick={() => setRunnerMode("monitors")} className={`px-2.5 py-1 rounded-md inline-flex items-center gap-1 cursor-pointer ${runnerMode === "monitors" ? "bg-indigo-500 text-white font-semibold" : "text-slate-400 hover:text-slate-100"}`}>
               <Clock className="w-3.5 h-3.5" /><span>{dict.runnerModeMonitors}</span>
             </button>
+            <button type="button" onClick={() => setRunnerMode("ddt")} className={`px-2.5 py-1 rounded-md inline-flex items-center gap-1 cursor-pointer ${runnerMode === "ddt" ? "bg-indigo-500 text-white font-semibold" : "text-slate-400 hover:text-slate-100"}`}>
+              <Table2 className="w-3.5 h-3.5" /><span>{(dict as Record<string, string>).runnerModeDdt || "DDT Grid"}</span>
+            </button>
+            <button type="button" onClick={() => setRunnerMode("ci")} className={`px-2.5 py-1 rounded-md inline-flex items-center gap-1 cursor-pointer ${runnerMode === "ci" ? "bg-indigo-500 text-white font-semibold" : "text-slate-400 hover:text-slate-100"}`}>
+              <BarChart3 className="w-3.5 h-3.5" /><span>{(dict as Record<string, string>).runnerModeCi || "CI & Trends"}</span>
+            </button>
           </div>
         </div>
 
@@ -292,6 +299,29 @@ export function RunnerWorkbench({
         <TestFlowBuilder dict={dict} locale={locale} collection={collection} envVariables={envVariables} globalVars={globalVars} onNotify={onNotify} />
       ) : runnerMode === "monitors" ? (
         <MonitorsPanel dict={dict} locale={locale} collections={collections} scheduler={monitorScheduler} onNotify={onNotify} />
+      ) : runnerMode === "ddt" ? (
+        <div className="flex-1 overflow-y-auto p-3 min-h-0">
+          <DdtGridEditor
+            dict={dict}
+            dataset={ddtGrid}
+            onChange={(next) => {
+              setDdtGrid(next);
+              setDataset({ sourceName: next.name, format: "json", columns: next.columns, rows: next.rows });
+              setIterations(Math.max(1, next.rows.length));
+            }}
+            onDebugSingleRow={(row, idx) => {
+              setDataset({ sourceName: `${ddtGrid.name}#${idx + 1}`, format: "json", columns: ddtGrid.columns, rows: [row] });
+              setIterations(1);
+              setRunnerMode("list");
+              onNotify(`Loaded DDT row #${idx + 1} into runner`);
+            }}
+            onNotify={onNotify}
+          />
+        </div>
+      ) : runnerMode === "ci" ? (
+        <div className="flex-1 overflow-y-auto p-3 min-h-0">
+          <CiPipelineAndTrendsPanel dict={dict} collectionName={collection?.name} collectionPath={collection?.fileName} onNotify={onNotify} />
+        </div>
       ) : (
         <>
           <RunnerDatasetBar dict={dict} iterations={iterations} onIterationsChange={setIterations} dataset={dataset} onDatasetChange={setDataset} disabled={running} />

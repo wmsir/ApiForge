@@ -259,8 +259,27 @@ fn eval_block(src: &str, test_name: Option<&str>, st: &mut EvalState<'_>, vars: 
     }
 }
 
+fn needs_es_engine(src: &str) -> bool {
+    !src.contains("sendRequest")
+        && (src.contains("function ") || src.contains("class ") || src.contains("try {")
+            || src.contains("switch (") || src.contains(".map(") || src.contains(".filter(")
+            || src.contains(".reduce(") || src.contains("new RegExp"))
+}
+
 fn eval_script_inner(script: &str, ctx: &ScriptEvalContext<'_>, vars: &mut Vec<EnvVariable>) -> (ScriptEvalOutcome, Vec<PendingSendReq>) {
     if script.trim().is_empty() { return (ScriptEvalOutcome::default(), Vec::new()); }
+    if needs_es_engine(script) {
+        let env_map: HashMap<String, String> = vars.iter().filter(|v| v.enabled).map(|v| (v.key.clone(), v.value.clone())).collect();
+        let hdr_json = serde_json::to_string(ctx.headers).unwrap_or_else(|_| "[]".into());
+        let es = crate::cli_js_engine::run_cli_es_script(script, ctx.status.unwrap_or(0), ctx.body, &hdr_json, &env_map);
+        for (k, v) in es.env_updates { upsert_env_var(vars, &k, &v); }
+        let assertions = es.tests.into_iter().enumerate().map(|(i, (name, passed, err))| AssertionResult {
+            rule_id: format!("es-script-{}", i + 1), kind: AssertionKind::JsonFieldExists,
+            target: name, expected: "pass".into(), actual: err.unwrap_or_else(|| "ok".into()), passed,
+        }).collect();
+        let next_request = es.next_request.map(|n| if n.is_empty() { None } else { Some(n) });
+        return (ScriptEvalOutcome { assertions, next_request }, Vec::new());
+    }
     let clean = strip_comments(script);
     let mut st = EvalState { ctx, parsed_json: serde_json::from_str(ctx.body).ok(), locals: HashMap::new(), assertions: Vec::new(), next_request: None, pending_sends: Vec::new() };
     eval_block(&clean, None, &mut st, vars);

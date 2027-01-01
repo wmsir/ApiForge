@@ -1,11 +1,12 @@
-import { Columns2 } from "lucide-react";
+import { Columns2, Trash2 } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import type { I18nDict } from "../../i18n";
 import { listWorkspaceAssets, saveWorkspaceAsset } from "../../services/v028Bridge";
-import type { EndpointStatusTag, HttpRequestSpec, HttpResponseData } from "../../types/api";
+import type { CollectionFile, EndpointStatusTag, EnvVariable, HttpRequestSpec, HttpResponseData } from "../../types/api";
 import type { EndpointLifecycleStatus, EndpointRevision, SchemaModelDef } from "../../types/v050";
 import { AiAssistantModal } from "../modals/AiAssistantModal";
 import { SchemaModelsModal } from "../modals/SchemaModelsModal";
+import { TrashAndBatchModal } from "../modals/TrashAndBatchModal";
 import { ApiCasesBar, type ApiCaseCategory, type ApiEndpointCaseItem } from "./ApiCasesBar";
 import { EndpointLifecycleBar } from "./EndpointLifecycleBar";
 import { SplitCompareDrawer, type SplitCompareSnapshot } from "./SplitCompareDrawer";
@@ -14,6 +15,8 @@ export interface HttpWorkbenchV050BarProps {
   dict: I18nDict;
   request: HttpRequestSpec;
   response: HttpResponseData | null;
+  activeCollection?: CollectionFile | null;
+  envVariables?: EnvVariable[];
   onChange: (next: HttpRequestSpec) => void;
   onNotify: (msg: string) => void;
 }
@@ -29,7 +32,7 @@ function fromLifecycle(status: EndpointLifecycleStatus): EndpointStatusTag {
 }
 
 export function HttpWorkbenchV050Bar({
-  dict, request, response, onChange, onNotify,
+  dict, request, response, activeCollection = null, envVariables = [], onChange, onNotify,
 }: HttpWorkbenchV050BarProps) {
   const [revisions, setRevisions] = useState<EndpointRevision[]>([]);
   const [models, setModels] = useState<SchemaModelDef[]>([]);
@@ -37,6 +40,7 @@ export function HttpWorkbenchV050Bar({
   const [activeCaseId, setActiveCaseId] = useState<string | null>(null);
   const [snapshots, setSnapshots] = useState<SplitCompareSnapshot[]>([]);
   const [showCompare, setShowCompare] = useState(false);
+  const [showTrashBatch, setShowTrashBatch] = useState(false);
   const [leftSnap, setLeftSnap] = useState<SplitCompareSnapshot | null>(null);
   const [rightSnap, setRightSnap] = useState<SplitCompareSnapshot | null>(null);
   const [showModels, setShowModels] = useState(false);
@@ -155,10 +159,18 @@ export function HttpWorkbenchV050Bar({
         <button
           type="button"
           onClick={() => setShowCompare(true)}
-          className="px-2 py-1 mr-2 rounded-md border border-slate-700 bg-slate-900 hover:border-indigo-500/60 text-slate-300 hover:text-indigo-300 text-[11px] inline-flex items-center gap-1 cursor-pointer shrink-0"
+          className="px-2 py-1 rounded-md border border-slate-700 bg-slate-900 hover:border-indigo-500/60 text-slate-300 hover:text-indigo-300 text-[11px] inline-flex items-center gap-1 cursor-pointer shrink-0"
         >
           <Columns2 className="w-3.5 h-3.5" />
           <span>{(dict as Record<string, string>).splitCompareBtn || "Split Diff"}</span>
+        </button>
+        <button
+          type="button"
+          onClick={() => setShowTrashBatch(true)}
+          className="px-2 py-1 mr-2 rounded-md border border-slate-700 bg-slate-900 hover:border-indigo-500/60 text-slate-300 hover:text-indigo-300 text-[11px] inline-flex items-center gap-1 cursor-pointer shrink-0"
+        >
+          <Trash2 className="w-3.5 h-3.5" />
+          <span>{(dict as Record<string, string>).trashBatchBtn || "Trash / Batch"}</span>
         </button>
       </div>
 
@@ -191,10 +203,35 @@ export function HttpWorkbenchV050Bar({
           dict={dict}
           models={models}
           sampleJson={response?.body}
+          activeCol={activeCollection}
+          envsJson={JSON.stringify(envVariables)}
+          onSyncRequestBody={(bodyJson) => {
+            onChange({ ...request, body: { mode: "json", content: bodyJson } });
+            onNotify((dict as Record<string, string>).schemaSyncedBody || "Synced schema sample to request body");
+          }}
+          onApplyAssertions={(rules) => {
+            const appended = rules.map((r, idx) => ({
+              id: `sa-${Date.now().toString(36)}-${idx}`,
+              kind: "json_field_exists" as const,
+              target: r.path || r.target,
+              expected: r.expected,
+              enabled: true,
+            }));
+            onChange({ ...request, assertions: [...request.assertions, ...appended] });
+            onNotify(`Added ${appended.length} schema assertion(s)`);
+          }}
           onSaveModels={handleSaveModels}
           onClose={() => setShowModels(false)}
         />
       )}
+
+      <TrashAndBatchModal
+        dict={dict}
+        open={showTrashBatch}
+        activeCollection={activeCollection}
+        onClose={() => setShowTrashBatch(false)}
+        onNotify={onNotify}
+      />
 
       <SplitCompareDrawer
         dict={dict}
@@ -214,6 +251,20 @@ export function HttpWorkbenchV050Bar({
         dict={dict}
         activeRequest={request}
         activeResponse={response}
+        onAddCases={(generated) => {
+          const added: ApiEndpointCaseItem[] = generated.map((c, idx) => ({
+            id: `ai-case-${Date.now().toString(36)}-${idx}`,
+            endpointId: request.id,
+            name: c.name || `AI Case ${idx + 1}`,
+            category: (c.category as ApiCaseCategory) || "edge",
+            method: c.method ?? request.method,
+            url: c.url ?? request.url,
+            body: c.body,
+            updatedAtMs: Date.now(),
+          }));
+          setCases((prev) => { const next = [...added, ...prev]; persistCases(next); return next; });
+          onNotify(`Added ${added.length} AI test case(s)`);
+        }}
         onApplyRequest={(patch) => {
           onChange({ ...request, ...patch });
           onNotify((dict as Record<string, string>).aiAppliedRequest || "Applied AI request draft");

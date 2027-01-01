@@ -16,6 +16,7 @@ import type { GrpcInvokeResponse, ProtoSchema } from "../../types/protocols";
 import type { GrpcStreamFrame, SavedGrpcSpec } from "../../types/v028";
 import { interpolateTemplate } from "../../utils/interpolation";
 import { KeyValueEditor } from "../KeyValueEditor";
+import { GrpcProControls } from "./GrpcProControls";
 
 const STARTER_PROTO = `syntax = "proto3";\npackage demo;\nservice Greeter {\n  rpc SayHello (HelloRequest) returns (HelloReply);\n}\nmessage HelloRequest { string name = 1; int32 count = 2; }\nmessage HelloReply { string message = 1; }`;
 
@@ -295,6 +296,7 @@ export function GrpcWorkbenchView({ dict, envVariables, onNotify }: GrpcWorkbenc
             </div>
           </div>
           <textarea value={requestJson} onChange={(e) => setRequestJson(e.target.value)} rows={6} spellCheck={false} className="flex-1 min-h-24 w-full p-2.5 text-xs font-mono rounded-lg border border-slate-700 bg-slate-950 text-slate-100 outline-none focus:border-indigo-500" />
+          <GrpcProControls dict={dict} metadataText={metadata.map((m) => `${m.key}: ${m.value}`).join("\n")} onApplyMetadata={(txt) => setMetadata(txt.split(/\r?\n/).filter((l) => l.includes(":")).map((l) => { const [k, ...v] = l.split(":"); return { key: (k ?? "").trim(), value: v.join(":").trim(), enabled: true }; }))} onRefreshReflection={() => void handleReflect()} onSendTick={() => void handleBidiSend()} connected={Boolean(bidiSessionId && !bidiHalfClosed)} onNotify={onNotify} />
         </div>
 
         <div className="flex flex-col min-h-0 p-3 gap-2">

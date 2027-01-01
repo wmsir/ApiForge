@@ -4,6 +4,7 @@ import type { I18nDict } from "../../i18n";
 import { dbExecuteQuery } from "../../services/protocolBridge";
 import { copyTextToClipboard, extractErrorMessage } from "../../services/tauriBridge";
 import { sshTunnelList } from "../../services/v050Bridge";
+import { executeOracleNativeSql, executeSqliteNative } from "../../services/v080Bridge";
 import type { DbEngine, DbQueryRequest, DbQueryResponse } from "../../types/protocols";
 import type { SshTunnelStatus } from "../../types/v050";
 import { DbProToolsDrawer } from "./DbProToolsDrawer";
@@ -92,7 +93,16 @@ export function DevToolsDbTab({ dict, onNotify }: DevToolsDbTabProps) {
     setBusy(true);
     setErrMsg(null);
     try {
-      const res = await dbExecuteQuery(buildRequest(overrideCmd));
+      const req = buildRequest(overrideCmd);
+      let res: DbQueryResponse;
+      if (engine === "sqlite") {
+        const nat = await executeSqliteNative({ dbPath: req.database || req.host || ":memory:", sql: req.command, limit: 200, offset: 0, readOnly: false });
+        res = { ok: nat.ok, engine: "sqlite", durationMs: nat.durationMs, banner: `SQLite (${nat.mode})`, result: { columns: nat.columns, rows: nat.rows, rowsAffected: nat.rowsAffected }, rawText: JSON.stringify(nat.rows.length ? nat.rows : { rowsAffected: nat.rowsAffected }, null, 2), error: nat.error ?? undefined };
+      } else if (engine === "oracle") {
+        res = await executeOracleNativeSql({ host: req.host, port: req.port || 1521, serviceName: req.database || "ORCL", username: req.username || "", password: req.password || "", sql: req.command, useOrdsFallback: true });
+      } else {
+        res = await dbExecuteQuery(req);
+      }
       setResponse(res);
       if (!res.ok && res.error) setErrMsg(res.error);
     } catch (err) {

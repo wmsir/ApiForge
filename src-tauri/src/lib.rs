@@ -1,4 +1,5 @@
 pub mod commands;
+pub mod tray;
 pub use apiforge_core::{
     error, license, mcp, models, models_ext, models_mcp, models_proxy, net, settings, state,
     workspace,
@@ -76,6 +77,10 @@ pub fn run() {
             let data_dir = app.path().app_data_dir().ok();
             let app_state = state::AppState::new_with_data_dir(config_dir, data_dir);
             app.manage(app_state);
+            #[cfg(not(any(target_os = "android", target_os = "ios")))]
+            if let Err(err) = tray::setup_tray(app) {
+                log::warn!("system tray initialization skipped: {err}");
+            }
             #[cfg(not(any(target_os = "android", target_os = "ios")))]
             {
                 let handle = app.handle().clone();
@@ -274,6 +279,20 @@ pub fn run() {
             commands::v070::import_git_text_workspace,
             commands::v070::run_ai_context_action,
             commands::v070::generate_mocks_from_schema,
+            commands::v080::execute_real_http3_request,
+            commands::v080::execute_sqlite_native,
+            commands::v080::execute_oracle_native_sql,
+            commands::v080::import_browser_cookies,
+            commands::v080::start_lan_companion,
+            commands::v080::stop_lan_companion,
+            commands::v080::get_lan_companion_status,
+            commands::v080::sync_lan_companion_workspace,
+            commands::v080::drain_lan_companion_traffic,
+            commands::v080::export_browser_extension_bundle,
+            commands::v080::listen_oauth2_callback_once,
+            commands::v080::tray_set_system_proxy_state,
+            commands::v080::tray_get_status,
+            commands::v080::cli_eval_es_script_preview,
         ])
         .build(tauri::generate_context!())
         .expect("error while building ApiForge application");
