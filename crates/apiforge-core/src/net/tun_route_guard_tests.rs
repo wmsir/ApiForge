@@ -135,11 +135,14 @@ fn desktop_mock_runner_covers_apply_partial_failure_rollback_and_drop() {
     // 3) Drop safely triggers rollback when active (with empty specs so no OS command executes)
     {
         let drop_guard = TunRouteGuard::default();
-        if let Ok(mut st) = drop_guard.state.lock() {
-            st.active = true;
-            st.dry_run = false;
-            st.rollback_specs.clear();
+        {
+            if let Ok(mut st) = drop_guard.state.lock() {
+                st.active = true;
+                st.dry_run = false;
+                st.rollback_specs.clear();
+            }
         }
+        drop(drop_guard);
     }
 }
 

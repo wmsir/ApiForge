@@ -56,7 +56,7 @@ pub async fn apply_tun_routes(
     request: TunRouteApplyRequest,
 ) -> Result<TunRouteStatus, ApiForgeError> {
     let guard = Arc::clone(&state.tun_route_guard);
-    tokio::task::spawn_blocking(move || guard.apply(request))
+    tauri::async_runtime::spawn_blocking(move || guard.apply(request))
         .await
         .map_err(|e| ApiForgeError::Server(format!("tun route task failed: {e}")))?
 }
@@ -66,7 +66,7 @@ pub async fn rollback_tun_routes(
     state: State<'_, AppState>,
 ) -> Result<TunRouteStatus, ApiForgeError> {
     let guard = Arc::clone(&state.tun_route_guard);
-    tokio::task::spawn_blocking(move || guard.rollback())
+    tauri::async_runtime::spawn_blocking(move || guard.rollback())
         .await
         .map_err(|e| ApiForgeError::Server(format!("tun rollback task failed: {e}")))
 }
