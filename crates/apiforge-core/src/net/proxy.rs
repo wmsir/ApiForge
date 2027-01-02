@@ -15,8 +15,10 @@ use crate::models_proxy::{
 };
 use crate::net::http_client::shared_no_proxy_client;
 use crate::net::proxy_breakpoint::BreakpointManager;
-use crate::net::proxy_ca::{detect_lan_ip, ProxyCaManager};
+use crate::net::proxy_ca::detect_lan_ip;
+use crate::net::proxy_ca::ProxyCaManager;
 use crate::net::proxy_ca_install::install_ca_cert;
+use crate::net::proxy_dns_hosts::DnsHostManager;
 use crate::net::proxy_http::{read_http_request, ReadHttpOutcome};
 use crate::net::proxy_mitm::{
     handle_connect_with_mitm, handle_socks_connection, try_serve_ca_download,
@@ -55,6 +57,7 @@ pub struct ProxyService {
     scripts: Arc<ProxyScriptManager>,
     client_certs: Arc<RwLock<Vec<ClientCertConfig>>>,
     socks_auth: Arc<RwLock<SocksAuthConfig>>,
+    dns_hosts: Arc<DnsHostManager>,
     reverse_proxy: Arc<ReverseProxyManager>,
     sys_proxy: SystemProxyGuard,
     last_entry_cb: Mutex<Option<EntryCallback>>,
@@ -78,6 +81,7 @@ impl ProxyService {
             scripts: Arc::new(ProxyScriptManager::default()),
             client_certs: Arc::new(RwLock::new(Vec::new())),
             socks_auth: Arc::new(RwLock::new(SocksAuthConfig::default())),
+            dns_hosts: Arc::new(DnsHostManager::default()),
             reverse_proxy: Arc::new(ReverseProxyManager::default()),
             sys_proxy: SystemProxyGuard::default(),
             last_entry_cb: Mutex::new(None),
@@ -100,6 +104,7 @@ impl ProxyService {
     }
 
     pub fn ca_manager(&self) -> Arc<ProxyCaManager> { Arc::clone(&self.ca) }
+    pub fn dns_hosts(&self) -> Arc<DnsHostManager> { Arc::clone(&self.dns_hosts) }
 
     pub fn exclude_hosts(&self) -> Vec<String> {
         self.exclude_hosts.read().map(|g| g.clone()).unwrap_or_default()
@@ -188,6 +193,7 @@ impl ProxyService {
             scripts: Arc::clone(&self.scripts),
             client_certs: Arc::clone(&self.client_certs),
             socks_auth: Arc::clone(&self.socks_auth),
+            dns_hosts: Arc::clone(&self.dns_hosts),
             mitm_enabled,
             callback: cb,
         }))

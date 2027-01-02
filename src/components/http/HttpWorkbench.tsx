@@ -8,6 +8,7 @@ import type {
   CollectionFile, EnvVariable, ExtractedVarResult, HttpRequestSpec,
   HttpResponseData, Locale,
 } from "../../types/api";
+import type { TrashedItem } from "../../types/v080";
 import { methodBadgeClass } from "../../utils/format";
 import { interpolatePreviewUrl } from "../../utils/interpolation";
 import { CodeSnippetModal } from "./CodeSnippetModal";
@@ -26,7 +27,10 @@ const METHODS = ["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"];
 interface HttpWorkbenchProps {
   dict: I18nDict; locale: Locale; tabs: RequestTab[]; activeTabId: string;
   onSelectTab: (tabId: string) => void; onCloseTab: (tabId: string) => void; onNewTab: () => void;
+  onReorderTab?: (fromTabId: string, toTabId: string) => void;
   onDuplicateTab?: (tabId: string) => void; onCloseOtherTabs?: (tabId: string) => void; onCloseSavedTabs?: () => void;
+  onRestoreTrashItem?: (item: TrashedItem) => void;
+  onApplyBatchRequests?: (updatedRequests: HttpRequestSpec[], changedCount: number) => void;
   cookieCount: number; onOpenCookieJar: () => void; onOpenEnvModal?: () => void;
   onInspectJwt?: (token: string) => void; onOpenTypeGen?: (jsonBody: string) => void;
   onSaveAsMock?: (req: HttpRequestSpec, resp: HttpResponseData) => void;
@@ -91,6 +95,7 @@ export function HttpWorkbench(p: HttpWorkbenchProps) {
         onSelectTab={p.onSelectTab}
         onCloseTab={p.onCloseTab}
         onNewTab={p.onNewTab}
+        onReorderTab={p.onReorderTab}
         onDuplicateTab={p.onDuplicateTab}
         onCloseOtherTabs={p.onCloseOtherTabs}
         onCloseSavedTabs={p.onCloseSavedTabs}
@@ -117,6 +122,8 @@ export function HttpWorkbench(p: HttpWorkbenchProps) {
               activeCollection={p.activeCollection}
               envVariables={envVariables}
               onChange={onChange}
+              onRestoreTrashItem={p.onRestoreTrashItem}
+              onApplyBatchRequests={p.onApplyBatchRequests}
               onNotify={onNotify}
             />
           </div>

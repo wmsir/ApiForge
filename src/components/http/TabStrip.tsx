@@ -11,6 +11,7 @@ interface TabStripProps {
   onSelectTab: (tabId: string) => void;
   onCloseTab: (tabId: string) => void;
   onNewTab: () => void;
+  onReorderTab?: (fromTabId: string, toTabId: string) => void;
   onDuplicateTab?: (tabId: string) => void;
   onCloseOtherTabs?: (tabId: string) => void;
   onCloseSavedTabs?: () => void;
@@ -23,11 +24,14 @@ export function TabStrip({
   onSelectTab,
   onCloseTab,
   onNewTab,
+  onReorderTab,
   onDuplicateTab,
   onCloseOtherTabs,
   onCloseSavedTabs,
 }: TabStripProps) {
   const [menu, setMenu] = useState<{ tabId: string; x: number; y: number } | null>(null);
+  const [dragTabId, setDragTabId] = useState<string | null>(null);
+  const [dragOverTabId, setDragOverTabId] = useState<string | null>(null);
 
   useEffect(() => {
     if (!menu) return;
@@ -48,6 +52,27 @@ export function TabStrip({
         return (
           <div
             key={tab.tabId}
+            draggable={Boolean(onReorderTab)}
+            onDragStart={(e) => {
+              setDragTabId(tab.tabId);
+              e.dataTransfer.effectAllowed = "move";
+              e.dataTransfer.setData("text/plain", tab.tabId);
+            }}
+            onDragOver={(e) => {
+              if (!onReorderTab) return;
+              e.preventDefault();
+              e.dataTransfer.dropEffect = "move";
+              if (dragOverTabId !== tab.tabId) setDragOverTabId(tab.tabId);
+            }}
+            onDragLeave={() => { if (dragOverTabId === tab.tabId) setDragOverTabId(null); }}
+            onDrop={(e) => {
+              e.preventDefault();
+              const fromId = dragTabId || e.dataTransfer.getData("text/plain");
+              if (fromId && fromId !== tab.tabId) onReorderTab?.(fromId, tab.tabId);
+              setDragTabId(null);
+              setDragOverTabId(null);
+            }}
+            onDragEnd={() => { setDragTabId(null); setDragOverTabId(null); }}
             onAuxClick={(e) => {
               if (e.button === 1) {
                 e.preventDefault();
@@ -59,6 +84,8 @@ export function TabStrip({
               setMenu({ tabId: tab.tabId, x: Math.min(e.clientX, window.innerWidth - 180), y: e.clientY });
             }}
             className={`group flex items-center gap-1.5 max-w-52 shrink-0 rounded-t-md border border-b-0 px-2 py-1 text-xs transition-colors ${
+              dragOverTabId === tab.tabId && dragTabId !== tab.tabId ? "border-s-2 border-s-indigo-400" : ""
+            } ${
               active
                 ? "bg-slate-900 text-slate-100 border-slate-700"
                 : "bg-slate-950/40 text-slate-400 border-transparent hover:bg-slate-900/60 hover:text-slate-200"

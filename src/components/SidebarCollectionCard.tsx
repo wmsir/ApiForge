@@ -34,6 +34,8 @@ interface SidebarCollectionCardProps {
   onOpenCollectionSettings: (collection: CollectionFile) => void;
   onExportCollection: (collectionId: string) => void;
   onRequestTrashCollection: (collection: CollectionFile) => void;
+  onReorderRequest?: (collectionId: string, fromId: string, toId: string) => void;
+  onMoveRequestToFolder?: (collectionId: string, reqId: string, folderPath: string) => void;
 }
 
 export function SidebarCollectionCard({
@@ -55,6 +57,8 @@ export function SidebarCollectionCard({
   onOpenCollectionSettings,
   onExportCollection,
   onRequestTrashCollection,
+  onReorderRequest,
+  onMoveRequestToFolder,
 }: SidebarCollectionCardProps) {
   const [renaming, setRenaming] = useState(false);
   const [draftName, setDraftName] = useState(collection.name);
@@ -99,7 +103,19 @@ export function SidebarCollectionCard({
 
   return (
     <div className="rounded-lg border border-slate-800/80 bg-slate-950/60">
-      <div className="px-2 py-1.5 flex items-center justify-between gap-1 group">
+      <div
+        onDragOver={(e) => { if (onMoveRequestToFolder) { e.preventDefault(); e.dataTransfer.dropEffect = "move"; } }}
+        onDrop={(e) => {
+          if (!onMoveRequestToFolder) return;
+          e.preventDefault();
+          try {
+            const raw = e.dataTransfer.getData("application/x-apiforge-req") || e.dataTransfer.getData("text/plain");
+            const d = JSON.parse(raw) as { collectionId?: string; requestId?: string };
+            if (d?.collectionId === collection.id && d?.requestId) onMoveRequestToFolder(collection.id, d.requestId, "");
+          } catch { /* ignore */ }
+        }}
+        className="px-2 py-1.5 flex items-center justify-between gap-1 group"
+      >
         {renaming ? (
           <div className="flex items-center gap-1 flex-1 min-w-0">
             <input
@@ -241,6 +257,8 @@ export function SidebarCollectionCard({
             onDeleteRequest={onDeleteRequest}
             onRenameRequest={onRenameRequest}
             onCopyCurlRequest={onCopyCurlRequest}
+            onReorderRequest={onReorderRequest}
+            onMoveRequestToFolder={onMoveRequestToFolder}
           />
         </div>
       )}

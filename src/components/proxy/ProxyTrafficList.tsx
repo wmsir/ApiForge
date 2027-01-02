@@ -3,7 +3,9 @@ import { ChevronDown, ChevronRight, Folder, List, Star } from "lucide-react";
 import { useMemo, useRef, useState } from "react";
 import type { I18nDict, Locale } from "../../i18n";
 import type { ProxyTrafficEntry } from "../../types/api";
+import type { ProxyContextAction } from "../../types/v090";
 import { formatMs, methodBadgeClass, statusBadgeClass } from "../../utils/format";
+import { ProxyTrafficContextMenu } from "./ProxyTrafficContextMenu";
 import {
   extractEntryHost, filterProxyEntriesAdvanced, ProxyWaterfallAndFocusBar,
   WaterfallTimingBar, type ProxyHighlightFilter,
@@ -17,6 +19,7 @@ interface ProxyTrafficListProps {
   bookmarks: Set<string>;
   onSelect: (id: string) => void;
   onToggleBookmark: (id: string) => void;
+  onContextAction?: (action: ProxyContextAction, entry: ProxyTrafficEntry) => void;
 }
 
 const METHODS = ["ALL", "GET", "POST", "PUT", "DELETE", "CONNECT"] as const;
@@ -44,7 +47,9 @@ export function ProxyTrafficList({
   bookmarks,
   onSelect,
   onToggleBookmark,
+  onContextAction,
 }: ProxyTrafficListProps) {
+  const [ctxMenu, setCtxMenu] = useState<{ entry: ProxyTrafficEntry; x: number; y: number } | null>(null);
   const [methodFilter, setMethodFilter] = useState<(typeof METHODS)[number]>("ALL");
   const [statusFilter, setStatusFilter] = useState<(typeof STATUS_GROUPS)[number]>("ALL");
   const [typeFilter, setTypeFilter] = useState<(typeof TYPES)[number]>("ALL");
@@ -111,6 +116,12 @@ export function ProxyTrafficList({
         key={entry.id}
         style={style}
         onClick={() => onSelect(entry.id)}
+        onContextMenu={(ev) => {
+          ev.preventDefault();
+          ev.stopPropagation();
+          onSelect(entry.id);
+          setCtxMenu({ entry, x: ev.clientX, y: ev.clientY });
+        }}
         className={`h-9 px-2 rounded-md flex items-center gap-1.5 text-xs cursor-pointer ${
           isSelected
             ? "bg-indigo-950 text-indigo-200 border border-indigo-500/40"
@@ -274,6 +285,26 @@ export function ProxyTrafficList({
           </div>
         )}
       </div>
+      {ctxMenu && (
+        <ProxyTrafficContextMenu
+          dict={dict}
+          entry={ctxMenu.entry}
+          x={ctxMenu.x}
+          y={ctxMenu.y}
+          onAction={(action, target) => {
+            if (action === "focus_host") {
+              const host = extractEntryHost(target);
+              if (host) {
+                setFocusEnabled(true);
+                setFocusedHosts((prev) => (prev.includes(host) ? prev : [...prev, host]));
+              }
+            } else {
+              onContextAction?.(action, target);
+            }
+          }}
+          onClose={() => setCtxMenu(null)}
+        />
+      )}
     </div>
   );
 }

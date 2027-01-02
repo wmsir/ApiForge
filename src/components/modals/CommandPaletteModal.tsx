@@ -23,10 +23,12 @@ import type {
   EnvironmentsFile,
   HistoryEntry,
   HttpRequestSpec,
+  ProxyTrafficEntry,
   ThemeMode,
   WorkbenchMode,
 } from "../../types/api";
 import { methodBadgeClass } from "../../utils/format";
+import { buildProPaletteItems, getProPaletteItemIcon } from "./CommandPaletteProxySection";
 
 interface PaletteItem {
   id: string;
@@ -43,6 +45,10 @@ interface CommandPaletteModalProps {
   collections: CollectionFile[];
   history: HistoryEntry[];
   environments: EnvironmentsFile;
+  proxyEntries?: ProxyTrafficEntry[];
+  onSelectProxyEntry?: (entry: ProxyTrafficEntry) => void;
+  onToggleSystemProxy?: () => void;
+  onOpenEnvMatrix?: () => void;
   onSelectRequest: (collectionId: string, req: HttpRequestSpec) => void;
   onSelectHistory: (entry: HistoryEntry) => void;
   onSelectEnv: (envId: string) => void;
@@ -68,6 +74,10 @@ export function CommandPaletteModal({
   collections,
   history,
   environments,
+  proxyEntries,
+  onSelectProxyEntry,
+  onToggleSystemProxy,
+  onOpenEnvMatrix,
   onSelectRequest,
   onSelectHistory,
   onSelectEnv,
@@ -171,17 +181,28 @@ export function CommandPaletteModal({
       });
     }
 
-    if (!q) return list.slice(0, 20);
-    return list
-      .filter(
-        (it) =>
-          it.title.toLowerCase().includes(q) ||
-          it.subtitle.toLowerCase().includes(q) ||
-          it.kind.toLowerCase().includes(q) ||
-          (it.badge?.toLowerCase().includes(q) ?? false)
-      )
-      .slice(0, 24);
-  }, [query, collections, history, environments, dict, onSelectRequest, onSelectHistory, onSelectEnv, onSelectMode, onSelectTheme, onAction]);
+    const proItems: PaletteItem[] = buildProPaletteItems({
+      dict,
+      query,
+      proxyEntries,
+      onSelectProxyEntry,
+      onToggleSystemProxy,
+      onOpenEnvMatrix,
+    }).map((item) => ({
+      ...item,
+      icon: getProPaletteItemIcon(item.id),
+    }));
+
+    if (!q) return [...proItems.slice(0, 4), ...list].slice(0, 22);
+    const filteredBase = list.filter(
+      (it) =>
+        it.title.toLowerCase().includes(q) ||
+        it.subtitle.toLowerCase().includes(q) ||
+        it.kind.toLowerCase().includes(q) ||
+        (it.badge?.toLowerCase().includes(q) ?? false)
+    );
+    return [...proItems, ...filteredBase].slice(0, 26);
+  }, [query, collections, history, environments, proxyEntries, dict, onSelectRequest, onSelectHistory, onSelectEnv, onSelectMode, onSelectTheme, onAction, onSelectProxyEntry, onToggleSystemProxy, onOpenEnvMatrix]);
 
   useEffect(() => setSelectedIdx(0), [query]);
   useEffect(() => {

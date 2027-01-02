@@ -5,17 +5,20 @@ import {
 import { useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
 import { fmt, type I18nDict, type Locale } from "../../i18n";
 import {
-  extractErrorMessage, proxyClearEntries, proxyGetCaInfo, proxyGetRules, proxyInstallCa,
+  copyTextToClipboard, extractErrorMessage, proxyClearEntries, proxyGetCaInfo, proxyGetRules, proxyInstallCa,
   proxyListEntries, proxyRegenerateCa, proxyResolveBreakpoint, proxyResolveScript,
   proxyReverseStatuses, proxySaveRules, proxyStartEx, proxyStop, proxySyncReverseProxies,
   proxyToggleSystemProxy, saveTextWithDialog, subscribeProxyBreakpoints, subscribeProxyScriptEval,
 } from "../../services/tauriBridge";
+import { syncCookiesFromProxyTraffic } from "../../services/v090Bridge";
 import { EMPTY_UPSTREAM_PROXY } from "../../types/protocols";
 import { EMPTY_PROXY_RULES } from "../../types/proxy";
 import type {
   BreakpointDecision, BreakpointPauseEvent, CaCertInfo, HttpRequestSpec, HttpResponseData,
   ProxyRulesBundle, ProxyStatus, ProxyTrafficEntry, ReverseProxyRuntimeStatus,
 } from "../../types/api";
+import type { ProxyContextAction } from "../../types/v090";
+import { buildCurlClient } from "../../utils/curl";
 import { parseHarToProxyEntries } from "../../utils/cryptoTools";
 import { exportProxyEntriesToHar } from "../../utils/harExport";
 import { executeProxyScript } from "../../utils/proxyScriptRunner";
@@ -69,6 +72,7 @@ export function ProxyWorkbench(p: ProxyWorkbenchProps) {
   const [activeSessionName, setActiveSessionName] = useState<string | null>(null);
   const [sessionEntries, setSessionEntries] = useState<ProxyTrafficEntry[] | null>(null);
   const [treeFilter, setTreeFilter] = useState<ProxyCaptureFilter>({ kind: "all", value: "" });
+  const [extComposeTab, setExtComposeTab] = useState<"compose" | "repeat" | null>(null);
   const harInputRef = useRef<HTMLInputElement>(null);
   const visibleEntries = sessionEntries ?? entries;
 
@@ -174,9 +178,36 @@ export function ProxyWorkbench(p: ProxyWorkbenchProps) {
       if (parsed.length === 0) return;
       onEntriesChange([...parsed, ...entries]);
       onNotify(`${dict.proxyImportHar}: ${parsed.length}`);
-    } catch (err) {
-      onNotify(extractErrorMessage(err));
+    } catch (err) { onNotify(extractErrorMessage(err)); }
+  };
+
+  const handlePinDiff = (entry: ProxyTrafficEntry) => {
+    if (!diffPair) { setDiffPair({ left: entry, right: null }); onNotify(dict.proxyPinnedDiffA); }
+    else if (diffPair.left.id === entry.id) setDiffPair(null);
+    else setDiffPair({ left: diffPair.left, right: entry });
+  };
+
+  const handleTrafficContextAction = (action: ProxyContextAction, entry: ProxyTrafficEntry) => {
+    setSelectedId(entry.id);
+    if (action === "compose") { setExtComposeTab("compose"); return; }
+    if (action === "repeat_advanced") { setExtComposeTab("repeat"); return; }
+    if (action === "pin_diff") { handlePinDiff(entry); return; }
+    if (action === "copy_url") { void copyTextToClipboard(entry.url).then(() => onNotify(dict.copied)); return; }
+    if (action === "copy_response") { void copyTextToClipboard(entry.responseBodyPreview || "").then(() => onNotify(dict.copied)); return; }
+    if (action === "copy_curl") {
+      const spec: HttpRequestSpec = { id: entry.id, name: entry.url, method: entry.method, url: entry.url, params: [], headers: entry.requestHeaders, auth: { type: "none" }, body: entry.requestBodyPreview ? { mode: "raw", content: entry.requestBodyPreview, content_type: "application/json" } : { mode: "none" }, assertions: [], timeoutMs: 15000, followRedirects: true };
+      void copyTextToClipboard(buildCurlClient(spec, [], true)).then(() => onNotify(dict.copied)); return;
     }
+    if (action === "save_collection") { p.onSaveToCollection?.(entry); return; }
+    if (action === "save_mock") {
+      const spec: HttpRequestSpec = { id: entry.id, name: entry.url, method: entry.method, url: entry.url, params: [], headers: entry.requestHeaders, auth: { type: "none" }, body: { mode: "none" }, assertions: [], timeoutMs: 15000, followRedirects: true };
+      p.onSaveAsMock?.(spec, { status: entry.status, statusText: "OK", durationMs: entry.durationMs, sizeBytes: entry.sizeBytes, contentType: entry.contentType || "application/json", finalUrl: entry.url, headers: entry.responseHeaders, body: entry.responseBodyPreview, assertions: [], extractedVars: [] }); return;
+    }
+    if (action === "sync_cookies") {
+      void syncCookiesFromProxyTraffic([entry]).then((r) => onNotify(r.summary)).catch((e) => onNotify(extractErrorMessage(e))); return;
+    }
+    if (action === "rewrite_rule") handleQuickRule("rewrite", entry);
+    else if (action === "block_host") handleQuickRule("block", entry);
   };
 
   const tabs: { id: ProxyTab; label: string; badge?: string | number; icon: typeof Activity }[] = [
@@ -199,72 +230,18 @@ export function ProxyWorkbench(p: ProxyWorkbenchProps) {
       <div className="px-3 py-2 border-b border-slate-800 bg-slate-900/70 flex items-center justify-between gap-2 flex-wrap">
         <div className="flex items-center gap-2 flex-wrap text-xs">
           <span className="font-semibold text-slate-200">{dict.proxyTitle}</span>
-          <input
-            type="number"
-            min={1024}
-            max={65535}
-            value={port}
-            disabled={status.running}
-            onChange={(e) => setPort(Number(e.target.value) || 8899)}
-            aria-label={dict.proxyPort}
-            className="w-20 px-2 py-1 font-mono rounded border border-slate-700 bg-slate-950 text-slate-100"
-          />
-          <label className="inline-flex items-center gap-1 text-[11px] text-slate-300 cursor-pointer">
-            <input type="checkbox" disabled={status.running} checked={mitmEnabled} onChange={(e) => setMitmEnabled(e.target.checked)} className="accent-indigo-500" />
-            <span>HTTPS MITM</span>
-          </label>
-          <label className="inline-flex items-center gap-1 text-[11px] text-slate-300 cursor-pointer">
-            <input type="checkbox" disabled={status.running} checked={lanEnabled} onChange={(e) => setLanEnabled(e.target.checked)} className="accent-indigo-500" />
-            <Wifi className="w-3 h-3 text-indigo-400" /><span>LAN</span>
-          </label>
-          <button
-            type="button"
-            onClick={() => void handleToggle()}
-            className={`px-3 py-1 rounded-md font-semibold text-white inline-flex items-center gap-1 cursor-pointer ${
-              status.running ? "bg-rose-500 hover:bg-rose-600" : "bg-indigo-500 hover:bg-indigo-600"
-            }`}
-          >
-            {status.running ? <Square className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5" />}
-            <span>{status.running ? dict.stopProxy : dict.startProxy}</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => void handleToggleSysProxy()}
-            className={`px-2.5 py-1 rounded-md border inline-flex items-center gap-1 cursor-pointer ${
-              status.systemProxyEnabled
-                ? "border-emerald-500/50 bg-emerald-950 text-emerald-300"
-                : "border-slate-700 bg-slate-950 text-slate-300 hover:border-indigo-500/60"
-            }`}
-          >
-            <Laptop className="w-3.5 h-3.5" />
-            <span>{dict.proxySystemProxy}</span>
-          </button>
+          <input type="number" min={1024} max={65535} value={port} disabled={status.running} onChange={(e) => setPort(Number(e.target.value) || 8899)} aria-label={dict.proxyPort} className="w-20 px-2 py-1 font-mono rounded border border-slate-700 bg-slate-950 text-slate-100" />
+          <label className="inline-flex items-center gap-1 text-[11px] text-slate-300 cursor-pointer"><input type="checkbox" disabled={status.running} checked={mitmEnabled} onChange={(e) => setMitmEnabled(e.target.checked)} className="accent-indigo-500" /><span>HTTPS MITM</span></label>
+          <label className="inline-flex items-center gap-1 text-[11px] text-slate-300 cursor-pointer"><input type="checkbox" disabled={status.running} checked={lanEnabled} onChange={(e) => setLanEnabled(e.target.checked)} className="accent-indigo-500" /><Wifi className="w-3 h-3 text-indigo-400" /><span>LAN</span></label>
+          <button type="button" onClick={() => void handleToggle()} className={`px-3 py-1 rounded-md font-semibold text-white inline-flex items-center gap-1 cursor-pointer ${status.running ? "bg-rose-500 hover:bg-rose-600" : "bg-indigo-500 hover:bg-indigo-600"}`}>{status.running ? <Square className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5" />}<span>{status.running ? dict.stopProxy : dict.startProxy}</span></button>
+          <button type="button" onClick={() => void handleToggleSysProxy()} className={`px-2.5 py-1 rounded-md border inline-flex items-center gap-1 cursor-pointer ${status.systemProxyEnabled ? "border-emerald-500/50 bg-emerald-950 text-emerald-300" : "border-slate-700 bg-slate-950 text-slate-300 hover:border-indigo-500/60"}`}><Laptop className="w-3.5 h-3.5" /><span>{dict.proxySystemProxy}</span></button>
         </div>
-
         <div className="flex items-center gap-1.5 flex-wrap text-xs">
-          <div className="flex items-center gap-1.5 px-2 py-1 rounded-md border border-slate-700 bg-slate-950">
-            <Search className="w-3.5 h-3.5 text-slate-500" />
-            <input value={filter} onChange={(e) => setFilter(e.target.value)} placeholder={dict.proxyFilter} className="bg-transparent text-slate-100 outline-none w-36" />
-          </div>
+          <div className="flex items-center gap-1.5 px-2 py-1 rounded-md border border-slate-700 bg-slate-950"><Search className="w-3.5 h-3.5 text-slate-500" /><input value={filter} onChange={(e) => setFilter(e.target.value)} placeholder={dict.proxyFilter} className="bg-transparent text-slate-100 outline-none w-36" /></div>
           <input ref={harInputRef} type="file" accept=".har,.json" className="hidden" onChange={(e) => { const f = e.target.files?.[0]; if (f) void handleImportHar(f); e.target.value = ""; }} />
-          <button type="button" onClick={() => harInputRef.current?.click()} className="px-2 py-1 rounded-md border border-slate-700 bg-slate-950 text-slate-300 hover:border-indigo-500/60 inline-flex items-center gap-1 cursor-pointer">
-            <Upload className="w-3.5 h-3.5" /><span>{dict.proxyImportHar}</span>
-          </button>
-          <button
-            type="button"
-            disabled={searchFiltered.length === 0}
-            onClick={() => void saveTextWithDialog(`apiforge-capture-${Date.now()}.har`, exportProxyEntriesToHar(searchFiltered)).then((s) => s && onNotify(fmt(dict.toastSavedFile, { file: s }))).catch((err) => onNotify(extractErrorMessage(err)))}
-            className="px-2 py-1 rounded-md border border-slate-700 bg-slate-950 text-slate-300 hover:border-indigo-500/60 disabled:opacity-40 inline-flex items-center gap-1 cursor-pointer"
-          >
-            <Download className="w-3.5 h-3.5" /><span>{dict.proxyExportHar}</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => void proxyClearEntries().then((next) => { onStatusChange(next); onEntriesChange([]); setSelectedId(null); setDiffPair(null); }).catch((err) => onNotify(extractErrorMessage(err)))}
-            className="px-2 py-1 rounded-md border border-slate-700 bg-slate-950 text-slate-300 hover:text-rose-400 inline-flex items-center gap-1 cursor-pointer"
-          >
-            <Trash2 className="w-3.5 h-3.5" /><span>{dict.proxyClear}</span>
-          </button>
+          <button type="button" onClick={() => harInputRef.current?.click()} className="px-2 py-1 rounded-md border border-slate-700 bg-slate-950 text-slate-300 hover:border-indigo-500/60 inline-flex items-center gap-1 cursor-pointer"><Upload className="w-3.5 h-3.5" /><span>{dict.proxyImportHar}</span></button>
+          <button type="button" disabled={searchFiltered.length === 0} onClick={() => void saveTextWithDialog(`apiforge-capture-${Date.now()}.har`, exportProxyEntriesToHar(searchFiltered)).then((s) => s && onNotify(fmt(dict.toastSavedFile, { file: s }))).catch((err) => onNotify(extractErrorMessage(err)))} className="px-2 py-1 rounded-md border border-slate-700 bg-slate-950 text-slate-300 hover:border-indigo-500/60 disabled:opacity-40 inline-flex items-center gap-1 cursor-pointer"><Download className="w-3.5 h-3.5" /><span>{dict.proxyExportHar}</span></button>
+          <button type="button" onClick={() => void proxyClearEntries().then((next) => { onStatusChange(next); onEntriesChange([]); setSelectedId(null); setDiffPair(null); }).catch((err) => onNotify(extractErrorMessage(err)))} className="px-2 py-1 rounded-md border border-slate-700 bg-slate-950 text-slate-300 hover:text-rose-400 inline-flex items-center gap-1 cursor-pointer"><Trash2 className="w-3.5 h-3.5" /><span>{dict.proxyClear}</span></button>
         </div>
       </div>
 
@@ -295,11 +272,11 @@ export function ProxyWorkbench(p: ProxyWorkbenchProps) {
               onSelectFilter={setTreeFilter}
               onImportEntries={(imported) => { onEntriesChange([...imported, ...entries]); onNotify(`${dict.proxyImportHar}: ${imported.length}`); }}
             />
-            <ProxyTrafficList dict={dict} locale={locale} entries={searchFiltered} selectedId={selected?.id ?? null} bookmarks={bookmarks} onSelect={setSelectedId} onToggleBookmark={(id) => setBookmarks((prev) => { const n = new Set(prev); if (n.has(id)) n.delete(id); else n.add(id); return n; })} />
+            <ProxyTrafficList dict={dict} locale={locale} entries={searchFiltered} selectedId={selected?.id ?? null} bookmarks={bookmarks} onSelect={setSelectedId} onToggleBookmark={(id) => setBookmarks((prev) => { const n = new Set(prev); if (n.has(id)) n.delete(id); else n.add(id); return n; })} onContextAction={handleTrafficContextAction} />
             {diffPair && diffPair.right ? (
               <ProxyDiffView dict={dict} locale={locale} left={diffPair.left} right={diffPair.right} onSwap={() => setDiffPair((prev) => (prev && prev.right ? { left: prev.right, right: prev.left } : prev))} onClose={() => setDiffPair(null)} />
             ) : (
-              <ProxyDetailInspector dict={dict} locale={locale} entry={selected} diffPinnedId={diffPair?.left.id ?? null} onReplay={p.onReplay} onSaveToCollection={p.onSaveToCollection} onSaveAsMock={p.onSaveAsMock} onQuickRule={handleQuickRule} onPinForDiff={(entry) => { if (!diffPair) { setDiffPair({ left: entry, right: null }); onNotify(dict.proxyPinnedDiffA); } else if (diffPair.left.id === entry.id) setDiffPair(null); else setDiffPair({ left: diffPair.left, right: entry }); }} />
+              <ProxyDetailInspector dict={dict} locale={locale} entry={selected} allEntries={visibleEntries} diffPinnedId={diffPair?.left.id ?? null} externalComposeTab={extComposeTab} onExternalComposeHandled={() => setExtComposeTab(null)} onReplay={p.onReplay} onSaveToCollection={p.onSaveToCollection} onSaveAsMock={p.onSaveAsMock} onQuickRule={handleQuickRule} onPinForDiff={handlePinDiff} onNotify={onNotify} />
             )}
           </div>
         </div>

@@ -4,6 +4,7 @@ import type { I18nDict } from "../../i18n";
 import { listWorkspaceAssets, saveWorkspaceAsset } from "../../services/v028Bridge";
 import type { CollectionFile, EndpointStatusTag, EnvVariable, HttpRequestSpec, HttpResponseData } from "../../types/api";
 import type { EndpointLifecycleStatus, EndpointRevision, SchemaModelDef } from "../../types/v050";
+import type { TrashedItem } from "../../types/v080";
 import { AiAssistantModal } from "../modals/AiAssistantModal";
 import { SchemaModelsModal } from "../modals/SchemaModelsModal";
 import { TrashAndBatchModal } from "../modals/TrashAndBatchModal";
@@ -18,6 +19,8 @@ export interface HttpWorkbenchV050BarProps {
   activeCollection?: CollectionFile | null;
   envVariables?: EnvVariable[];
   onChange: (next: HttpRequestSpec) => void;
+  onRestoreTrashItem?: (item: TrashedItem) => void;
+  onApplyBatchRequests?: (updatedRequests: HttpRequestSpec[], changedCount: number) => void;
   onNotify: (msg: string) => void;
 }
 
@@ -32,7 +35,7 @@ function fromLifecycle(status: EndpointLifecycleStatus): EndpointStatusTag {
 }
 
 export function HttpWorkbenchV050Bar({
-  dict, request, response, activeCollection = null, envVariables = [], onChange, onNotify,
+  dict, request, response, activeCollection = null, envVariables = [], onChange, onRestoreTrashItem, onApplyBatchRequests, onNotify,
 }: HttpWorkbenchV050BarProps) {
   const [revisions, setRevisions] = useState<EndpointRevision[]>([]);
   const [models, setModels] = useState<SchemaModelDef[]>([]);
@@ -229,6 +232,8 @@ export function HttpWorkbenchV050Bar({
         dict={dict}
         open={showTrashBatch}
         activeCollection={activeCollection}
+        onRestoreItem={onRestoreTrashItem}
+        onApplyBatch={onApplyBatchRequests}
         onClose={() => setShowTrashBatch(false)}
         onNotify={onNotify}
       />

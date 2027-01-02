@@ -38,7 +38,8 @@ export function App() {
   const sidebarResize = useResizablePane({ storageKey: "apiforge.sidebarWidth", defaultValue: 272, min: 220, max: 480 });
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
-  const [showEnv, setShowEnv] = useState(false);
+  const [envModalView, setEnvModalView] = useState<"editor" | "matrix" | null>(null);
+  const showEnv = envModalView !== null;
   const [showImport, setShowImport] = useState(false);
   const [initialImportContent, setInitialImportContent] = useState("");
   const [settingsCol, setSettingsCol] = useState<CollectionFile | null>(null);
@@ -79,7 +80,7 @@ export function App() {
     else if (showLicense) closeLicenseModal();
     else if (exportColId) setExportColId(null);
     else if (showImport) closeImport();
-    else if (showEnv) setShowEnv(false);
+    else if (showEnv) setEnvModalView(null);
   };
 
   const focusSearch = () => {
@@ -115,33 +116,21 @@ export function App() {
     const prev = wb.environments;
     const next = { ...prev, activeId };
     wb.setEnvironments(next);
-    try {
-      await api.saveEnvironments(next);
-    } catch (err) {
-      wb.setEnvironments(prev);
-      wb.notify(api.extractErrorMessage(err));
-    }
+    try { await api.saveEnvironments(next); }
+    catch (err) { wb.setEnvironments(prev); wb.notify(api.extractErrorMessage(err)); }
   };
 
   const handleCopyCurl = async (): Promise<boolean> => {
     try {
-      const effectiveReq = resolveEffectiveRequest(wb.activeRequest, wb.activeCollection);
-      const cmd = await api.exportCurlCommand(effectiveReq, wb.activeEnvVars, true);
+      const cmd = await api.exportCurlCommand(resolveEffectiveRequest(wb.activeRequest, wb.activeCollection), wb.activeEnvVars, true);
       await api.copyTextToClipboard(cmd);
       return true;
-    } catch (err) {
-      wb.notify(api.extractErrorMessage(err));
-      return false;
-    }
+    } catch (err) { wb.notify(api.extractErrorMessage(err)); return false; }
   };
 
   const handleSaveEnvVar = async (key: string, value: string, secret: boolean) => {
-    try {
-      const next = upsertEnvVarInEnvironments(wb.environments, wb.environments.activeId, key, value, secret);
-      wb.setEnvironments(await api.saveEnvironments(next));
-    } catch (err) {
-      wb.notify(api.extractErrorMessage(err));
-    }
+    try { wb.setEnvironments(await api.saveEnvironments(upsertEnvVarInEnvironments(wb.environments, wb.environments.activeId, key, value, secret))); }
+    catch (err) { wb.notify(api.extractErrorMessage(err)); }
   };
 
   const handleQuickSaveVar = async (scope: "env" | "global", key: string, value: string) => {
@@ -183,7 +172,7 @@ export function App() {
     if (action === "new_tab") wb.newTab();
     else if (action === "new_request") void wb.createRequest(wb.activeCollectionId);
     else if (action === "import") { setInitialImportContent(""); setShowImport(true); }
-    else if (action === "env_modal") setShowEnv(true);
+    else if (action === "env_modal") setEnvModalView("editor");
     else if (action === "cookie_jar") setShowCookieJar(true);
     else if (action === "toolkit") setDevTools({ tab: "jwt" });
     else if (action === "shortcuts") setShowShortcuts(true);
@@ -215,7 +204,7 @@ export function App() {
         environments={wb.environments}
         onActiveEnvChange={(id) => void handleActiveEnvChange(id)}
         onQuickSaveVar={handleQuickSaveVar}
-        onOpenEnvModal={() => setShowEnv(true)}
+        onOpenEnvModal={() => setEnvModalView("editor")}
         theme={theme}
         onThemeChange={setTheme}
         locale={locale}
@@ -248,7 +237,7 @@ export function App() {
         onCloseMobileSidebar={closeMobileSidebar}
         onCloseTab={requestCloseTab}
         onOpenCookieJar={() => setShowCookieJar(true)}
-        onOpenEnvModal={() => setShowEnv(true)}
+        onOpenEnvModal={() => setEnvModalView("editor")}
         onOpenImport={() => { setInitialImportContent(""); setShowImport(true); }}
         onOpenCollectionSettings={(col) => setSettingsCol(col)}
         onOpenExport={(cid) => setExportColId(cid)}
@@ -301,8 +290,8 @@ export function App() {
 
       <AppModals
         dict={dict} locale={locale}
-        showEnv={showEnv} onCloseEnv={() => setShowEnv(false)}
-        showImport={showImport} initialImportContent={initialImportContent} onCloseImport={closeImport}
+        showEnv={showEnv} envModalView={envModalView ?? "editor"} onCloseEnv={() => setEnvModalView(null)}
+        showImport={showImport} initialImportContent={initialImportContent} activeCollection={wb.activeCollection} onMergedCollection={wb.applyMergedOrUpdatedCollection} onCloseImport={closeImport}
         settingsCol={settingsCol} onCloseCollectionSettings={() => setSettingsCol(null)}
         exportColId={exportColId} onCloseExport={() => setExportColId(null)}
         showLicense={showLicense} licensePrompt={licensePrompt} onCloseLicense={closeLicenseModal}
@@ -320,6 +309,10 @@ export function App() {
         devTools={devTools} onCloseDevTools={() => setDevTools(null)}
         pendingConfirm={pendingConfirm} onCloseConfirm={() => setPendingConfirm(null)}
         environments={wb.environments} collections={wb.collections} history={wb.history}
+        proxyEntries={wb.proxyEntries}
+        onSelectProxyEntry={(entry) => wb.replayProxyEntry(entry)}
+        onToggleSystemProxy={() => { void api.proxyToggleSystemProxy(!wb.proxyStat.systemProxyEnabled, wb.proxyStat.port).then((s) => { wb.setProxyStat(s); wb.notify(s.systemProxyEnabled ? dict.proxySysProxyOn : dict.proxySysProxyOff); }).catch((e) => wb.notify(api.extractErrorMessage(e))); }}
+        onOpenEnvMatrix={() => setEnvModalView("matrix")}
         license={wb.license} settings={wb.settings} appInfo={wb.appInfo}
         onSaveEnvironments={async (next) => { wb.setEnvironments(await api.saveEnvironments(next)); }}
         onImportCurl={async (cmd) => { wb.openRequestTab(wb.activeCollectionId, await api.parseCurlCommand(cmd), false); wb.setMode("http"); }}

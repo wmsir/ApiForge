@@ -3,14 +3,12 @@ import { createEmptyRequest } from "../data/defaults";
 import { fmt, type I18nDict } from "../i18n";
 import * as api from "../services/tauriBridge";
 import type {
-  AppSettings,
-  CollectionFile,
-  EnvironmentsFile,
-  HttpRequestSpec,
-  HttpResponseData,
-  MockServerStatus,
-  WorkbenchMode,
+  AppSettings, CollectionFile, EnvironmentsFile, HttpRequestSpec, HttpResponseData,
+  MockServerStatus, WorkbenchMode,
 } from "../types/api";
+import type { TrashedItem } from "../types/v080";
+import { moveCollectionRequestToFolder, reorderCollectionRequests } from "../utils/dndReorder";
+import { pushTrashItem } from "../utils/trashAndBatchOps";
 import { buildMockRuleFromResponse } from "./workbenchHelpers";
 
 interface CollectionActionsParams {
@@ -173,21 +171,12 @@ export function useCollectionActions(p: CollectionActionsParams) {
     const target = col?.requests.find((r) => r.id === reqId);
     if (!col || !target) return;
     try {
-      const saved = await api.saveCollection({
-        ...col,
-        requests: col.requests.filter((r) => r.id !== reqId),
-      });
+      pushTrashItem({ kind: "request", name: target.name, collectionId: col.id, collectionName: col.name, payload: structuredClone(target) });
+      const saved = await api.saveCollection({ ...col, requests: col.requests.filter((r) => r.id !== reqId) });
       setCollections((prev) => prev.map((c) => (c.id === saved.id ? saved : c)));
-      closeTabsForRequest(
-        colId,
-        reqId,
-        () => createEmptyRequest(dictRef.current.newRequest, settings),
-        saved.id
-      );
+      closeTabsForRequest(colId, reqId, () => createEmptyRequest(dictRef.current.newRequest, settings), saved.id);
       notify(fmt(dictRef.current.toastDeletedRequest, { name: target.name }));
-    } catch (err) {
-      notify(api.extractErrorMessage(err));
-    }
+    } catch (err) { notify(api.extractErrorMessage(err)); }
   };
 
   const renameCollection = async (colId: string, newName: string) => {
@@ -215,18 +204,51 @@ export function useCollectionActions(p: CollectionActionsParams) {
   const trashCollection = async (fileName: string) => {
     try {
       const target = collections.find((c) => c.fileName === fileName);
+      if (target) pushTrashItem({ kind: "collection", name: target.name, collectionId: target.id, collectionName: target.name, payload: structuredClone(target) });
       await api.trashCollection(fileName);
       const remaining = collections.filter((c) => c.fileName !== fileName);
       setCollections(remaining);
       if (target) {
         const fallbackCol = remaining[0];
-        const fallbackReq = () =>
-          fallbackCol?.requests[0] ?? createEmptyRequest(dictRef.current.newRequest, settings);
+        const fallbackReq = () => fallbackCol?.requests[0] ?? createEmptyRequest(dictRef.current.newRequest, settings);
         closeTabsForCollection(target.id, fallbackReq, fallbackCol?.id ?? "");
       }
       notify(fmt(dictRef.current.toastTrashedFile, { file: fileName }));
-    } catch (err) {
-      notify(api.extractErrorMessage(err));
+    } catch (err) { notify(api.extractErrorMessage(err)); }
+  };
+
+  const applyMergedOrUpdatedCollection = async (updated: CollectionFile) => {
+    try {
+      const saved = await api.saveCollection(updated);
+      setCollections((prev) => prev.some((c) => c.id === saved.id) ? prev.map((c) => (c.id === saved.id ? saved : c)) : [...prev, saved]);
+      syncTabsFromCollections(collections.some((c) => c.id === saved.id) ? collections.map((c) => (c.id === saved.id ? saved : c)) : [...collections, saved]);
+      notify(fmt(dictRef.current.toastSavedFile, { file: saved.fileName }));
+    } catch (err) { notify(api.extractErrorMessage(err)); }
+  };
+
+  const reorderRequestInCollection = async (colId: string, fromId: string, toId: string) => {
+    const col = collections.find((c) => c.id === colId);
+    if (!col || fromId === toId) return;
+    await applyMergedOrUpdatedCollection(reorderCollectionRequests(col, fromId, toId));
+  };
+
+  const moveRequestToFolderInCollection = async (colId: string, reqId: string, folderPath: string) => {
+    const col = collections.find((c) => c.id === colId);
+    if (!col) return;
+    await applyMergedOrUpdatedCollection(moveCollectionRequestToFolder(col, reqId, folderPath));
+  };
+
+  const restoreTrashedItem = async (item: TrashedItem) => {
+    if (item.kind === "collection" && item.payload && typeof item.payload === "object") {
+      await applyMergedOrUpdatedCollection(item.payload as CollectionFile);
+      return;
+    }
+    if (item.kind === "request" && item.payload && typeof item.payload === "object") {
+      const req = item.payload as HttpRequestSpec;
+      const targetCol = collections.find((c) => c.id === item.collectionId) ?? collections[0];
+      if (!targetCol) return;
+      await applyMergedOrUpdatedCollection({ ...targetCol, requests: [...targetCol.requests, req] });
+      openRequestTab(targetCol.id, req, true);
     }
   };
 
@@ -286,6 +308,10 @@ export function useCollectionActions(p: CollectionActionsParams) {
     renameCollection,
     saveCollectionSettings,
     trashCollection,
+    applyMergedOrUpdatedCollection,
+    reorderRequestInCollection,
+    moveRequestToFolderInCollection,
+    restoreTrashedItem,
     chooseWorkspace,
   };
 }

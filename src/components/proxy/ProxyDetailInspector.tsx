@@ -19,18 +19,23 @@ import { buildCurlClient } from "../../utils/curl";
 import { formatBytes, formatMs, parseAndFormatJson } from "../../utils/format";
 import { CodeSnippetModal } from "../http/CodeSnippetModal";
 import { ProxyComposeRepeatModal } from "./ProxyComposeRepeatModal";
+import { ProxyGrpcDecodeCard } from "./ProxyGrpcDecodeCard";
 import { ProxySpecialInspectors } from "./ProxySpecialInspectors";
 
 interface ProxyDetailInspectorProps {
   dict: I18nDict;
   locale: Locale;
   entry: ProxyTrafficEntry | null;
+  allEntries?: ProxyTrafficEntry[];
   diffPinnedId?: string | null;
+  externalComposeTab?: "compose" | "repeat" | null;
+  onExternalComposeHandled?: () => void;
   onReplay: (entry: ProxyTrafficEntry) => void;
   onSaveToCollection?: (entry: ProxyTrafficEntry) => void;
   onSaveAsMock?: (req: HttpRequestSpec, resp: HttpResponseData) => void;
   onPinForDiff?: (entry: ProxyTrafficEntry) => void;
   onQuickRule?: (kind: "rewrite" | "breakpoint" | "mirror" | "block", entry: ProxyTrafficEntry) => void;
+  onNotify?: (msg: string) => void;
 }
 
 function entryToRequestSpec(entry: ProxyTrafficEntry): HttpRequestSpec {
@@ -52,15 +57,8 @@ function entryToRequestSpec(entry: ProxyTrafficEntry): HttpRequestSpec {
 }
 
 export function ProxyDetailInspector({
-  dict,
-  locale,
-  entry,
-  diffPinnedId,
-  onReplay,
-  onSaveToCollection,
-  onSaveAsMock,
-  onPinForDiff,
-  onQuickRule,
+  dict, locale, entry, allEntries, diffPinnedId, externalComposeTab, onExternalComposeHandled,
+  onReplay, onSaveToCollection, onSaveAsMock, onPinForDiff, onQuickRule, onNotify,
 }: ProxyDetailInspectorProps) {
   const [tab, setTab] = useState<"response" | "request" | "inspect" | "ws" | "overview">("response");
   const [protoSource, setProtoSource] = useState("");
@@ -70,6 +68,12 @@ export function ProxyDetailInspector({
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => () => { if (timerRef.current) clearTimeout(timerRef.current); }, []);
+  useEffect(() => {
+    if (externalComposeTab && entry) {
+      setComposeTab(externalComposeTab);
+      onExternalComposeHandled?.();
+    }
+  }, [externalComposeTab, entry, onExternalComposeHandled]);
 
   const formattedReqBody = useMemo(
     () => (entry?.requestBodyPreview ? parseAndFormatJson(entry.requestBodyPreview).formatted : ""),
@@ -273,12 +277,10 @@ export function ProxyDetailInspector({
       )}
 
       {tab === "inspect" && (
-        <ProxySpecialInspectors
-          dict={dict}
-          entry={entry}
-          protoSource={protoSource}
-          onProtoSourceChange={setProtoSource}
-        />
+        <div className="space-y-3">
+          <ProxySpecialInspectors dict={dict} entry={entry} protoSource={protoSource} onProtoSourceChange={setProtoSource} />
+          <ProxyGrpcDecodeCard dict={dict} entry={entry} allEntries={allEntries} onNotify={onNotify} />
+        </div>
       )}
 
       {tab === "ws" && (

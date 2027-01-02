@@ -1,4 +1,4 @@
-import { Download, Globe2, Plus, Trash2, Upload, X } from "lucide-react";
+import { Download, Globe2, Grid, List, Plus, Trash2, Upload, X } from "lucide-react";
 import { useId, useRef, useState } from "react";
 import { fmt, type I18nDict } from "../../i18n";
 import { extractErrorMessage, saveTextWithDialog } from "../../services/tauriBridge";
@@ -6,30 +6,32 @@ import type { EnvVariable, EnvironmentsFile, Locale } from "../../types/api";
 import { exportDotEnv, mergeEnvVariables, parseEnvOrPostman } from "../../utils/envPortability";
 import { DynamicVarPopover } from "../http/DynamicVarPopover";
 import { ConfirmModal } from "./ConfirmModal";
+import { EnvMatrixView } from "./EnvMatrixView";
 import { EnvVarRow } from "./EnvVarRow";
 
 interface EnvModalProps {
   dict: I18nDict;
   locale: Locale;
   environments: EnvironmentsFile;
+  initialView?: "editor" | "matrix";
   onSave: (next: EnvironmentsFile) => Promise<void>;
   onNotify?: (msg: string) => void;
   onClose: () => void;
 }
 
-export function EnvModal({ dict, locale, environments, onSave, onNotify, onClose }: EnvModalProps) {
+export function EnvModal({ dict, locale, environments, initialView = "editor", onSave, onNotify, onClose }: EnvModalProps) {
   const titleId = useId();
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const [draft, setDraft] = useState<EnvironmentsFile>(() => structuredClone(environments));
-  const [tabId, setTabId] = useState<string>(
-    environments.activeId || environments.profiles[0]?.id || "dev"
-  );
+  const [viewMode, setViewMode] = useState<"editor" | "matrix">(initialView);
+  const [tabId, setTabId] = useState<string>(environments.activeId || environments.profiles[0]?.id || "dev");
   const [revealed, setRevealed] = useState<Record<string, boolean>>({});
   const [addingProfile, setAddingProfile] = useState(false);
   const [newProfileName, setNewProfileName] = useState("");
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
   const [confirmDeleteEnv, setConfirmDeleteEnv] = useState(false);
+  const tr = (k: string, fb: string) => (dict as Record<string, string>)[k] || fb;
 
   const isGlobalsTab = tabId === "__globals__";
   const activeProfile = isGlobalsTab
@@ -128,24 +130,39 @@ export function EnvModal({ dict, locale, environments, onSave, onNotify, onClose
         role="dialog"
         aria-modal="true"
         aria-labelledby={titleId}
-        className="w-full max-w-2xl rounded-xl border border-slate-700 bg-slate-900 shadow-2xl overflow-hidden flex flex-col max-h-[82vh]"
+        className={`w-full ${viewMode === "matrix" ? "max-w-5xl" : "max-w-2xl"} rounded-xl border border-slate-700 bg-slate-900 shadow-2xl overflow-hidden flex flex-col max-h-[85vh]`}
       >
-        <div className="px-4 py-3 border-b border-slate-800 flex items-center justify-between gap-2">
-          <h3 id={titleId} className="text-sm font-semibold text-slate-100">
-            {dict.envTitle}
-          </h3>
+        <div className="px-4 py-3 border-b border-slate-800 flex items-center justify-between gap-2 flex-wrap">
+          <div className="flex items-center gap-2">
+            <h3 id={titleId} className="text-sm font-semibold text-slate-100">{dict.envTitle}</h3>
+            <div className="inline-flex rounded-md border border-slate-700 bg-slate-950 p-0.5 text-[11px]">
+              <button type="button" onClick={() => setViewMode("editor")} className={`px-2 py-0.5 rounded inline-flex items-center gap-1 cursor-pointer ${viewMode === "editor" ? "bg-indigo-500 text-white" : "text-slate-400 hover:text-slate-200"}`}>
+                <List className="w-3 h-3" /><span>{tr("envEditorMode", "Editor")}</span>
+              </button>
+              <button type="button" onClick={() => setViewMode("matrix")} className={`px-2 py-0.5 rounded inline-flex items-center gap-1 cursor-pointer ${viewMode === "matrix" ? "bg-indigo-500 text-white" : "text-slate-400 hover:text-slate-200"}`}>
+                <Grid className="w-3 h-3" /><span>{tr("envMatrixTitle", "Matrix")}</span>
+              </button>
+            </div>
+          </div>
           <div className="flex items-center gap-2">
             <DynamicVarPopover dict={dict} locale={locale} />
-            <button
-              type="button"
-              onClick={onClose}
-              aria-label={dict.close}
-              className="p-1 text-slate-400 hover:text-slate-100 cursor-pointer"
-            >
+            <button type="button" onClick={onClose} aria-label={dict.close} className="p-1 text-slate-400 hover:text-slate-100 cursor-pointer">
               <X className="w-4 h-4" />
             </button>
           </div>
         </div>
+
+        {viewMode === "matrix" ? (
+          <div className="flex-1 overflow-auto p-3">
+            <EnvMatrixView
+              dict={dict}
+              environments={draft}
+              onSaveEnvironments={(next) => { setDraft(next); void onSave(next).then(() => onNotify?.(dict.saveChanges)); }}
+              onNotify={onNotify}
+            />
+          </div>
+        ) : (
+        <>
 
         <div className="px-4 pt-3 pb-2 border-b border-slate-800 space-y-2">
           <div className="flex items-center justify-between gap-2 flex-wrap">
@@ -306,38 +323,16 @@ export function EnvModal({ dict, locale, environments, onSave, onNotify, onClose
             </button>
           </div>
           <div className="flex items-center gap-2">
-            <button
-              type="button"
-              onClick={onClose}
-              className="px-3 py-1.5 text-xs rounded-md border border-slate-700 text-slate-300 cursor-pointer"
-            >
-              {dict.cancel}
-            </button>
-            <button
-              type="button"
-              disabled={saving}
-              onClick={() => void handleSave()}
-              className="px-3.5 py-1.5 text-xs rounded-md bg-indigo-500 hover:bg-indigo-600 disabled:opacity-50 text-white font-semibold cursor-pointer"
-            >
-              {dict.saveChanges}
-            </button>
+            <button type="button" onClick={onClose} className="px-3 py-1.5 text-xs rounded-md border border-slate-700 text-slate-300 cursor-pointer">{dict.cancel}</button>
+            <button type="button" disabled={saving} onClick={() => void handleSave()} className="px-3.5 py-1.5 text-xs rounded-md bg-indigo-500 hover:bg-indigo-600 disabled:opacity-50 text-white font-semibold cursor-pointer">{dict.saveChanges}</button>
           </div>
         </div>
+        </>
+        )}
       </div>
     </div>
     {confirmDeleteEnv && activeProfile && (
-      <ConfirmModal
-        dict={dict}
-        title={dict.envDeleteProfile}
-        message={dict.confirmDeleteEnv}
-        detail={activeProfile.name}
-        confirmLabel={dict.envDeleteProfile}
-        onConfirm={() => {
-          setConfirmDeleteEnv(false);
-          deleteActiveProfile();
-        }}
-        onCancel={() => setConfirmDeleteEnv(false)}
-      />
+      <ConfirmModal dict={dict} title={dict.envDeleteProfile} message={dict.confirmDeleteEnv} detail={activeProfile.name} confirmLabel={dict.envDeleteProfile} onConfirm={() => { setConfirmDeleteEnv(false); deleteActiveProfile(); }} onCancel={() => setConfirmDeleteEnv(false)} />
     )}
     </>
   );

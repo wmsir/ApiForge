@@ -293,6 +293,14 @@ pub fn run() {
             commands::v080::tray_set_system_proxy_state,
             commands::v080::tray_get_status,
             commands::v080::cli_eval_es_script_preview,
+            commands::v090::list_dns_host_rules,
+            commands::v090::save_dns_host_rules,
+            commands::v090::resolve_dns_host_preview,
+            commands::v090::decode_captured_grpc_body,
+            commands::v090::sync_cookies_from_proxy_traffic,
+            commands::v090::apply_tun_routes,
+            commands::v090::rollback_tun_routes,
+            commands::v090::get_tun_route_status,
         ])
         .build(tauri::generate_context!())
         .expect("error while building ApiForge application");

@@ -2,6 +2,16 @@
 
 All notable changes to **ApiForge (棱镜接口)** will be documented in this file.
 
+## [0.9.0] - 2027-01-02
+
+### Added
+- **Pro Code Editor & Response Field Context Menu**: Upgraded JSON, Raw, JavaScript, and GraphQL editors with live syntax highlighting, line numbers, `Ctrl+F` in-editor find, bracket matching, auto-indent, inline JSON error gutter markers, and `{{variable}}` / `pm.*` IntelliSense; added right-click JSON tree field menu for one-click Set Env Var, Add Assertion, Add Extractor, and Copy JSONPath/Value.
+- **Drag-and-Drop Tabs & Collection Tree Reordering**: Smooth drag-and-drop reordering for open request tabs and collection requests, plus drag-to-folder and drag-to-root moving across the sidebar tree.
+- **Live DNS Spoofing / Hosts Override & Transparent Route Guard**: Built-in per-host and wildcard (`*.example.com`) DNS/port override rules that take effect live across HTTP and HTTPS proxy connections with `/etc/hosts` import/export and resolution tester; one-click OS transparent route automation with dry-run command preview and guaranteed automatic rollback on exit.
+- **Capture gRPC / Protobuf Auto-Decode, Traffic Context Menu & Auto-Cookie Sync**: Decode captured length-prefixed gRPC frames (plain, gzip, or deflate) with optional `.proto` schema field mapping directly inside Proxy Inspect; rich 12-action right-click context menu on proxy rows (Compose & Replay, Repeat Advanced, Focus Host, Pin for Diff, Copy URL/cURL/Body, Save to Collection/Mock, Sync Cookies, Create Rewrite/Block Rule); one-click extraction of captured `Set-Cookie` and `Cookie` headers straight into the Cookie Jar.
+- **Multi-Environment Matrix, GraphQL Docs Explorer & Standalone HTML Test Reports**: Spreadsheet-style cross-environment variable comparison matrix with missing/diff highlighting and bulk editing; interactive GraphQL Schema Docs Explorer with argument inspector and one-click query/variables stub insertion; Runner side-by-side iteration & step comparison view with standalone self-contained HTML test report export.
+- **Status Bar Live Proxy Pill, Command Palette Pro Search & Last-Mile Wiring**: Persistent live System Proxy status toggle pill with capture counter badge in the bottom status bar; `Ctrl+K` Command Palette now fuzzy-searches captured proxy traffic and quick-launches System Proxy and Environment Matrix; completed full Recycle Bin push/restore, Batch Operations persistence, and Remote OpenAPI/Swagger 3-Way Auto-Sync tab inside the Import dialog.
+
 ## [0.8.0] - 2027-01-01
 
 ### Added

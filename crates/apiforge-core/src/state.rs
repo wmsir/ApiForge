@@ -16,6 +16,7 @@ use crate::net::lan_share::LanShareService;
 use crate::net::mock_server::MockService;
 use crate::net::oauth2_pkce::OAuth2PkceManager;
 use crate::net::proxy::ProxyService;
+use crate::net::proxy_dns_hosts::DnsHostManager;
 use crate::net::runner::CollectionRunner;
 use crate::net::socket_client::SocketManager;
 use crate::net::socketio_client::SocketIoManager;
@@ -23,6 +24,7 @@ use crate::net::sse::SseManager;
 use crate::net::ssh_tunnel::SshTunnelService;
 use crate::net::team_hub::TeamHubService;
 use crate::net::tun_proxy::TransparentProxyService;
+use crate::net::tun_route_guard::TunRouteGuard;
 use crate::net::websocket::WebSocketManager;
 use crate::settings::SettingsStore;
 
@@ -174,16 +176,13 @@ pub struct AppState {
     pub ssh_tunnel: SshTunnelService,
     pub interactive_docs: InteractiveDocsService,
     pub lan_companion: LanCompanionService,
+    pub dns_hosts: Arc<DnsHostManager>,
+    pub tun_route_guard: Arc<TunRouteGuard>,
 }
 
 impl AppState {
-    pub fn new(config_dir: Option<PathBuf>) -> Self {
-        Self::new_with_paths(config_dir, None, None)
-    }
-
-    pub fn new_with_data_dir(config_dir: Option<PathBuf>, data_dir: Option<PathBuf>) -> Self {
-        Self::new_with_paths(config_dir, data_dir, Some(legacy_temp_workspace_dir()))
-    }
+    pub fn new(config_dir: Option<PathBuf>) -> Self { Self::new_with_paths(config_dir, None, None) }
+    pub fn new_with_data_dir(config_dir: Option<PathBuf>, data_dir: Option<PathBuf>) -> Self { Self::new_with_paths(config_dir, data_dir, Some(legacy_temp_workspace_dir())) }
 
     pub fn new_with_paths(
         config_dir: Option<PathBuf>,
@@ -199,6 +198,7 @@ impl AppState {
             }
         }
         let proxy = ProxyService::new(config_dir.clone());
+        let dns_hosts = proxy.dns_hosts();
         let snap = settings.get();
         proxy.set_exclude_hosts(snap.proxy_exclude_hosts);
         proxy.set_client_certs(snap.client_certs);
@@ -231,6 +231,8 @@ impl AppState {
             ssh_tunnel: SshTunnelService::default(),
             interactive_docs: InteractiveDocsService::default(),
             lan_companion: LanCompanionService::default(),
+            dns_hosts,
+            tun_route_guard: Arc::new(TunRouteGuard::default()),
         }
     }
 
@@ -316,6 +318,7 @@ impl AppState {
         }
         self.proxy.stop();
         self.transparent_proxy.stop();
+        let _ = self.tun_route_guard.rollback();
         self.mock.stop();
         self.lan_share.stop();
         self.lan_companion.stop();

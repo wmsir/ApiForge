@@ -1,24 +1,29 @@
-import { FileCode2, FolderOpen, Globe, Loader2, X } from "lucide-react";
+import { CloudDownload, FileCode2, FolderOpen, Globe, Loader2, X } from "lucide-react";
 import { useEffect, useId, useRef, useState } from "react";
 import type { I18nDict } from "../../i18n";
 import { extractErrorMessage, sendHttpRequest } from "../../services/tauriBridge";
 import { wsdlParseCollection } from "../../services/v060Bridge";
+import type { CollectionFile } from "../../types/api";
 import type { WsdlParseResult } from "../../types/v060";
+import { SpecAutoSyncCard } from "./SpecAutoSyncCard";
 
 interface ImportModalProps {
   dict: I18nDict;
   initialContent?: string;
+  activeCollection?: CollectionFile | null;
   onImportCurl: (cmd: string) => Promise<void>;
   onImportSpec: (raw: string) => Promise<void>;
+  onMergedCollection?: (col: CollectionFile) => Promise<void>;
+  onNotify?: (msg: string) => void;
   onClose: () => void;
 }
 
 const tr = (dict: I18nDict, key: string, fb: string): string => (dict as Record<string, string>)[key] || fb;
 
-export function ImportModal({ dict, initialContent = "", onImportCurl, onImportSpec, onClose }: ImportModalProps) {
+export function ImportModal({ dict, initialContent = "", activeCollection = null, onImportCurl, onImportSpec, onMergedCollection, onNotify, onClose }: ImportModalProps) {
   const titleId = useId();
   const fileInputRef = useRef<HTMLInputElement | null>(null);
-  const [mode, setMode] = useState<"standard" | "wsdl">("standard");
+  const [mode, setMode] = useState<"standard" | "wsdl" | "sync">("standard");
   const [raw, setRaw] = useState(initialContent);
   const [specUrl, setSpecUrl] = useState("");
   const [fetchingUrl, setFetchingUrl] = useState(false);
@@ -123,8 +128,21 @@ export function ImportModal({ dict, initialContent = "", onImportCurl, onImportS
           <button type="button" onClick={() => { setMode("wsdl"); setError(null); }} className={`px-2.5 py-1 rounded-md font-medium inline-flex items-center gap-1.5 cursor-pointer ${mode === "wsdl" ? "bg-indigo-500 text-white" : "text-slate-400 hover:text-slate-200 bg-slate-950 border border-slate-800"}`}>
             <FileCode2 className="w-3.5 h-3.5" /><span>{tr(dict, "importTabWsdl", "SOAP / WSDL 1.1")}</span>
           </button>
+          <button type="button" onClick={() => { setMode("sync"); setError(null); }} className={`px-2.5 py-1 rounded-md font-medium inline-flex items-center gap-1.5 cursor-pointer ${mode === "sync" ? "bg-indigo-500 text-white" : "text-slate-400 hover:text-slate-200 bg-slate-950 border border-slate-800"}`}>
+            <CloudDownload className="w-3.5 h-3.5" /><span>{tr(dict, "specSyncTab", "Remote Auto-Sync")}</span>
+          </button>
         </div>
 
+        {mode === "sync" ? (
+          <div className="p-4">
+            <SpecAutoSyncCard
+              dict={dict}
+              activeCol={activeCollection}
+              onMergedCollection={(col) => { void onMergedCollection?.(col); }}
+              onNotify={onNotify}
+            />
+          </div>
+        ) : (
         <div className="p-4 space-y-3">
           <input ref={fileInputRef} type="file" accept=".json,.yaml,.yml,.har,.http,.rest,.wsdl,.xml,.txt" onChange={(e) => { const file = e.target.files?.[0]; void handleFileChange(file); e.target.value = ""; }} className="hidden" />
           <div className="flex items-center gap-2">
@@ -187,6 +205,7 @@ export function ImportModal({ dict, initialContent = "", onImportCurl, onImportS
             </div>
           </div>
         </div>
+        )}
       </div>
     </div>
   );

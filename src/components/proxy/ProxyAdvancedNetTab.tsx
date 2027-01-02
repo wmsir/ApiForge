@@ -17,6 +17,7 @@ import type { BrowserLaunchResult, Http3ResponseData } from "../../types/v050";
 import { DeviceQaPanel } from "./DeviceQaPanel";
 import { LanCompanionSyncPanel } from "./LanCompanionSyncPanel";
 import { MobileSetupAndTunCard } from "./MobileSetupAndTunCard";
+import { ProxyDnsHostsTab } from "./ProxyDnsHostsTab";
 import { RealHttp3Panel } from "./RealHttp3Panel";
 
 export interface ProxyAdvancedNetTabProps {
@@ -300,6 +301,9 @@ export function ProxyAdvancedNetTab({ dict, proxyPort, lanIp, excludeHosts, onAd
         <MobileSetupAndTunCard dict={dict} proxyPort={safeProxyPort} onNotify={onNotify} />
         <RealHttp3Panel dict={dict} onNotify={onNotify} />
         <LanCompanionSyncPanel dict={dict} onNotify={onNotify} />
+        <div className="xl:col-span-2">
+          <ProxyDnsHostsTab dict={dict} proxyPort={safeProxyPort} onNotify={onNotify} />
+        </div>
       </div>
     </div>
   );

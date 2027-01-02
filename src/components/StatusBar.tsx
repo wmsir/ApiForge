@@ -1,5 +1,6 @@
 import { Cookie, FolderOpen, GitBranch, Keyboard, PanelLeft, Terminal, Wrench } from "lucide-react";
 import type { I18nDict } from "../i18n";
+import { StatusBarProxyPill } from "./StatusBarProxyPill";
 
 interface StatusBarProps {
   dict: I18nDict;
@@ -19,6 +20,9 @@ interface StatusBarProps {
   onToggleSidebar: () => void;
   onOpenDevTools: () => void;
   onOpenShortcuts: () => void;
+  proxyCapturedCount?: number;
+  onOpenProxy?: () => void;
+  onNotify?: (msg: string) => void;
   appVersion?: string;
 }
 
@@ -40,7 +44,10 @@ export function StatusBar({
   onToggleSidebar,
   onOpenDevTools,
   onOpenShortcuts,
-  appVersion = "0.2.9",
+  proxyCapturedCount,
+  onOpenProxy,
+  onNotify,
+  appVersion = "0.9.0",
 }: StatusBarProps) {
   return (
     <footer className="h-7 shrink-0 border-t border-slate-800 bg-slate-900 px-2.5 flex items-center justify-between gap-2 text-[11px] text-slate-400 select-none">
@@ -104,6 +111,12 @@ export function StatusBar({
       </div>
 
       <div className="flex items-center gap-2 shrink-0">
+        <StatusBarProxyPill
+          dict={dict}
+          capturedCount={proxyCapturedCount}
+          onOpenProxy={onOpenProxy}
+          onNotify={onNotify}
+        />
         <button
           type="button"
           onClick={onOpenEnvModal}

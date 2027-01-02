@@ -1,8 +1,9 @@
 import { CheckCircle2, ChevronDown, ChevronRight, Copy, Plus } from "lucide-react";
-import { useState } from "react";
+import { useState, type MouseEvent } from "react";
 import type { I18nDict } from "../../i18n";
 import { copyTextToClipboard } from "../../services/tauriBridge";
 import { suggestVarNameFromPath } from "../../utils/jsonPath";
+import { JsonFieldActionMenu } from "./JsonFieldActionMenu";
 
 const MAX_RENDER_ITEMS = 300;
 
@@ -40,6 +41,7 @@ interface TreeNodeProps {
   onAddExtractor?: (expression: string, targetVar: string) => void;
   onAddAssertion?: (path: string, expected: string) => void;
   onSaveEnvVar?: (key: string, value: string, secret: boolean) => Promise<void>;
+  onOpenContextMenu?: (path: string, value: unknown, e: MouseEvent) => void;
   onNotify?: (msg: string) => void;
 }
 
@@ -52,6 +54,7 @@ function TreeNode({
   onAddExtractor,
   onAddAssertion,
   onSaveEnvVar,
+  onOpenContextMenu,
   onNotify,
 }: TreeNodeProps) {
   const isArr = Array.isArray(value);
@@ -67,7 +70,10 @@ function TreeNode({
   if (!isContainer) {
     const scalar = formatScalar(value);
     return (
-      <div className="group flex items-center gap-1.5 py-0.5 px-1 rounded hover:bg-slate-800/60 font-mono text-xs">
+      <div
+        onContextMenu={(e) => onOpenContextMenu?.(path, value, e)}
+        className="group flex items-center gap-1.5 py-0.5 px-1 rounded hover:bg-slate-800/60 font-mono text-xs"
+      >
         <span className="w-3.5 shrink-0" />
         {label !== undefined && (
           <span className="text-indigo-400 shrink-0">
@@ -142,7 +148,10 @@ function TreeNode({
 
   return (
     <div className="font-mono text-xs">
-      <div className="group flex items-center gap-1 py-0.5 px-1 rounded hover:bg-slate-800/60">
+      <div
+        onContextMenu={(e) => onOpenContextMenu?.(path, value, e)}
+        className="group flex items-center gap-1 py-0.5 px-1 rounded hover:bg-slate-800/60"
+      >
         <button
           type="button"
           onClick={() => setOpen((v) => !v)}
@@ -188,6 +197,7 @@ function TreeNode({
               onAddExtractor={onAddExtractor}
               onAddAssertion={onAddAssertion}
               onSaveEnvVar={onSaveEnvVar}
+              onOpenContextMenu={onOpenContextMenu}
               onNotify={onNotify}
             />
           ))}
@@ -210,6 +220,12 @@ export function JsonTreeView({
   onSaveEnvVar,
   onNotify,
 }: JsonTreeViewProps) {
+  const [ctxMenu, setCtxMenu] = useState<{ path: string; rawValue: unknown; x: number; y: number } | null>(null);
+  const handleContextMenu = (path: string, rawValue: unknown, e: MouseEvent) => {
+    e.preventDefault();
+    e.stopPropagation();
+    setCtxMenu({ path, rawValue, x: e.clientX, y: e.clientY });
+  };
   return (
     <div className="flex-1 overflow-auto p-3">
       <TreeNode
@@ -220,8 +236,23 @@ export function JsonTreeView({
         onAddExtractor={onAddExtractor}
         onAddAssertion={onAddAssertion}
         onSaveEnvVar={onSaveEnvVar}
+        onOpenContextMenu={handleContextMenu}
         onNotify={onNotify}
       />
+      {ctxMenu && (
+        <JsonFieldActionMenu
+          dict={dict}
+          path={ctxMenu.path}
+          rawValue={ctxMenu.rawValue}
+          x={ctxMenu.x}
+          y={ctxMenu.y}
+          onSetEnvVar={onSaveEnvVar ? (k, v) => { void onSaveEnvVar(k, v, false).then(() => onNotify?.(`${k} → ${dict.environments}`)); } : undefined}
+          onAddAssertion={onAddAssertion}
+          onAddExtractor={onAddExtractor}
+          onCopy={() => onNotify?.(dict.copied)}
+          onClose={() => setCtxMenu(null)}
+        />
+      )}
     </div>
   );
 }

@@ -315,7 +315,7 @@ export function useWorkbenchState(dict: I18nDict, locale: Locale, plugins: Works
     setActiveCollectionId: tabs.setActiveCollectionId,
     activeRequest, setActiveRequest: tabs.updateActiveRequest,
     openTabs: tabs.openTabs, activeTabId: tabs.activeTabId,
-    selectTab: tabs.selectTab, openRequestTab: tabs.openRequestTab,
+    selectTab: tabs.selectTab, reorderTab: tabs.reorderTab, openRequestTab: tabs.openRequestTab,
     newTab, duplicateTab: tabs.duplicateTab, closeOtherTabs: tabs.closeOtherTabs, closeSavedTabs: tabs.closeSavedTabs, closeTab,
     response, httpError, httpLoading: httpExec.httpLoading,
     httpLoadingStartedAt: httpExec.httpLoadingStartedAt, baseline, pinBaseline,

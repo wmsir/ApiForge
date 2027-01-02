@@ -1,7 +1,9 @@
-import { CheckCircle2, Copy, Download, XCircle } from "lucide-react";
+import { CheckCircle2, Copy, Download, GitCompare, ListChecks, XCircle } from "lucide-react";
+import { useState } from "react";
 import type { I18nDict, Locale } from "../../i18n";
 import type { CollectionRunProgress, CollectionRunReport } from "../../types/api";
 import { formatMs, methodBadgeClass, statusBadgeClass } from "../../utils/format";
+import { RunnerIterationCompare } from "./RunnerIterationCompare";
 
 interface RunnerResultsPanelProps {
   dict: I18nDict;
@@ -13,6 +15,7 @@ interface RunnerResultsPanelProps {
   onReportFormatChange: (fmt: "markdown" | "junit") => void;
   onCopyReport: () => void;
   onSaveReport: () => void;
+  onNotify?: (msg: string) => void;
 }
 
 export function RunnerResultsPanel({
@@ -25,7 +28,10 @@ export function RunnerResultsPanel({
   onReportFormatChange,
   onCopyReport,
   onSaveReport,
+  onNotify,
 }: RunnerResultsPanelProps) {
+  const [viewMode, setViewMode] = useState<"steps" | "compare">("steps");
+  const tr = (k: string, fb: string) => (dict as Record<string, string>)[k] || fb;
   return (
     <div className="lg:col-span-8 flex flex-col min-h-0 bg-slate-950/40">
       {running && (
@@ -64,7 +70,29 @@ export function RunnerResultsPanel({
               </span>
             </div>
 
-            <div className="flex items-center gap-1.5">
+            <div className="flex items-center gap-1.5 flex-wrap">
+              <div className="inline-flex rounded border border-slate-700 bg-slate-950 p-0.5 text-[11px]">
+                <button
+                  type="button"
+                  onClick={() => setViewMode("steps")}
+                  className={`px-2 py-0.5 rounded inline-flex items-center gap-1 cursor-pointer ${
+                    viewMode === "steps" ? "bg-indigo-500 text-white" : "text-slate-400 hover:text-slate-200"
+                  }`}
+                >
+                  <ListChecks className="w-3 h-3" />
+                  <span>{tr("runnerStepsView", "Steps")}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setViewMode("compare")}
+                  className={`px-2 py-0.5 rounded inline-flex items-center gap-1 cursor-pointer ${
+                    viewMode === "compare" ? "bg-indigo-500 text-white" : "text-slate-400 hover:text-slate-200"
+                  }`}
+                >
+                  <GitCompare className="w-3 h-3" />
+                  <span>{tr("runnerCompareTitle", "Compare & HTML")}</span>
+                </button>
+              </div>
               <select
                 value={reportFormat}
                 onChange={(e) => onReportFormatChange(e.target.value as "markdown" | "junit")}
@@ -92,6 +120,11 @@ export function RunnerResultsPanel({
             </div>
           </div>
 
+          {viewMode === "compare" ? (
+            <div className="flex-1 overflow-y-auto p-3">
+              <RunnerIterationCompare dict={dict} report={report} onNotify={onNotify} />
+            </div>
+          ) : (
           <div className="flex-1 overflow-y-auto p-3 space-y-2">
             {report.steps.map((s) => (
               <div
@@ -173,6 +206,7 @@ export function RunnerResultsPanel({
               </div>
             ))}
           </div>
+          )}
         </>
       )}
     </div>

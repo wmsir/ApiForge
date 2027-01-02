@@ -65,9 +65,12 @@ export function WorkbenchDeck({
             onSelectTab={wb.selectTab}
             onCloseTab={onCloseTab}
             onNewTab={wb.newTab}
+            onReorderTab={wb.reorderTab}
             onDuplicateTab={wb.duplicateTab}
             onCloseOtherTabs={wb.closeOtherTabs}
             onCloseSavedTabs={wb.closeSavedTabs}
+            onRestoreTrashItem={(item) => void wb.restoreTrashedItem(item)}
+            onApplyBatchRequests={(reqs) => { if (wb.activeCollection) void wb.applyMergedOrUpdatedCollection({ ...wb.activeCollection, requests: reqs }); }}
             cookieCount={wb.cookieCount}
             onOpenCookieJar={onOpenCookieJar}
             onOpenEnvModal={onOpenEnvModal}

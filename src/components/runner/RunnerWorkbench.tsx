@@ -327,7 +327,7 @@ export function RunnerWorkbench({
           <RunnerDatasetBar dict={dict} iterations={iterations} onIterationsChange={setIterations} dataset={dataset} onDatasetChange={setDataset} disabled={running} />
           <div className="flex-1 grid grid-cols-1 lg:grid-cols-12 min-h-0 divide-y lg:divide-y-0 lg:divide-x divide-slate-800">
             <RunnerStepList dict={dict} requests={orderedRequests} checkedSet={checkedSet} running={running} onToggleReq={toggleReq} onSelectAll={() => setCheckedIds(collection?.requests.map((r) => r.id) ?? [])} onSelectNone={() => setCheckedIds([])} onMoveStep={moveStep} />
-            <RunnerResultsPanel dict={dict} locale={locale} running={running} progress={progress} report={report} reportFormat={reportFormat} onReportFormatChange={setReportFormat} onCopyReport={() => void handleCopyReport()} onSaveReport={() => void handleSaveReport()} />
+            <RunnerResultsPanel dict={dict} locale={locale} running={running} progress={progress} report={report} reportFormat={reportFormat} onReportFormatChange={setReportFormat} onCopyReport={() => void handleCopyReport()} onSaveReport={() => void handleSaveReport()} onNotify={onNotify} />
           </div>
         </>
       )}

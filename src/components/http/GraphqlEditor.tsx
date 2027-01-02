@@ -1,4 +1,4 @@
-import { BookOpen, Loader2, Search, Sparkles } from "lucide-react";
+import { BookOpen, FileCode2, Loader2, Search, Sparkles } from "lucide-react";
 import { useMemo, useState } from "react";
 import type { I18nDict } from "../../i18n";
 import { extractErrorMessage, sendHttpRequest } from "../../services/tauriBridge";
@@ -10,6 +10,8 @@ import {
   type GraphqlFieldInfo,
   type GraphqlSchemaSummary,
 } from "../../utils/graphqlSchema";
+import { CodeEditorPro } from "./CodeEditorPro";
+import { GraphqlDocsExplorer } from "./GraphqlDocsExplorer";
 
 interface GraphqlEditorProps {
   dict: I18nDict;
@@ -31,9 +33,20 @@ export function GraphqlEditor({
   onNotify,
 }: GraphqlEditorProps) {
   const [schema, setSchema] = useState<GraphqlSchemaSummary | null>(null);
+  const [rawSchemaJson, setRawSchemaJson] = useState<string>("");
   const [introspecting, setIntrospecting] = useState(false);
   const [schemaOpen, setSchemaOpen] = useState(false);
+  const [docsOpen, setDocsOpen] = useState(false);
   const [filter, setFilter] = useState("");
+  const envMap = useMemo(() => {
+    const out: Record<string, string> = {};
+    for (const v of envVariables) { if (v.enabled && v.key.trim()) out[v.key.trim()] = v.value; }
+    return out;
+  }, [envVariables]);
+  const graphqlFields = useMemo(
+    () => [...(schema?.queries ?? []), ...(schema?.mutations ?? [])].map((f) => f.name),
+    [schema]
+  );
 
   const queryVal = request.body.mode === "graphql" ? request.body.query : "";
   const varsVal = request.body.mode === "graphql" ? request.body.variables : "{}";
@@ -73,6 +86,8 @@ export function GraphqlEditor({
         onNotify?.(`HTTP ${res.status}: Introspection schema not found`);
       } else {
         setSchema(parsed);
+        setRawSchemaJson(res.body);
+        setDocsOpen(true);
       }
     } catch (err) {
       onNotify?.(extractErrorMessage(err));
@@ -113,6 +128,16 @@ export function GraphqlEditor({
             )}
             <span>{introspecting ? dict.graphqlIntrospecting : dict.graphqlIntrospect}</span>
           </button>
+          <button
+            type="button"
+            onClick={() => setDocsOpen((v) => !v)}
+            className={`px-2 py-1 text-[11px] rounded-md border inline-flex items-center gap-1 cursor-pointer ${
+              docsOpen ? "border-indigo-500 bg-indigo-500 text-white" : "border-slate-700 bg-slate-950 text-slate-300 hover:border-indigo-500/60"
+            }`}
+          >
+            <FileCode2 className="w-3 h-3" />
+            <span>{(dict as Record<string, string>).gqlDocsTitle || "Docs Explorer"}</span>
+          </button>
           {schema && (
             <button
               type="button"
@@ -136,25 +161,39 @@ export function GraphqlEditor({
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
         <div className="space-y-1">
           <div className="text-[11px] font-medium text-slate-400">{dict.graphqlQueryLabel}</div>
-          <textarea
+          <CodeEditorPro
+            dict={dict}
             value={queryVal}
-            onChange={(e) => setGql(e.target.value, varsVal)}
-            rows={10}
+            onChange={(val) => setGql(val, varsVal)}
+            language="graphql"
+            envVars={envMap}
+            graphqlFields={graphqlFields}
+            minRows={10}
             placeholder="query GetUser($id: ID!) { user(id: $id) { id name } }"
-            className="w-full p-2.5 text-xs font-mono rounded-md border border-slate-700 bg-slate-950 text-slate-100 outline-none focus:border-indigo-500"
           />
         </div>
         <div className="space-y-1">
           <div className="text-[11px] font-medium text-slate-400">{dict.graphqlVariablesLabel}</div>
-          <textarea
+          <CodeEditorPro
+            dict={dict}
             value={varsVal}
-            onChange={(e) => setGql(queryVal, e.target.value)}
-            rows={10}
+            onChange={(val) => setGql(queryVal, val)}
+            language="json"
+            envVars={envMap}
+            minRows={10}
             placeholder='{"id": "1"}'
-            className="w-full p-2.5 text-xs font-mono rounded-md border border-slate-700 bg-slate-950 text-slate-100 outline-none focus:border-indigo-500"
           />
         </div>
       </div>
+
+      {docsOpen && (
+        <GraphqlDocsExplorer
+          dict={dict}
+          schemaJson={rawSchemaJson || undefined}
+          onInsertOperation={(query, variablesJson) => setGql(query, variablesJson ?? varsVal)}
+          onNotify={onNotify}
+        />
+      )}
 
       {schemaOpen && (
         <div className="rounded-lg border border-slate-800 bg-slate-950/70 p-2.5 space-y-2">

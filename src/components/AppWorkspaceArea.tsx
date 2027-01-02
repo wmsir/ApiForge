@@ -88,6 +88,8 @@ export function AppWorkspaceArea(p: AppWorkspaceAreaProps) {
           onOpenCollectionSettings={(col) => { p.onCloseMobileSidebar(); p.onOpenCollectionSettings(col); }}
           onExportCollection={(cid) => { p.onCloseMobileSidebar(); p.onOpenExport(cid); }}
           onRequestTrashCollection={(col) => { p.onCloseMobileSidebar(); p.onRequestTrashCollection(col); }}
+          onReorderRequest={(cid, fromId, toId) => void wb.reorderRequestInCollection(cid, fromId, toId)}
+          onMoveRequestToFolder={(cid, reqId, folder) => void wb.moveRequestToFolderInCollection(cid, reqId, folder)}
           onChooseWorkspace={() => void wb.chooseWorkspace()}
           onOpenImport={() => { p.onCloseMobileSidebar(); p.onOpenImport(); }}
           onSelectHistory={(h) => { wb.openRequestTab(wb.activeCollectionId, h.request, false); wb.setMode("http"); p.onCloseMobileSidebar(); }}
@@ -152,6 +154,9 @@ export function AppWorkspaceArea(p: AppWorkspaceAreaProps) {
         onToggleSidebar={p.onToggleSidebar}
         onOpenDevTools={p.onOpenDevTools}
         onOpenShortcuts={p.onOpenShortcuts}
+        proxyCapturedCount={wb.proxyEntries.length}
+        onOpenProxy={() => wb.setMode("proxy")}
+        onNotify={wb.notify}
         appVersion={wb.appInfo?.version}
       />
     </>

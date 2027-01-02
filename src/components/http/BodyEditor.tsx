@@ -7,9 +7,8 @@ import { RAW_CONTENT_TYPES } from "../../utils/httpHeadersCatalog";
 import { generateSmartMockJson } from "../../utils/jsonFaker";
 import { generateMockFromSchema } from "../../utils/schemaValidator";
 import { KeyValueEditor } from "../KeyValueEditor";
-import { IntelliSenseOverlay } from "./IntelliSenseOverlay";
+import { CodeEditorPro } from "./CodeEditorPro";
 import { MultipartEditor } from "./MultipartEditor";
-import { getEditorSuggestions, resolveHoverVarPreview } from "../../utils/editorIntelliSense";
 
 interface BodyEditorProps {
   dict: I18nDict;
@@ -34,22 +33,14 @@ export function BodyEditor({ dict, request, envVariables = [], onChange, onNotif
   };
 
   const body = request.body;
-  const [cursorPos, setCursorPos] = useState(-1);
   const envMap = useMemo(() => {
     const out: Record<string, string> = {};
     for (const v of envVariables) { if (v.enabled && v.key.trim()) out[v.key.trim()] = v.value; }
     return out;
   }, [envVariables]);
-  const suggestions = useMemo(() => {
-    if (body.mode !== "json" || cursorPos < 0) return [];
-    const before = body.content.slice(0, cursorPos);
-    if (!before.includes("{{")) return [];
-    return getEditorSuggestions(body.content, cursorPos, { envVars: envMap, mode: "json" }).slice(0, 8);
-  }, [body, cursorPos, envMap]);
-  const hoverPreview = useMemo(() => {
-    if (body.mode !== "json" || cursorPos < 0) return null;
-    return resolveHoverVarPreview(body.content, cursorPos, envMap);
-  }, [body, cursorPos, envMap]);
+  const rawLang = body.mode === "raw"
+    ? /xml|html/i.test(body.content_type) ? "xml" : /json/i.test(body.content_type) ? "json" : /javascript|ecmascript/i.test(body.content_type) ? "javascript" : "plain"
+    : "plain";
 
   const jsonValidation = useMemo(() => {
     if (body.mode !== "json") return null;
@@ -181,33 +172,16 @@ export function BodyEditor({ dict, request, envVariables = [], onChange, onNotif
       </div>
 
       {body.mode === "json" && (
-        <div className="relative flex-1 flex flex-col">
-          <textarea
-            value={body.content}
-            onChange={(e) => {
-              const val = e.target.value;
-              setCursorPos(e.target.selectionStart ?? val.length);
-              onChange({ ...request, body: { mode: "json", content: val } });
-            }}
-            onClick={(e) => setCursorPos(e.currentTarget.selectionStart ?? 0)}
-            onKeyUp={(e) => setCursorPos(e.currentTarget.selectionStart ?? 0)}
-            rows={10}
-            spellCheck={false}
-            className="w-full flex-1 p-2.5 text-xs font-mono rounded-md border border-slate-700 bg-slate-950 text-slate-100 outline-none focus:border-indigo-500 resize-none"
-            placeholder='{"key": "value"}'
-          />
-          <IntelliSenseOverlay
+        <div className="relative flex-1 flex flex-col min-h-0">
+          <CodeEditorPro
             dict={dict}
-            open={suggestions.length > 0 || Boolean(hoverPreview)}
-            suggestions={suggestions}
-            hoverPreview={hoverPreview}
-            onSelect={(item) => {
-              const insert = item.insertText || item.label;
-              const before = body.content.slice(0, cursorPos).replace(/\{\{[^}]*$/, "");
-              const after = body.content.slice(cursorPos);
-              onChange({ ...request, body: { mode: "json", content: `${before}${insert}${after}` } });
-            }}
-            onClose={() => setCursorPos(-1)}
+            value={body.content}
+            onChange={(val) => onChange({ ...request, body: { mode: "json", content: val } })}
+            language="json"
+            envVars={envMap}
+            minRows={10}
+            placeholder='{"key": "value"}'
+            className="flex-1"
           />
         </div>
       )}
@@ -236,12 +210,14 @@ export function BodyEditor({ dict, request, envVariables = [], onChange, onNotif
               className="w-56 px-2.5 py-1 text-xs font-mono rounded border border-slate-700 bg-slate-950 text-slate-100 outline-none focus:border-indigo-500"
             />
           </div>
-          <textarea
+          <CodeEditorPro
+            dict={dict}
             value={body.content}
-            onChange={(e) => onChange({ ...request, body: { mode: "raw", content: e.target.value, content_type: body.content_type } })}
-            rows={9}
-            spellCheck={false}
-            className="w-full flex-1 p-2.5 text-xs font-mono rounded-md border border-slate-700 bg-slate-950 text-slate-100 outline-none resize-none"
+            onChange={(val) => onChange({ ...request, body: { mode: "raw", content: val, content_type: body.content_type } })}
+            language={rawLang}
+            envVars={envMap}
+            minRows={9}
+            className="flex-1"
           />
         </div>
       )}

@@ -8,6 +8,7 @@ import type {
   HttpRequestSpec,
   LicenseStatus,
   MockRule,
+  ProxyTrafficEntry,
   ThemeMode,
   WorkbenchMode,
 } from "../../types/api";
@@ -37,9 +38,12 @@ interface AppModalsProps {
   dict: I18nDict;
   locale: Locale;
   showEnv: boolean;
+  envModalView?: "editor" | "matrix";
   onCloseEnv: () => void;
   showImport: boolean;
   initialImportContent?: string;
+  activeCollection?: CollectionFile | null;
+  onMergedCollection?: (col: CollectionFile) => Promise<void>;
   onCloseImport: () => void;
   settingsCol: CollectionFile | null;
   onCloseCollectionSettings: () => void;
@@ -75,6 +79,10 @@ interface AppModalsProps {
   environments: EnvironmentsFile;
   collections: CollectionFile[];
   history: HistoryEntry[];
+  proxyEntries?: ProxyTrafficEntry[];
+  onSelectProxyEntry?: (entry: ProxyTrafficEntry) => void;
+  onToggleSystemProxy?: () => void;
+  onOpenEnvMatrix?: () => void;
   license: LicenseStatus;
   settings: AppSettings;
   appInfo: AppInfo | null;
@@ -114,6 +122,7 @@ export function AppModals(p: AppModalsProps) {
           dict={p.dict}
           locale={p.locale}
           environments={p.environments}
+          initialView={p.envModalView}
           onSave={p.onSaveEnvironments}
           onNotify={p.onNotify}
           onClose={p.onCloseEnv}
@@ -123,8 +132,11 @@ export function AppModals(p: AppModalsProps) {
         <ImportModal
           dict={p.dict}
           initialContent={p.initialImportContent}
+          activeCollection={p.activeCollection}
           onImportCurl={p.onImportCurl}
           onImportSpec={p.onImportSpec}
+          onMergedCollection={p.onMergedCollection}
+          onNotify={p.onNotify}
           onClose={p.onCloseImport}
         />
       )}
@@ -180,6 +192,10 @@ export function AppModals(p: AppModalsProps) {
           collections={p.collections}
           history={p.history}
           environments={p.environments}
+          proxyEntries={p.proxyEntries}
+          onSelectProxyEntry={p.onSelectProxyEntry}
+          onToggleSystemProxy={p.onToggleSystemProxy}
+          onOpenEnvMatrix={p.onOpenEnvMatrix}
           onSelectRequest={p.onSelectRequest}
           onSelectHistory={p.onSelectHistory}
           onSelectEnv={p.onSelectEnv}

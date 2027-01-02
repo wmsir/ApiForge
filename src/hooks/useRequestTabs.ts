@@ -1,6 +1,7 @@
 import { useCallback, useMemo, useState } from "react";
 import type { PinnedBaseline } from "../components/http/ResponseDiffView";
 import type { CollectionFile, HttpRequestSpec, HttpResponseData } from "../types/api";
+import { reorderArrayById } from "../utils/dndReorder";
 
 export const MAX_OPEN_TABS = 12;
 
@@ -61,6 +62,13 @@ export function useRequestTabs(initialCollectionId: string, initialRequest: Http
     setState((prev) =>
       prev.tabs.some((t) => t.tabId === tabId) ? { ...prev, activeTabId: tabId } : prev
     );
+  }, []);
+
+  const reorderTab = useCallback((fromTabId: string, toTabId: string) => {
+    setState((prev) => ({
+      ...prev,
+      tabs: reorderArrayById(prev.tabs, (t) => t.tabId, fromTabId, toTabId),
+    }));
   }, []);
 
   const openRequestTab = useCallback(
@@ -300,6 +308,7 @@ export function useRequestTabs(initialCollectionId: string, initialRequest: Http
     activeTabId: activeTab.tabId,
     activeTab,
     selectTab,
+    reorderTab,
     openRequestTab,
     newTab,
     duplicateTab,

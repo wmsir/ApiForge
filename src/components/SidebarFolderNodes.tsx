@@ -26,6 +26,19 @@ interface SidebarFolderNodesProps {
   onDeleteRequest: (collectionId: string, requestId: string) => void;
   onRenameRequest?: (collectionId: string, requestId: string, newName: string) => void;
   onCopyCurlRequest?: (collectionId: string, req: HttpRequestSpec) => void;
+  onReorderRequest?: (collectionId: string, fromId: string, toId: string) => void;
+  onMoveRequestToFolder?: (collectionId: string, reqId: string, folderPath: string) => void;
+}
+
+const REQ_DND_MIME = "application/x-apiforge-req";
+
+function parseDragReq(dt: DataTransfer): { collectionId: string; requestId: string } | null {
+  try {
+    const raw = dt.getData(REQ_DND_MIME) || dt.getData("text/plain");
+    const parsed = JSON.parse(raw) as { collectionId?: string; requestId?: string };
+    if (parsed?.collectionId && parsed?.requestId) return { collectionId: parsed.collectionId, requestId: parsed.requestId };
+  } catch { /* ignore */ }
+  return null;
 }
 
 export function SidebarFolderNodes({
@@ -41,10 +54,13 @@ export function SidebarFolderNodes({
   onDeleteRequest,
   onRenameRequest,
   onCopyCurlRequest,
+  onReorderRequest,
+  onMoveRequestToFolder,
 }: SidebarFolderNodesProps) {
   const [menu, setMenu] = useState<{ req: HttpRequestSpec; x: number; y: number } | null>(null);
   const [renamingId, setRenamingId] = useState<string | null>(null);
   const [draftName, setDraftName] = useState("");
+  const [dropTargetId, setDropTargetId] = useState<string | null>(null);
 
   useEffect(() => {
     if (!menu) return;
@@ -74,8 +90,23 @@ export function SidebarFolderNodes({
               type="button"
               aria-expanded={!isCollapsed}
               onClick={() => onToggleFolder(folder.id)}
+              onDragOver={(e) => {
+                if (!onMoveRequestToFolder) return;
+                e.preventDefault();
+                e.dataTransfer.dropEffect = "move";
+                setDropTargetId(`folder:${folder.id}`);
+              }}
+              onDragLeave={() => setDropTargetId((cur) => (cur === `folder:${folder.id}` ? null : cur))}
+              onDrop={(e) => {
+                e.preventDefault();
+                setDropTargetId(null);
+                const d = parseDragReq(e.dataTransfer);
+                if (d && d.collectionId === collectionId) onMoveRequestToFolder?.(collectionId, d.requestId, folder.id);
+              }}
               style={{ paddingInlineStart: `${depth * 10 + 6}px` }}
-              className="w-full py-1 pe-2 flex items-center gap-1.5 text-xs text-slate-300 hover:bg-slate-800/60 rounded-md cursor-pointer"
+              className={`w-full py-1 pe-2 flex items-center gap-1.5 text-xs text-slate-300 hover:bg-slate-800/60 rounded-md cursor-pointer ${
+                dropTargetId === `folder:${folder.id}` ? "ring-1 ring-indigo-400 bg-indigo-950/60" : ""
+              }`}
             >
               {isCollapsed ? (
                 <ChevronRight className="w-3 h-3 text-slate-500 shrink-0" />
@@ -104,6 +135,8 @@ export function SidebarFolderNodes({
                 onDeleteRequest={onDeleteRequest}
                 onRenameRequest={onRenameRequest}
                 onCopyCurlRequest={onCopyCurlRequest}
+                onReorderRequest={onReorderRequest}
+                onMoveRequestToFolder={onMoveRequestToFolder}
               />
             )}
           </div>
@@ -117,6 +150,26 @@ export function SidebarFolderNodes({
         return (
           <div
             key={req.id}
+            draggable={Boolean(onReorderRequest || onMoveRequestToFolder) && !isRenaming}
+            onDragStart={(e) => {
+              const payload = JSON.stringify({ collectionId, requestId: req.id });
+              e.dataTransfer.effectAllowed = "move";
+              e.dataTransfer.setData(REQ_DND_MIME, payload);
+              e.dataTransfer.setData("text/plain", payload);
+            }}
+            onDragOver={(e) => {
+              if (!onReorderRequest) return;
+              e.preventDefault();
+              e.dataTransfer.dropEffect = "move";
+              setDropTargetId(`req:${req.id}`);
+            }}
+            onDragLeave={() => setDropTargetId((cur) => (cur === `req:${req.id}` ? null : cur))}
+            onDrop={(e) => {
+              e.preventDefault();
+              setDropTargetId(null);
+              const d = parseDragReq(e.dataTransfer);
+              if (d && d.collectionId === collectionId && d.requestId !== req.id) onReorderRequest?.(collectionId, d.requestId, req.id);
+            }}
             style={{ paddingInlineStart: `${depth * 10}px` }}
             onContextMenu={(e) => {
               e.preventDefault();
@@ -124,6 +177,8 @@ export function SidebarFolderNodes({
               setMenu({ req, x: Math.min(e.clientX, window.innerWidth - 170), y: Math.min(e.clientY, window.innerHeight - 170) });
             }}
             className={`group/row flex items-center gap-1 rounded-md border transition-colors ${
+              dropTargetId === `req:${req.id}` ? "border-t-2 border-t-indigo-400" : ""
+            } ${
               active
                 ? "bg-indigo-950 text-indigo-300 border-indigo-500/40"
                 : "text-slate-300 hover:bg-slate-800/70 border-transparent"

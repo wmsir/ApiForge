@@ -10,6 +10,7 @@ use crate::models_proxy::ProxyRulesBundle;
 use crate::net::proxy_breakpoint::BreakpointManager;
 use crate::net::proxy_ca::ProxyCaManager;
 use crate::net::proxy_ca_install::build_upstream_proxy_client;
+use crate::net::proxy_dns_hosts::DnsHostManager;
 use crate::net::proxy_http::{is_host_excluded, validate_connect_target, ParsedHttpRequest};
 use crate::net::proxy_script::ProxyScriptManager;
 use crate::net::redact::{now_ms, redact_header_value, sanitize_header_name, sanitize_header_value};
@@ -31,11 +32,17 @@ pub(crate) struct ProxyContext {
     pub scripts: Arc<ProxyScriptManager>,
     pub client_certs: Arc<RwLock<Vec<ClientCertConfig>>>,
     pub socks_auth: Arc<RwLock<crate::net::proxy_socks::SocksAuthConfig>>,
+    pub dns_hosts: Arc<DnsHostManager>,
     pub mitm_enabled: bool,
     pub callback: Arc<dyn Fn(ProxyTrafficEntry) + Send + Sync>,
 }
 
 impl ProxyContext {
+    pub fn resolve_dns_dial_target(&self, host: &str, port: u16) -> Option<String> {
+        let p = self.dns_hosts.resolve_override(host, port);
+        let ip = p.resolved_ip?;
+        Some(if ip.contains(':') { format!("[{ip}]:{}", p.resolved_port) } else { format!("{ip}:{}", p.resolved_port) })
+    }
     pub fn is_excluded(&self, host: &str) -> bool {
         self.exclude_hosts.read().map(|p| is_host_excluded(host, &p)).unwrap_or(false)
     }
@@ -57,8 +64,20 @@ impl ProxyContext {
         let up = self.snapshot_rules().upstream_proxy;
         if !up.enabled {
             if let Ok(parsed) = url::Url::parse(target_url) {
-                if parsed.scheme().eq_ignore_ascii_case("https") {
-                    if let Some(host) = parsed.host_str() {
+                if let Some(host) = parsed.host_str() {
+                    let port = parsed.port_or_known_default().unwrap_or(80);
+                    let dns = self.dns_hosts.resolve_override(host, port);
+                    if let Some(ip) = dns.resolved_ip.as_deref().and_then(|s| s.parse::<std::net::IpAddr>().ok()) {
+                        if let Ok(c) = reqwest::Client::builder()
+                            .no_proxy()
+                            .timeout(Duration::from_secs(60))
+                            .resolve(host, std::net::SocketAddr::new(ip, dns.resolved_port))
+                            .build()
+                        {
+                            return c;
+                        }
+                    }
+                    if parsed.scheme().eq_ignore_ascii_case("https") {
                         let matched = self.client_certs.read().ok()
                             .and_then(|certs| match_client_cert(&certs, host, parsed.port_or_known_default()).cloned());
                         if let Some(cert) = matched {
@@ -130,7 +149,7 @@ pub(crate) async fn handle_connect_tunnel(
     process_name: String,
     ctx: Arc<ProxyContext>,
 ) {
-    let Some((host, _port)) = validate_connect_target(&req.target) else {
+    let Some((host, port)) = validate_connect_target(&req.target) else {
         write_simple_response(&mut stream, 400, "Bad Request", "Invalid CONNECT host:port target.").await;
         return;
     };
@@ -140,7 +159,8 @@ pub(crate) async fn handle_connect_tunnel(
     }).filter(|h| !h.key.is_empty()).collect();
 
     let started = Instant::now();
-    let connect_res = tokio::time::timeout(CONNECT_TIMEOUT, TcpStream::connect(&req.target)).await;
+    let dial_target = ctx.resolve_dns_dial_target(&host, port).unwrap_or_else(|| req.target.clone());
+    let connect_res = tokio::time::timeout(CONNECT_TIMEOUT, TcpStream::connect(&dial_target)).await;
     let mut upstream = match connect_res {
         Ok(Ok(sock)) => sock,
         Ok(Err(err)) => {

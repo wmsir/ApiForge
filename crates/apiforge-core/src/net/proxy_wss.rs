@@ -228,6 +228,7 @@ mod tests {
             ca: Arc::new(ProxyCaManager::new(Some(tmp.path().to_path_buf()))),
             breakpoints: Arc::new(BreakpointManager::default()), scripts: Arc::new(ProxyScriptManager::default()),
             client_certs: Arc::new(RwLock::new(Vec::new())), socks_auth: Arc::new(RwLock::new(Default::default())),
+            dns_hosts: Arc::new(Default::default()),
             mitm_enabled: false, callback: Arc::new(|_| {}),
         });
         let (mut client, mut proxy_side) = tokio::io::duplex(8192);
