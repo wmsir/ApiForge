@@ -12,7 +12,10 @@ import type {
   HttpResponseData,
 } from "../types/api";
 import type { WorkspacePlugin } from "../types/v030";
+import type { FolderConfig } from "../types/v100";
 import { runPostResponseScriptAsync, runPreRequestScriptAsync } from "../utils/asyncScriptRunner";
+import { splitRequestPath } from "../utils/folderTree";
+import { loadFolderConfigsMap } from "../utils/tabPersistence";
 import { mergeGlobalsWithProfileVars, redactSecrets } from "../utils/interpolation";
 import {
   canAutoRefreshOn401,
@@ -86,8 +89,25 @@ export function useHttpExecution(p: HttpExecutionParams) {
     p.setTabResult(targetTabId, p.response, null);
 
     const startedAt = Date.now();
+    const activeCol = p.collections.find((c) => c.id === p.activeCollectionId) ?? null;
+    const folderSegs = splitRequestPath(req.name).folders;
+    const folderChain: FolderConfig[] = [];
+    const mergedFolderMap = activeCol ? { ...loadFolderConfigsMap(activeCol.id), ...(activeCol.folderConfigs ?? {}) } : {};
+    if (folderSegs.length > 0) {
+      let acc = "";
+      for (const seg of folderSegs) {
+        acc = acc ? `${acc}/${seg}` : seg;
+        const cfg = mergedFolderMap[acc] ?? mergedFolderMap[acc.replace(/\//g, " / ")];
+        if (cfg) folderChain.push(cfg);
+      }
+    }
+    const mergedPreScript = [...folderChain.map((f) => f.preRequestScript?.trim() || ""), req.preRequestScript?.trim() || ""].filter(Boolean).join("\n");
+    const mergedPostScript = [...folderChain.map((f) => f.postResponseScript?.trim() || ""), req.postResponseScript?.trim() || ""].filter(Boolean).join("\n");
+    const inheritedHeaders = [...(activeCol?.headers ?? []), ...folderChain.flatMap((f) => f.headers ?? [])];
+    const inheritedAuth = [...folderChain].reverse().find((f) => f.auth && f.auth.type !== "inherit" && f.auth.type !== "none")?.auth ?? activeCol?.auth ?? null;
+
     const preOutcome = await runPreRequestScriptAsync(
-      req.preRequestScript ?? "",
+      mergedPreScript,
       req,
       p.profileEnvVars,
       p.globalVars
@@ -156,12 +176,11 @@ export function useHttpExecution(p: HttpExecutionParams) {
       for (const msg of pluginBefore.logs) pluginPreLogs.push({ level: "info", phase: "pre", message: msg });
       for (const msg of pluginBefore.errors) pluginPreLogs.push({ level: "error", phase: "pre", message: msg });
 
-      const activeCol = p.collections.find((c) => c.id === p.activeCollectionId) ?? null;
       let res = await api.sendHttpRequest(
         effectiveReq,
         mergedEnvVars,
-        activeCol?.auth ?? null,
-        activeCol?.headers ?? null,
+        inheritedAuth,
+        inheritedHeaders.length > 0 ? inheritedHeaders : null,
         requestId
       );
       if (sendSeqRef.current[targetTabId] !== seq) return;
@@ -174,8 +193,8 @@ export function useHttpExecution(p: HttpExecutionParams) {
           res = await api.sendHttpRequest(
             effectiveReq,
             mergedEnvVars,
-            activeCol?.auth ?? null,
-            activeCol?.headers ?? null,
+            inheritedAuth,
+            inheritedHeaders.length > 0 ? inheritedHeaders : null,
             `${requestId}-retry`
           );
           if (sendSeqRef.current[targetTabId] !== seq) return;
@@ -189,7 +208,7 @@ export function useHttpExecution(p: HttpExecutionParams) {
       for (const msg of pluginAfter.errors) pluginPreLogs.push({ level: "error", phase: "post", message: msg });
 
       const postOutcome = await runPostResponseScriptAsync(
-        req.postResponseScript ?? "",
+        mergedPostScript,
         effectiveReq,
         res,
         updatedProfile,
@@ -206,6 +225,7 @@ export function useHttpExecution(p: HttpExecutionParams) {
         scriptTests: postOutcome.tests,
         scriptLogs: allLogs,
         pluginWidgets,
+        visualizer: postOutcome.visualizer ?? null,
       };
       p.setTabResult(targetTabId, enriched, null);
       p.onConsoleLog({

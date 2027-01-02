@@ -5,11 +5,12 @@ import * as api from "../../services/tauriBridge";
 import { lanShareStart, lanShareStatus, lanShareStop } from "../../services/v030Bridge";
 import type { CollectionFile, ExportFormat, ExportSpecResult } from "../../types/api";
 import type { LanShareStatus } from "../../types/v030";
+import { exportCollectionToBrunoBundle } from "../../utils/brunoFormat";
 import { generateInteractiveHtmlDoc } from "../../utils/htmlDocExport";
 import { generateCollectionSdk } from "../../utils/sdkGenerator";
 import { SpecDiffView } from "./SpecDiffView";
 
-type ExtendedExportFormat = ExportFormat | "html_doc" | "sdk_ts" | "sdk_py" | "sdk_go";
+type ExtendedExportFormat = ExportFormat | "html_doc" | "bruno" | "sdk_ts" | "sdk_py" | "sdk_go";
 
 interface ExportModalProps {
   dict: I18nDict;
@@ -84,6 +85,14 @@ export function ExportModal({
       setLoading(false);
       return;
     }
+    if (format === "bruno") {
+      if (selectedCol) {
+        const stem = selectedCol.name.toLowerCase().replace(/[^a-z0-9]+/g, "-") || "collection";
+        setResult({ format: "markdown", suggestedFilename: `${stem}.bru`, mimeType: "text/plain", content: exportCollectionToBrunoBundle(selectedCol, maskSecrets) });
+      }
+      setLoading(false);
+      return;
+    }
     if (format === "sdk_ts" || format === "sdk_py" || format === "sdk_go") {
       if (selectedCol) {
         const lang = format === "sdk_ts" ? "typescript" : format === "sdk_py" ? "python" : "go";
@@ -140,6 +149,7 @@ export function ExportModal({
     { id: "postman_v21", label: dict.exportFormatPostman },
     { id: "open_api30", label: dict.exportFormatOpenApi },
     { id: "http_file", label: dict.exportFormatHttpFile },
+    { id: "bruno", label: "Bruno .bru" },
     { id: "sdk_ts", label: "TS SDK" },
     { id: "sdk_py", label: "Python SDK" },
     { id: "sdk_go", label: "Go SDK" },

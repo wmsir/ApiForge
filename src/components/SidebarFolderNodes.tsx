@@ -1,4 +1,4 @@
-import { Check, ChevronDown, ChevronRight, Copy, Folder, FolderOpen, Pencil, Terminal, Trash2 } from "lucide-react";
+import { Check, ChevronDown, ChevronRight, Copy, Folder, FolderOpen, Pencil, SlidersHorizontal, Terminal, Trash2 } from "lucide-react";
 import { useEffect, useState } from "react";
 import type { I18nDict } from "../i18n";
 import type { EndpointStatusTag, HttpRequestSpec } from "../types/api";
@@ -28,6 +28,7 @@ interface SidebarFolderNodesProps {
   onCopyCurlRequest?: (collectionId: string, req: HttpRequestSpec) => void;
   onReorderRequest?: (collectionId: string, fromId: string, toId: string) => void;
   onMoveRequestToFolder?: (collectionId: string, reqId: string, folderPath: string) => void;
+  onOpenFolderSettings?: (collectionId: string, folderPath: string) => void;
 }
 
 const REQ_DND_MIME = "application/x-apiforge-req";
@@ -56,6 +57,7 @@ export function SidebarFolderNodes({
   onCopyCurlRequest,
   onReorderRequest,
   onMoveRequestToFolder,
+  onOpenFolderSettings,
 }: SidebarFolderNodesProps) {
   const [menu, setMenu] = useState<{ req: HttpRequestSpec; x: number; y: number } | null>(null);
   const [renamingId, setRenamingId] = useState<string | null>(null);
@@ -86,6 +88,7 @@ export function SidebarFolderNodes({
         const total = countTreeRequests(folder);
         return (
           <div key={folder.id} className="space-y-0.5">
+            <div className="group/fld flex items-center gap-0.5">
             <button
               type="button"
               aria-expanded={!isCollapsed}
@@ -104,23 +107,26 @@ export function SidebarFolderNodes({
                 if (d && d.collectionId === collectionId) onMoveRequestToFolder?.(collectionId, d.requestId, folder.id);
               }}
               style={{ paddingInlineStart: `${depth * 10 + 6}px` }}
-              className={`w-full py-1 pe-2 flex items-center gap-1.5 text-xs text-slate-300 hover:bg-slate-800/60 rounded-md cursor-pointer ${
+              className={`flex-1 min-w-0 py-1 pe-1 flex items-center gap-1.5 text-xs text-slate-300 hover:bg-slate-800/60 rounded-md cursor-pointer ${
                 dropTargetId === `folder:${folder.id}` ? "ring-1 ring-indigo-400 bg-indigo-950/60" : ""
               }`}
             >
-              {isCollapsed ? (
-                <ChevronRight className="w-3 h-3 text-slate-500 shrink-0" />
-              ) : (
-                <ChevronDown className="w-3 h-3 text-slate-500 shrink-0" />
-              )}
-              {isCollapsed ? (
-                <Folder className="w-3.5 h-3.5 text-amber-400/80 shrink-0" />
-              ) : (
-                <FolderOpen className="w-3.5 h-3.5 text-amber-400 shrink-0" />
-              )}
+              {isCollapsed ? <ChevronRight className="w-3 h-3 text-slate-500 shrink-0" /> : <ChevronDown className="w-3 h-3 text-slate-500 shrink-0" />}
+              {isCollapsed ? <Folder className="w-3.5 h-3.5 text-amber-400/80 shrink-0" /> : <FolderOpen className="w-3.5 h-3.5 text-amber-400 shrink-0" />}
               <span className="truncate flex-1 text-start font-medium">{folder.name}</span>
               <span className="text-[10px] font-mono text-slate-500">{total}</span>
             </button>
+            {onOpenFolderSettings && (
+              <button
+                type="button"
+                onClick={(e) => { e.stopPropagation(); onOpenFolderSettings(collectionId, folder.id); }}
+                title={(dict as Record<string, string>).folderSettingsTitle || "Folder Settings"}
+                className="p-1 rounded text-slate-500 hover:text-indigo-400 opacity-0 group-hover/fld:opacity-100 focus-within:opacity-100 cursor-pointer shrink-0"
+              >
+                <SlidersHorizontal className="w-3 h-3" />
+              </button>
+            )}
+            </div>
             {!isCollapsed && (
               <SidebarFolderNodes
                 dict={dict}
@@ -137,6 +143,7 @@ export function SidebarFolderNodes({
                 onCopyCurlRequest={onCopyCurlRequest}
                 onReorderRequest={onReorderRequest}
                 onMoveRequestToFolder={onMoveRequestToFolder}
+                onOpenFolderSettings={onOpenFolderSettings}
               />
             )}
           </div>

@@ -5,6 +5,7 @@ import { extractErrorMessage, sendHttpRequest } from "../../services/tauriBridge
 import { wsdlParseCollection } from "../../services/v060Bridge";
 import type { CollectionFile } from "../../types/api";
 import type { WsdlParseResult } from "../../types/v060";
+import { isBrunoText, parseBrunoToCollection } from "../../utils/brunoFormat";
 import { SpecAutoSyncCard } from "./SpecAutoSyncCard";
 
 interface ImportModalProps {
@@ -144,7 +145,7 @@ export function ImportModal({ dict, initialContent = "", activeCollection = null
           </div>
         ) : (
         <div className="p-4 space-y-3">
-          <input ref={fileInputRef} type="file" accept=".json,.yaml,.yml,.har,.http,.rest,.wsdl,.xml,.txt" onChange={(e) => { const file = e.target.files?.[0]; void handleFileChange(file); e.target.value = ""; }} className="hidden" />
+          <input ref={fileInputRef} type="file" accept=".json,.yaml,.yml,.har,.http,.rest,.wsdl,.xml,.bru,.txt" onChange={(e) => { const file = e.target.files?.[0]; void handleFileChange(file); e.target.value = ""; }} className="hidden" />
           <div className="flex items-center gap-2">
             <div className="flex-1 flex items-center gap-2 px-2.5 h-8 rounded-md border border-slate-700 bg-slate-950 focus-within:border-indigo-500">
               <Globe className="w-3.5 h-3.5 text-indigo-400 shrink-0" />
@@ -192,7 +193,15 @@ export function ImportModal({ dict, initialContent = "", activeCollection = null
               {mode === "standard" ? (
                 <>
                   <button type="button" disabled={busy || !raw.trim()} onClick={() => void run(() => onImportCurl(raw))} className="px-3 py-1.5 text-xs rounded-md border border-indigo-500/50 bg-indigo-950 text-indigo-300 font-semibold disabled:opacity-40 cursor-pointer">{dict.importAsCurl}</button>
-                  <button type="button" disabled={busy || !raw.trim()} onClick={() => void run(() => onImportSpec(raw))} className="px-3.5 py-1.5 text-xs rounded-md bg-indigo-500 hover:bg-indigo-600 text-white font-semibold disabled:opacity-40 cursor-pointer">{dict.importAsSpec}</button>
+                  <button type="button" disabled={busy || !raw.trim()} onClick={() => void run(async () => {
+                    if (isBrunoText(raw)) {
+                      const col = parseBrunoToCollection(raw);
+                      if (onMergedCollection) { await onMergedCollection(col); return; }
+                      await onImportSpec(JSON.stringify(col));
+                      return;
+                    }
+                    await onImportSpec(raw);
+                  })} className="px-3.5 py-1.5 text-xs rounded-md bg-indigo-500 hover:bg-indigo-600 text-white font-semibold disabled:opacity-40 cursor-pointer">{dict.importAsSpec}</button>
                 </>
               ) : (
                 <>

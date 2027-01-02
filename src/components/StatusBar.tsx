@@ -47,7 +47,7 @@ export function StatusBar({
   proxyCapturedCount,
   onOpenProxy,
   onNotify,
-  appVersion = "0.9.0",
+  appVersion = "1.0.0",
 }: StatusBarProps) {
   return (
     <footer className="h-7 shrink-0 border-t border-slate-800 bg-slate-900 px-2.5 flex items-center justify-between gap-2 text-[11px] text-slate-400 select-none">

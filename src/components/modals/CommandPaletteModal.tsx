@@ -57,7 +57,10 @@ interface CommandPaletteModalProps {
   onAction: (
     action:
       | "new_tab"
+      | "reopen_tab"
       | "new_request"
+      | "global_find"
+      | "tls_inspect"
       | "import"
       | "env_modal"
       | "cookie_jar"
@@ -141,6 +144,9 @@ export function CommandPaletteModal({
     }
 
     const actionItems: PaletteItem[] = [
+      { id: "act-global-find", kind: dict.commandKindAction, title: (dict as Record<string, string>).globalFindTitle || "Global Find & Replace", subtitle: "Ctrl/⌘ + Shift + F", icon: <Search className="w-3.5 h-3.5 text-indigo-400" />, run: () => onAction("global_find") },
+      { id: "act-reopen-tab", kind: dict.commandKindAction, title: (dict as Record<string, string>).tabReopenClosed || "Reopen Closed Tab", subtitle: "Ctrl/⌘ + Shift + T", icon: <Clock className="w-3.5 h-3.5 text-emerald-400" />, run: () => onAction("reopen_tab") },
+      { id: "act-tls-inspect", kind: dict.commandKindAction, title: (dict as Record<string, string>).tlsInspectTitle || "Inspect TLS Certificate", subtitle: "SSL/TLS Chain · SAN · Expiry", icon: <Globe className="w-3.5 h-3.5 text-emerald-400" />, run: () => onAction("tls_inspect") },
       { id: "act-new-tab", kind: dict.commandKindAction, title: dict.newTab, subtitle: "Ctrl/⌘ + T", icon: <Globe className="w-3.5 h-3.5 text-indigo-400" />, run: () => onAction("new_tab") },
       { id: "act-new-req", kind: dict.commandKindAction, title: dict.newRequest, subtitle: "Ctrl/⌘ + N", icon: <Globe className="w-3.5 h-3.5 text-indigo-400" />, run: () => onAction("new_request") },
       { id: "act-toolkit", kind: dict.commandKindAction, title: dict.devToolsTitle, subtitle: "JWT / JSON → Types / Base64 / URL", icon: <Wrench className="w-3.5 h-3.5 text-amber-400" />, run: () => onAction("toolkit") },

@@ -30,6 +30,8 @@ interface AppWorkspaceAreaProps {
   onOpenEnvModal: () => void;
   onOpenImport: () => void;
   onOpenCollectionSettings: (col: CollectionFile) => void;
+  onOpenFolderSettings?: (colId: string, folderPath: string) => void;
+  onInspectTls?: (url: string) => void;
   onOpenExport: (colId: string) => void;
   onRequestDeleteRequest: (colId: string, reqId: string) => void;
   onRequestTrashCollection: (col: CollectionFile) => void;
@@ -90,6 +92,7 @@ export function AppWorkspaceArea(p: AppWorkspaceAreaProps) {
           onRequestTrashCollection={(col) => { p.onCloseMobileSidebar(); p.onRequestTrashCollection(col); }}
           onReorderRequest={(cid, fromId, toId) => void wb.reorderRequestInCollection(cid, fromId, toId)}
           onMoveRequestToFolder={(cid, reqId, folder) => void wb.moveRequestToFolderInCollection(cid, reqId, folder)}
+          onOpenFolderSettings={p.onOpenFolderSettings}
           onChooseWorkspace={() => void wb.chooseWorkspace()}
           onOpenImport={() => { p.onCloseMobileSidebar(); p.onOpenImport(); }}
           onSelectHistory={(h) => { wb.openRequestTab(wb.activeCollectionId, h.request, false); wb.setMode("http"); p.onCloseMobileSidebar(); }}
@@ -120,6 +123,7 @@ export function AppWorkspaceArea(p: AppWorkspaceAreaProps) {
             onOpenEnvModal={p.onOpenEnvModal}
             onInspectJwt={p.onInspectJwt}
             onOpenTypeGen={p.onOpenTypeGen}
+            onInspectTls={p.onInspectTls}
             onCopyCurl={p.onCopyCurl}
             onSaveEnvVar={p.onSaveEnvVar}
             onUnlockPro={p.onUnlockPro}

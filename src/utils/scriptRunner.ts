@@ -5,6 +5,7 @@ import type {
   ScriptLogEntry,
   ScriptTestResult,
 } from "../types/api";
+import type { VisualizerSpec } from "../types/v100";
 import { interpolateTemplate, redactSecrets } from "./interpolation";
 import { createExpect } from "./scriptExpect";
 
@@ -17,6 +18,7 @@ export interface ScriptExecutionOutcome {
   tests: ScriptTestResult[];
   error: string | null;
   nextRequest?: string | null;
+  visualizer?: VisualizerSpec | null;
 }
 
 function makeVarStore(
@@ -115,6 +117,7 @@ export function runRequestScript(params: {
   const globalUpdates: { key: string; value: string | null }[] = [];
   const logs: ScriptLogEntry[] = [];
   const tests: ScriptTestResult[] = [];
+  let visualizer: VisualizerSpec | null | undefined;
   const allSecrets = [...params.globalVars, ...params.envVars];
 
   if (!params.script.trim()) {
@@ -243,6 +246,12 @@ export function runRequestScript(params: {
       query: queryApi,
     },
     response: responseApi,
+    visualizer: {
+      set: (template: string, data?: Record<string, unknown>) => {
+        visualizer = { template: String(template ?? ""), data: data && typeof data === "object" ? data : {} };
+      },
+      clear: () => { visualizer = null; },
+    },
     expect: createExpect,
     test: (name: string, fn: () => void) => {
       try {
@@ -266,5 +275,5 @@ export function runRequestScript(params: {
     pushLog("error", [`[${params.phase}-script error]`, error]);
   }
 
-  return { request: clonedReq, envUpdates, globalUpdates, logs, tests, error };
+  return { request: clonedReq, envUpdates, globalUpdates, logs, tests, error, ...(visualizer !== undefined ? { visualizer } : {}) };
 }

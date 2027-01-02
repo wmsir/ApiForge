@@ -19,8 +19,10 @@ export interface AppBindingsParams {
   saveActiveRequest: () => Promise<void>;
   createRequest: (collectionId: string) => Promise<void>;
   newTab: () => void;
+  reopenClosedTab?: () => void;
   closeActiveTab: () => void;
   focusSidebarSearch: () => void;
+  openGlobalFind?: () => void;
   openCommandPalette: () => void;
   openShortcuts: () => void;
   openDevTools: () => void;
@@ -89,6 +91,12 @@ export function useAppBindings(params: AppBindingsParams): void {
       } else if (e.shiftKey && lower === "p") {
         e.preventDefault();
         cur.openCommandPalette();
+      } else if (e.shiftKey && lower === "f" && cur.openGlobalFind) {
+        e.preventDefault();
+        cur.openGlobalFind();
+      } else if (e.shiftKey && lower === "t" && cur.reopenClosedTab) {
+        e.preventDefault();
+        cur.reopenClosedTab();
       } else if (e.shiftKey && lower === "d") {
         e.preventDefault();
         cur.openDevTools();

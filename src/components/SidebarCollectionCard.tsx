@@ -36,6 +36,7 @@ interface SidebarCollectionCardProps {
   onRequestTrashCollection: (collection: CollectionFile) => void;
   onReorderRequest?: (collectionId: string, fromId: string, toId: string) => void;
   onMoveRequestToFolder?: (collectionId: string, reqId: string, folderPath: string) => void;
+  onOpenFolderSettings?: (collectionId: string, folderPath: string) => void;
 }
 
 export function SidebarCollectionCard({
@@ -59,6 +60,7 @@ export function SidebarCollectionCard({
   onRequestTrashCollection,
   onReorderRequest,
   onMoveRequestToFolder,
+  onOpenFolderSettings,
 }: SidebarCollectionCardProps) {
   const [renaming, setRenaming] = useState(false);
   const [draftName, setDraftName] = useState(collection.name);
@@ -259,6 +261,7 @@ export function SidebarCollectionCard({
             onCopyCurlRequest={onCopyCurlRequest}
             onReorderRequest={onReorderRequest}
             onMoveRequestToFolder={onMoveRequestToFolder}
+            onOpenFolderSettings={onOpenFolderSettings}
           />
         </div>
       )}

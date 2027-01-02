@@ -17,6 +17,7 @@ use crate::net::mock_server::MockService;
 use crate::net::oauth2_pkce::OAuth2PkceManager;
 use crate::net::proxy::ProxyService;
 use crate::net::proxy_dns_hosts::DnsHostManager;
+use crate::net::proxy_map_rules::ProxyMapManager;
 use crate::net::runner::CollectionRunner;
 use crate::net::socket_client::SocketManager;
 use crate::net::socketio_client::SocketIoManager;
@@ -177,6 +178,7 @@ pub struct AppState {
     pub interactive_docs: InteractiveDocsService,
     pub lan_companion: LanCompanionService,
     pub dns_hosts: Arc<DnsHostManager>,
+    pub map_rules: Arc<ProxyMapManager>,
     pub tun_route_guard: Arc<TunRouteGuard>,
 }
 
@@ -199,6 +201,7 @@ impl AppState {
         }
         let proxy = ProxyService::new(config_dir.clone());
         let dns_hosts = proxy.dns_hosts();
+        let map_rules = proxy.map_rules();
         let snap = settings.get();
         proxy.set_exclude_hosts(snap.proxy_exclude_hosts);
         proxy.set_client_certs(snap.client_certs);
@@ -232,6 +235,7 @@ impl AppState {
             interactive_docs: InteractiveDocsService::default(),
             lan_companion: LanCompanionService::default(),
             dns_hosts,
+            map_rules,
             tun_route_guard: Arc::new(TunRouteGuard::default()),
         }
     }

@@ -1,10 +1,16 @@
 import { useVirtualizer } from "@tanstack/react-virtual";
-import { ChevronDown, ChevronRight, Folder, List, Star } from "lucide-react";
+import { ChevronDown, ChevronRight, Folder, List, Star, StickyNote } from "lucide-react";
 import { useMemo, useRef, useState } from "react";
 import type { I18nDict, Locale } from "../../i18n";
 import type { ProxyTrafficEntry } from "../../types/api";
 import type { ProxyContextAction } from "../../types/v090";
+import type { ProxyFilterPreset, ProxyHighlightColor, ProxyHighlightRule } from "../../types/v100";
 import { formatMs, methodBadgeClass, statusBadgeClass } from "../../utils/format";
+import {
+  deleteFilterPreset, loadFilterPresets, loadHighlightRules, loadProxyNotes,
+  matchProxyHighlight, saveFilterPreset, saveHighlightRules, saveProxyNote,
+} from "../../utils/proxyHighlightPresets";
+import { ProxyHighlightNotesBar } from "./ProxyHighlightNotesBar";
 import { ProxyTrafficContextMenu } from "./ProxyTrafficContextMenu";
 import {
   extractEntryHost, filterProxyEntriesAdvanced, ProxyWaterfallAndFocusBar,
@@ -26,9 +32,18 @@ const METHODS = ["ALL", "GET", "POST", "PUT", "DELETE", "CONNECT"] as const;
 const STATUS_GROUPS = ["ALL", "2xx", "3xx", "4xx", "5xx"] as const;
 const TYPES = ["ALL", "JSON", "HTML", "JS", "OTHER"] as const;
 
+const HL_ROW_CLS: Record<ProxyHighlightColor, string> = {
+  rose: "border-s-2 border-s-rose-400 bg-rose-950/25",
+  amber: "border-s-2 border-s-amber-400 bg-amber-950/25",
+  emerald: "border-s-2 border-s-emerald-400 bg-emerald-950/25",
+  sky: "border-s-2 border-s-sky-400 bg-sky-950/25",
+  violet: "border-s-2 border-s-violet-400 bg-violet-950/25",
+  indigo: "border-s-2 border-s-indigo-400 bg-indigo-950/25",
+};
+
 function tagStyle(tag: string): string {
   if (tag === "blocked") return "bg-rose-950 text-rose-300 border-rose-500/40";
-  if (tag === "rewritten") return "bg-indigo-950 text-indigo-300 border-indigo-500/40";
+  if (tag === "rewritten" || tag === "map-local" || tag === "map-remote") return "bg-indigo-950 text-indigo-300 border-indigo-500/40";
   if (tag === "mirrored" || tag === "reverse-proxy") return "bg-emerald-950 text-emerald-300 border-emerald-500/40";
   if (tag === "breakpoint" || tag === "throttled") return "bg-amber-950 text-amber-300 border-amber-500/40";
   return "bg-slate-800 text-slate-300 border-slate-700";
@@ -61,6 +76,10 @@ export function ProxyTrafficList({
   const [focusedHosts, setFocusedHosts] = useState<string[]>([]);
   const [bodyQuery, setBodyQuery] = useState("");
   const [highlight, setHighlight] = useState<ProxyHighlightFilter>({ onlyErrors: false, onlySlow: false, onlyLarge: false });
+  const [hlRules, setHlRules] = useState<ProxyHighlightRule[]>(() => loadHighlightRules());
+  const [presets, setPresets] = useState<ProxyFilterPreset[]>(() => loadFilterPresets());
+  const [activePresetId, setActivePresetId] = useState<string | null>(null);
+  const [notes, setNotes] = useState<Record<string, string>>(() => loadProxyNotes());
 
   const processOptions = useMemo(() => {
     const set = new Set<string>();
@@ -111,6 +130,8 @@ export function ProxyTrafficList({
   const renderRow = (entry: ProxyTrafficEntry, style?: React.CSSProperties) => {
     const isSelected = selectedId === entry.id;
     const starred = bookmarks.has(entry.id);
+    const hl = matchProxyHighlight(entry, hlRules);
+    const note = notes[entry.id];
     return (
       <div
         key={entry.id}
@@ -125,7 +146,7 @@ export function ProxyTrafficList({
         className={`h-9 px-2 rounded-md flex items-center gap-1.5 text-xs cursor-pointer ${
           isSelected
             ? "bg-indigo-950 text-indigo-200 border border-indigo-500/40"
-            : "hover:bg-slate-800/70 text-slate-300 border border-transparent"
+            : `hover:bg-slate-800/70 text-slate-300 border border-transparent ${hl ? HL_ROW_CLS[hl.color] : ""}`
         }`}
       >
         <button
@@ -143,6 +164,7 @@ export function ProxyTrafficList({
           {entry.status}
         </span>
         <span className="font-mono truncate flex-1">{entry.url}</span>
+        {note && <span title={note} className="text-amber-400 shrink-0"><StickyNote className="w-3 h-3" /></span>}
         {entry.processName && (
           <span className="text-[9px] font-mono px-1 py-0.5 rounded bg-slate-900 border border-slate-700 text-sky-300 shrink-0 max-w-24 truncate">
             {entry.processName}
@@ -168,57 +190,23 @@ export function ProxyTrafficList({
       <div className="px-2 py-1.5 border-b border-slate-800 flex items-center gap-1.5 flex-wrap text-[11px]">
         <div className="flex items-center gap-0.5 bg-slate-950 p-0.5 rounded border border-slate-800">
           {METHODS.map((m) => (
-            <button
-              key={m}
-              type="button"
-              onClick={() => setMethodFilter(m)}
-              className={`px-1.5 py-0.5 rounded font-mono cursor-pointer ${
-                methodFilter === m ? "bg-indigo-500 text-white font-semibold" : "text-slate-400 hover:text-slate-200"
-              }`}
-            >
-              {m}
-            </button>
+            <button key={m} type="button" onClick={() => setMethodFilter(m)} className={`px-1.5 py-0.5 rounded font-mono cursor-pointer ${methodFilter === m ? "bg-indigo-500 text-white font-semibold" : "text-slate-400 hover:text-slate-200"}`}>{m}</button>
           ))}
         </div>
-        <select
-          value={statusFilter}
-          onChange={(e) => setStatusFilter(e.target.value as (typeof STATUS_GROUPS)[number])}
-          className="px-1.5 py-0.5 rounded border border-slate-800 bg-slate-950 text-slate-300 font-mono outline-none"
-        >
+        <select value={statusFilter} onChange={(e) => setStatusFilter(e.target.value as (typeof STATUS_GROUPS)[number])} className="px-1.5 py-0.5 rounded border border-slate-800 bg-slate-950 text-slate-300 font-mono outline-none">
           {STATUS_GROUPS.map((s) => <option key={s} value={s} className="bg-slate-900">{s}</option>)}
         </select>
-        <select
-          value={typeFilter}
-          onChange={(e) => setTypeFilter(e.target.value as (typeof TYPES)[number])}
-          className="px-1.5 py-0.5 rounded border border-slate-800 bg-slate-950 text-slate-300 font-mono outline-none"
-        >
+        <select value={typeFilter} onChange={(e) => setTypeFilter(e.target.value as (typeof TYPES)[number])} className="px-1.5 py-0.5 rounded border border-slate-800 bg-slate-950 text-slate-300 font-mono outline-none">
           {TYPES.map((t) => <option key={t} value={t} className="bg-slate-900">{t}</option>)}
         </select>
         {processOptions.length > 0 && (
-          <select
-            value={processFilter}
-            onChange={(e) => setProcessFilter(e.target.value)}
-            className="px-1.5 py-0.5 rounded border border-slate-800 bg-slate-950 text-sky-300 font-mono outline-none max-w-28"
-          >
+          <select value={processFilter} onChange={(e) => setProcessFilter(e.target.value)} className="px-1.5 py-0.5 rounded border border-slate-800 bg-slate-950 text-sky-300 font-mono outline-none max-w-28">
             <option value="ALL" className="bg-slate-900">App: ALL</option>
             {processOptions.map((p) => <option key={p} value={p} className="bg-slate-900">{p}</option>)}
           </select>
         )}
-        <button
-          type="button"
-          onClick={() => setOnlyBookmarked((v) => !v)}
-          className={`px-1.5 py-0.5 rounded border inline-flex items-center gap-1 cursor-pointer ${
-            onlyBookmarked ? "border-amber-500/50 bg-amber-950/60 text-amber-300" : "border-slate-800 bg-slate-950 text-slate-400"
-          }`}
-        >
-          <Star className="w-3 h-3" /><span>{bookmarks.size}</span>
-        </button>
-        <button
-          type="button"
-          onClick={() => setViewMode((v) => (v === "flat" ? "tree" : "flat"))}
-          title={dict.proxyDomainTree}
-          className="ms-auto px-1.5 py-0.5 rounded border border-slate-800 bg-slate-950 text-slate-300 hover:border-indigo-500/60 inline-flex items-center gap-1 cursor-pointer"
-        >
+        <button type="button" onClick={() => setOnlyBookmarked((v) => !v)} className={`px-1.5 py-0.5 rounded border inline-flex items-center gap-1 cursor-pointer ${onlyBookmarked ? "border-amber-500/50 bg-amber-950/60 text-amber-300" : "border-slate-800 bg-slate-950 text-slate-400"}`}><Star className="w-3 h-3" /><span>{bookmarks.size}</span></button>
+        <button type="button" onClick={() => setViewMode((v) => (v === "flat" ? "tree" : "flat"))} title={dict.proxyDomainTree} className="ms-auto px-1.5 py-0.5 rounded border border-slate-800 bg-slate-950 text-slate-300 hover:border-indigo-500/60 inline-flex items-center gap-1 cursor-pointer">
           {viewMode === "flat" ? <Folder className="w-3 h-3 text-indigo-400" /> : <List className="w-3 h-3 text-indigo-400" />}
           <span>{viewMode === "flat" ? dict.proxyDomainTree : dict.proxyFlatList}</span>
         </button>
@@ -237,6 +225,31 @@ export function ProxyTrafficList({
         highlight={highlight}
         onHighlightChange={setHighlight}
         selectedHost={selectedId ? (() => { const s = entries.find((e) => e.id === selectedId); return s ? extractEntryHost(s) : null; })() : null}
+      />
+
+      <ProxyHighlightNotesBar
+        dict={dict}
+        rules={hlRules}
+        onRulesChange={(next) => { setHlRules(next); saveHighlightRules(next); }}
+        presets={presets}
+        activePresetId={activePresetId}
+        onApplyPreset={(pr) => {
+          const toggleOff = activePresetId === pr.id;
+          setActivePresetId(toggleOff ? null : pr.id);
+          setMethodFilter((toggleOff ? "ALL" : pr.methodFilter || "ALL") as (typeof METHODS)[number]);
+          setStatusFilter((toggleOff ? "ALL" : pr.statusFilter || "ALL") as (typeof STATUS_GROUPS)[number]);
+          setTypeFilter((toggleOff ? "ALL" : pr.typeFilter || "ALL") as (typeof TYPES)[number]);
+          setBodyQuery(toggleOff ? "" : (pr.bodyQuery ?? ""));
+          setHighlight({ onlyErrors: !toggleOff && Boolean(pr.onlyErrors), onlySlow: !toggleOff && Boolean(pr.onlySlow), onlyLarge: !toggleOff && Boolean(pr.onlyLarge) });
+        }}
+        onSaveCurrentAsPreset={(name) => {
+          const next = saveFilterPreset({ id: `pr-${Date.now().toString(36)}`, name, methodFilter, statusFilter, typeFilter, bodyQuery, ...highlight });
+          setPresets(next);
+        }}
+        onDeletePreset={(id) => { setPresets(deleteFilterPreset(id)); if (activePresetId === id) setActivePresetId(null); }}
+        selectedEntryId={selectedId}
+        selectedEntryNote={selectedId ? (notes[selectedId] ?? "") : ""}
+        onSaveEntryNote={(eid, text) => setNotes(saveProxyNote(eid, text))}
       />
 
       <div ref={listRef} className="flex-1 overflow-y-auto p-2">

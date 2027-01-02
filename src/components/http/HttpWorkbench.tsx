@@ -28,9 +28,11 @@ interface HttpWorkbenchProps {
   dict: I18nDict; locale: Locale; tabs: RequestTab[]; activeTabId: string;
   onSelectTab: (tabId: string) => void; onCloseTab: (tabId: string) => void; onNewTab: () => void;
   onReorderTab?: (fromTabId: string, toTabId: string) => void;
+  onTogglePinTab?: (tabId: string) => void; onReopenClosedTab?: () => void; canReopenTab?: boolean;
   onDuplicateTab?: (tabId: string) => void; onCloseOtherTabs?: (tabId: string) => void; onCloseSavedTabs?: () => void;
   onRestoreTrashItem?: (item: TrashedItem) => void;
   onApplyBatchRequests?: (updatedRequests: HttpRequestSpec[], changedCount: number) => void;
+  onInspectTls?: (url: string) => void;
   cookieCount: number; onOpenCookieJar: () => void; onOpenEnvModal?: () => void;
   onInspectJwt?: (token: string) => void; onOpenTypeGen?: (jsonBody: string) => void;
   onSaveAsMock?: (req: HttpRequestSpec, resp: HttpResponseData) => void;
@@ -89,16 +91,11 @@ export function HttpWorkbench(p: HttpWorkbenchProps) {
   return (
     <div className="flex-1 flex flex-col min-h-0 min-w-0">
       <TabStrip
-        dict={dict}
-        tabs={p.tabs}
-        activeTabId={p.activeTabId}
-        onSelectTab={p.onSelectTab}
-        onCloseTab={p.onCloseTab}
-        onNewTab={p.onNewTab}
-        onReorderTab={p.onReorderTab}
-        onDuplicateTab={p.onDuplicateTab}
-        onCloseOtherTabs={p.onCloseOtherTabs}
-        onCloseSavedTabs={p.onCloseSavedTabs}
+        dict={dict} tabs={p.tabs} activeTabId={p.activeTabId}
+        onSelectTab={p.onSelectTab} onCloseTab={p.onCloseTab} onNewTab={p.onNewTab}
+        onReorderTab={p.onReorderTab} onTogglePinTab={p.onTogglePinTab}
+        onReopenClosedTab={p.onReopenClosedTab} canReopenTab={p.canReopenTab}
+        onDuplicateTab={p.onDuplicateTab} onCloseOtherTabs={p.onCloseOtherTabs} onCloseSavedTabs={p.onCloseSavedTabs}
       />
 
       <div className="px-3 py-2 border-b border-slate-800 bg-slate-900/70 space-y-2">
@@ -320,6 +317,7 @@ export function HttpWorkbench(p: HttpWorkbenchProps) {
               onCreateMockFromExample={p.onSaveAsMock ? actions.handleCreateMockFromExample : undefined}
               onSaveEnvVar={p.onSaveEnvVar} onOpenTypeGen={p.onOpenTypeGen}
               onSaveAsMock={p.onSaveAsMock ? (resp) => p.onSaveAsMock?.(request, resp) : undefined}
+              onInspectTls={p.onInspectTls}
               onApplyExtractedVars={p.onApplyExtractedVars}
               autoApplyExtractors={p.autoApplyExtractors} onToggleAutoApply={p.onToggleAutoApply}
               onNotify={onNotify}

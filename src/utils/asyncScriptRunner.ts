@@ -6,6 +6,7 @@ import type {
   HttpResponseData, KeyValueItem, ScriptLogEntry, ScriptTestResult,
 } from "../types/api";
 import type { ExternalProgramRequest, ExternalProgramResponse } from "../types/v060";
+import type { VisualizerSpec } from "../types/v100";
 import { interpolateTemplate, redactSecrets } from "./interpolation";
 import { createExpect } from "./scriptExpect";
 import { createScriptRequire } from "./scriptModules";
@@ -181,6 +182,7 @@ async function runScriptCore(
   const envStore = makeVarStore(envVars, (key, value) => envUpdates.push({ key, value }));
   const iterMap = new Map<string, string>(Object.entries(opts.iterationData ?? {}));
   const pendingOps: Promise<void>[] = [];
+  let visualizer: VisualizerSpec | null | undefined;
   const depth = opts.depth ?? 0;
   const maxDepth = opts.maxDepth ?? DEFAULT_MAX_DEPTH;
   let subRequestCount = 0;
@@ -257,6 +259,10 @@ async function runScriptCore(
       },
     },
     response: response ? buildResponseApi(response) : undefined,
+    visualizer: {
+      set: (template: string, data?: Record<string, unknown>) => { visualizer = { template: String(template ?? ""), data: data && typeof data === "object" ? data : {} }; },
+      clear: () => { visualizer = null; },
+    },
     expect: createExpect, sendRequest: sendReq,
     db: {
       query: (req: DbQueryRequest): Promise<DbQueryResponse> => {
@@ -321,6 +327,7 @@ async function runScriptCore(
   return {
     request: clonedReq, envUpdates, globalUpdates, collectionUpdates, logs, tests, error,
     ...(nextRequest !== undefined ? { nextRequest } : {}),
+    ...(visualizer !== undefined ? { visualizer } : {}),
   };
 }
 

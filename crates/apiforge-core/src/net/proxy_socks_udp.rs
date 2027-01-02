@@ -205,6 +205,7 @@ mod tests {
             scripts: Arc::new(ProxyScriptManager::default()), client_certs: Arc::new(RwLock::new(Vec::new())),
             socks_auth: Arc::new(RwLock::new(Default::default())),
             dns_hosts: Arc::new(Default::default()),
+            map_rules: Arc::new(Default::default()),
             mitm_enabled: false, callback: Arc::new(|_| {}),
         });
         let ctrl_listener = TcpListener::bind("127.0.0.1:0").await.unwrap();

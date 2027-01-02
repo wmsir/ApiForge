@@ -1,14 +1,5 @@
 import {
-  Crown,
-  Eye,
-  Languages,
-  Menu,
-  Moon,
-  PanelLeft,
-  Search,
-  Settings,
-  ShieldCheck,
-  Sun,
+  Crown, Eye, Languages, Menu, Moon, PanelLeft, Replace, Search, Settings, ShieldCheck, Sun,
 } from "lucide-react";
 import { SUPPORTED_LOCALES, type I18nDict } from "../i18n";
 import type {
@@ -36,6 +27,7 @@ interface TopBarProps {
   onOpenLicense: () => void;
   onOpenSettings: () => void;
   onOpenCommandPalette?: () => void;
+  onOpenGlobalFind?: () => void;
   sidebarCollapsed?: boolean;
   onToggleSidebar?: () => void;
   isPreview: boolean;
@@ -60,6 +52,7 @@ export function TopBar({
   onOpenLicense,
   onOpenSettings,
   onOpenCommandPalette,
+  onOpenGlobalFind,
   sidebarCollapsed = false,
   onToggleSidebar,
   isPreview,
@@ -143,10 +136,11 @@ export function TopBar({
       </div>
 
       {onOpenCommandPalette && (
+        <div className="hidden sm:flex flex-1 max-w-md items-center gap-1.5">
         <button
           type="button"
           onClick={onOpenCommandPalette}
-          className="hidden sm:flex flex-1 max-w-md h-7 px-2.5 rounded-lg border border-slate-800 bg-slate-950 hover:border-indigo-500/50 text-xs text-slate-400 items-center justify-between gap-2 cursor-pointer transition-colors"
+          className="flex-1 h-7 px-2.5 rounded-lg border border-slate-800 bg-slate-950 hover:border-indigo-500/50 text-xs text-slate-400 flex items-center justify-between gap-2 cursor-pointer transition-colors"
         >
           <span className="flex items-center gap-1.5 truncate">
             <Search className="w-3.5 h-3.5 text-slate-500 shrink-0" />
@@ -156,6 +150,17 @@ export function TopBar({
             Ctrl+Shift+P
           </kbd>
         </button>
+        {onOpenGlobalFind && (
+          <button
+            type="button"
+            onClick={onOpenGlobalFind}
+            title={`${(dict as Record<string, string>).globalFindTitle || "Global Find & Replace"} (Ctrl+Shift+F)`}
+            className="h-7 px-2 rounded-lg border border-slate-800 bg-slate-950 hover:border-indigo-500/50 text-slate-400 hover:text-indigo-300 flex items-center gap-1 text-xs cursor-pointer shrink-0"
+          >
+            <Replace className="w-3.5 h-3.5" />
+          </button>
+        )}
+        </div>
       )}
 
       <div className="flex items-center gap-1.5 shrink-0">

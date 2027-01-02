@@ -1,8 +1,9 @@
-import { CheckCircle2, FileCode2, Minimize2, Sparkles, Wand2, XCircle } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
+import { CheckCircle2, FileCode2, Minimize2, Sparkles, Upload, Wand2, X, XCircle } from "lucide-react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { I18nDict } from "../../i18n";
 import { listWorkspaceAssets } from "../../services/v028Bridge";
 import type { BodyConfig, EnvVariable, HttpRequestSpec, JsonSchemaModel } from "../../types/api";
+import { formatBytes } from "../../utils/format";
 import { RAW_CONTENT_TYPES } from "../../utils/httpHeadersCatalog";
 import { generateSmartMockJson } from "../../utils/jsonFaker";
 import { generateMockFromSchema } from "../../utils/schemaValidator";
@@ -20,16 +21,36 @@ interface BodyEditorProps {
 
 export function BodyEditor({ dict, request, envVariables = [], onChange, onNotify }: BodyEditorProps) {
   const [schemas, setSchemas] = useState<JsonSchemaModel[]>([]);
+  const [binaryMode, setBinaryMode] = useState(false);
+  const [binaryMeta, setBinaryMeta] = useState<{ name: string; size: number; mime: string } | null>(null);
+  const binaryInputRef = useRef<HTMLInputElement | null>(null);
   useEffect(() => {
     void listWorkspaceAssets<JsonSchemaModel>("schemas").then(setSchemas).catch(() => undefined);
   }, []);
 
-  const setBodyMode = (mode: BodyConfig["mode"]) => {
+  const setBodyMode = (mode: BodyConfig["mode"] | "binary") => {
+    setBinaryMode(mode === "binary");
     if (mode === "none") onChange({ ...request, body: { mode: "none" } });
     else if (mode === "json") onChange({ ...request, body: { mode: "json", content: "{\n  \n}" } });
     else if (mode === "raw") onChange({ ...request, body: { mode: "raw", content: "", content_type: "text/plain" } });
+    else if (mode === "binary") onChange({ ...request, body: { mode: "raw", content: "", content_type: "application/octet-stream" } });
     else if (mode === "form") onChange({ ...request, body: { mode: "form", fields: [] } });
     else if (mode === "multipart") onChange({ ...request, body: { mode: "multipart", fields: [] } });
+  };
+
+  const handlePickBinaryFile = async (file: File | undefined) => {
+    if (!file) return;
+    if (file.size > 4 * 1024 * 1024) {
+      onNotify?.((dict as Record<string, string>).bodyBinaryTooLarge || "Binary file exceeds 4 MiB limit");
+      return;
+    }
+    const buf = await file.arrayBuffer();
+    const bytes = new Uint8Array(buf);
+    let bin = "";
+    for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]!);
+    const mime = file.type || "application/octet-stream";
+    setBinaryMeta({ name: file.name, size: file.size, mime });
+    onChange({ ...request, body: { mode: "raw", content: bin, content_type: mime } });
   };
 
   const body = request.body;
@@ -90,20 +111,23 @@ export function BodyEditor({ dict, request, envVariables = [], onChange, onNotif
     <div className="space-y-2.5 h-full flex flex-col">
       <div className="flex items-center justify-between gap-2 flex-wrap">
         <div className="flex gap-1.5 flex-wrap">
-          {(["none", "json", "form", "multipart", "raw"] as const).map((m) => (
+          {(["none", "json", "form", "multipart", "raw", "binary"] as const).map((m) => {
+            const active = m === "binary" ? binaryMode && body.mode === "raw" : m === "raw" ? !binaryMode && body.mode === "raw" : body.mode === m;
+            return (
             <button
               key={m}
               type="button"
               onClick={() => setBodyMode(m)}
               className={`px-2.5 py-1 rounded-md text-xs border cursor-pointer ${
-                body.mode === m
+                active
                   ? "bg-indigo-500 text-white border-indigo-500"
                   : "bg-slate-950 text-slate-300 border-slate-700"
               }`}
             >
-              {m === "none" ? dict.bodyNone : m === "json" ? dict.bodyJson : m === "form" ? dict.bodyForm : m === "multipart" ? dict.bodyMultipart : dict.bodyRaw}
+              {m === "none" ? dict.bodyNone : m === "json" ? dict.bodyJson : m === "form" ? dict.bodyForm : m === "multipart" ? dict.bodyMultipart : m === "binary" ? ((dict as Record<string, string>).bodyBinary || "Binary") : dict.bodyRaw}
             </button>
-          ))}
+            );
+          })}
         </div>
 
         {body.mode === "json" && (
@@ -186,7 +210,27 @@ export function BodyEditor({ dict, request, envVariables = [], onChange, onNotif
         </div>
       )}
 
-      {body.mode === "raw" && (
+      {body.mode === "raw" && binaryMode && (
+        <div className="p-4 rounded-lg border border-dashed border-slate-700 bg-slate-950/70 space-y-3 text-xs">
+          <input ref={binaryInputRef} type="file" className="hidden" onChange={(e) => { void handlePickBinaryFile(e.target.files?.[0]); e.target.value = ""; }} />
+          <div className="flex items-center justify-between gap-2 flex-wrap">
+            <button type="button" onClick={() => binaryInputRef.current?.click()} className="px-3 py-1.5 rounded-md bg-indigo-500 hover:bg-indigo-600 text-white font-semibold inline-flex items-center gap-1.5 cursor-pointer">
+              <Upload className="w-3.5 h-3.5" /><span>{(dict as Record<string, string>).bodyBinarySelect || "Select Binary File"}</span>
+            </button>
+            {binaryMeta && (
+              <div className="flex items-center gap-2 font-mono text-[11px] text-emerald-300">
+                <span>{binaryMeta.name}</span>
+                <span className="text-slate-400">({formatBytes(binaryMeta.size)})</span>
+                <span className="text-indigo-300">{binaryMeta.mime}</span>
+                <button type="button" onClick={() => { setBinaryMeta(null); onChange({ ...request, body: { mode: "raw", content: "", content_type: "application/octet-stream" } }); }} className="p-0.5 text-slate-400 hover:text-rose-400 cursor-pointer"><X className="w-3.5 h-3.5" /></button>
+              </div>
+            )}
+          </div>
+          <div className="text-[11px] text-slate-400">{(dict as Record<string, string>).bodyBinaryHint || "Uploads the selected file directly as the raw request payload with its detected Content-Type."}</div>
+        </div>
+      )}
+
+      {body.mode === "raw" && !binaryMode && (
         <div className="space-y-2 flex-1 flex flex-col">
           <div className="flex items-center gap-2 flex-wrap">
             <select

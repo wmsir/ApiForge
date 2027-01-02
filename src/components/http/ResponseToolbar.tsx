@@ -1,14 +1,15 @@
 import {
   Bookmark, BookmarkPlus, Check, Code2, Copy, Download, Eye, GitCompare, ListTree, Pin, Server,
-  Terminal, Wand2,
+  ShieldCheck, Sparkles, Terminal, Wand2,
 } from "lucide-react";
 import type { I18nDict, Locale } from "../../i18n";
 import type { HttpResponseData } from "../../types/api";
-import { formatBytes, formatMs, statusBadgeClass } from "../../utils/format";
+import { formatMs, statusBadgeClass } from "../../utils/format";
 import type { PinnedBaseline } from "./ResponseDiffView";
+import { ResponseSizeBreakdownPopover } from "./ResponseSizeBreakdownPopover";
 
 export type RespTab =
-  | "pretty" | "tree" | "preview" | "headers" | "cookies" | "assertions"
+  | "pretty" | "tree" | "preview" | "visualizer" | "headers" | "cookies" | "assertions"
   | "schema" | "plugins" | "console" | "examples" | "diff" | "raw";
 
 interface ResponseToolbarProps {
@@ -28,12 +29,13 @@ interface ResponseToolbarProps {
   onAutoGenerateAssertions?: () => void;
   onOpenTypeGen?: () => void;
   onSaveAsMock?: () => void;
+  onInspectTls?: (url: string) => void;
 }
 
 export function ResponseToolbar({
   dict, locale, tab, onSelectTab, response, isJson, examplesCount, baseline, copiedBody,
   onCopyBody, onSaveBody, onPinBaseline, onSaveExample, onAutoGenerateAssertions,
-  onOpenTypeGen, onSaveAsMock,
+  onOpenTypeGen, onSaveAsMock, onInspectTls,
 }: ResponseToolbarProps) {
   const scriptTests = response.scriptTests ?? [];
   const passedCount =
@@ -46,6 +48,7 @@ export function ResponseToolbar({
     { id: "pretty", label: dict.respPretty },
     ...(isJson ? [{ id: "tree" as const, label: dict.respTree }] : []),
     { id: "preview", label: dict.respPreview },
+    { id: "visualizer", label: (dict as Record<string, string>).respVisualizer || "Visualizer" },
     { id: "headers", label: `${dict.respHeaders} (${response.headers.length})` },
     { id: "cookies", label: `${dict.respCookies} (${cookies.length})` },
     { id: "assertions", label: `${dict.respAssertions} (${passedCount}/${totalChecks})` },
@@ -73,6 +76,7 @@ export function ResponseToolbar({
           >
             {t.id === "tree" && <ListTree className="w-3 h-3" />}
             {t.id === "preview" && <Eye className="w-3 h-3" />}
+            {t.id === "visualizer" && <Sparkles className="w-3 h-3 text-amber-400" />}
             {t.id === "console" && <Terminal className="w-3 h-3" />}
             {t.id === "examples" && <Bookmark className="w-3 h-3" />}
             {t.id === "diff" && <GitCompare className="w-3 h-3" />}
@@ -156,15 +160,23 @@ export function ResponseToolbar({
           <Pin className="w-3 h-3" />
           <span>{baseline ? dict.baselinePinned : dict.pinBaseline}</span>
         </button>
+        {onInspectTls && /^https:\/\//i.test(response.finalUrl) && (
+          <button
+            type="button"
+            onClick={() => onInspectTls(response.finalUrl)}
+            title={(dict as Record<string, string>).tlsInspectTitle || "Inspect TLS Certificate"}
+            className="px-2 py-0.5 rounded border border-emerald-500/40 bg-emerald-950/60 text-emerald-300 hover:bg-emerald-600 hover:text-white text-[11px] font-sans inline-flex items-center gap-1 cursor-pointer"
+          >
+            <ShieldCheck className="w-3 h-3" /><span>TLS</span>
+          </button>
+        )}
         <span className={`px-2 py-0.5 rounded border font-semibold ${statusBadgeClass(response.status)}`}>
           {response.status} {response.statusText}
         </span>
         <span className="px-2 py-0.5 rounded bg-slate-800 text-slate-200">
           {formatMs(response.durationMs, locale)}
         </span>
-        <span className="px-2 py-0.5 rounded bg-slate-800 text-slate-200">
-          {formatBytes(response.sizeBytes, locale)}
-        </span>
+        <ResponseSizeBreakdownPopover dict={dict} locale={locale} response={response} />
       </div>
     </div>
   );

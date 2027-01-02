@@ -13,6 +13,7 @@ import type {
   WorkbenchMode,
 } from "../../types/api";
 import type { WorkspacePlugin } from "../../types/v030";
+import type { FolderConfig } from "../../types/v100";
 import { CollectionSettingsModal } from "./CollectionSettingsModal";
 import { CommandPaletteModal } from "./CommandPaletteModal";
 import { ConfirmModal, type ConfirmDialogState } from "./ConfirmModal";
@@ -20,13 +21,16 @@ import { CookieJarModal } from "./CookieJarModal";
 import { DevToolsModal, type DevToolsTab } from "./DevToolsModal";
 import { EnvModal } from "./EnvModal";
 import { ExportModal } from "./ExportModal";
+import { FolderSettingsModal } from "./FolderSettingsModal";
 import { GitSyncModal } from "./GitSyncModal";
+import { GlobalFindReplaceModal } from "./GlobalFindReplaceModal";
 import { ImportModal } from "./ImportModal";
 import { LicenseModal } from "./LicenseModal";
 import { PluginsModal } from "./PluginsModal";
 import { SettingsModal } from "./SettingsModal";
 import { ShortcutsModal } from "./ShortcutsModal";
 import { TeamHubModal } from "./TeamHubModal";
+import { TlsCertInspectorModal } from "./TlsCertInspectorModal";
 
 export interface DevToolsModalState {
   tab: DevToolsTab;
@@ -66,6 +70,14 @@ interface AppModalsProps {
   onClosePlugins: () => void;
   showTeamHub: boolean;
   onCloseTeamHub: () => void;
+  showGlobalFind?: boolean;
+  onCloseGlobalFind?: () => void;
+  onApplyGlobalReplace?: (updated: CollectionFile[], replacedCount: number) => Promise<void>;
+  folderSettingsTarget?: { col: CollectionFile; folderPath: string } | null;
+  onSaveFolderConfig?: (col: CollectionFile, folderPath: string, cfg: FolderConfig) => Promise<void>;
+  onCloseFolderSettings?: () => void;
+  tlsInspectUrl?: string | null;
+  onCloseTlsInspect?: () => void;
   mockRules: MockRule[];
   onCollectionsSynced: (cols: CollectionFile[]) => Promise<void>;
   plugins: WorkspacePlugin[];
@@ -102,7 +114,10 @@ interface AppModalsProps {
   onPaletteAction: (
     action:
       | "new_tab"
+      | "reopen_tab"
       | "new_request"
+      | "global_find"
+      | "tls_inspect"
       | "import"
       | "env_modal"
       | "cookie_jar"
@@ -232,6 +247,37 @@ export function AppModals(p: AppModalsProps) {
           onCollectionsSynced={p.onCollectionsSynced}
           onNotify={p.onNotify}
           onClose={p.onCloseTeamHub}
+        />
+      )}
+      {p.showGlobalFind && p.onCloseGlobalFind && p.onApplyGlobalReplace && (
+        <GlobalFindReplaceModal
+          dict={p.dict}
+          collections={p.collections}
+          onJumpToRequest={(cid, rid) => {
+            const req = p.collections.find((c) => c.id === cid)?.requests.find((r) => r.id === rid);
+            if (req) p.onSelectRequest(cid, req);
+          }}
+          onApplyUpdatedCollections={p.onApplyGlobalReplace}
+          onNotify={p.onNotify}
+          onClose={p.onCloseGlobalFind}
+        />
+      )}
+      {p.folderSettingsTarget && p.onSaveFolderConfig && p.onCloseFolderSettings && (
+        <FolderSettingsModal
+          dict={p.dict}
+          collection={p.folderSettingsTarget.col}
+          folderPath={p.folderSettingsTarget.folderPath}
+          initialConfig={p.folderSettingsTarget.col.folderConfigs?.[p.folderSettingsTarget.folderPath] ?? null}
+          onSave={(fp, cfg) => p.onSaveFolderConfig!(p.folderSettingsTarget!.col, fp, cfg)}
+          onClose={p.onCloseFolderSettings}
+        />
+      )}
+      {p.tlsInspectUrl !== null && p.tlsInspectUrl !== undefined && p.onCloseTlsInspect && (
+        <TlsCertInspectorModal
+          dict={p.dict}
+          initialUrl={p.tlsInspectUrl}
+          onNotify={p.onNotify}
+          onClose={p.onCloseTlsInspect}
         />
       )}
       {p.devTools && (

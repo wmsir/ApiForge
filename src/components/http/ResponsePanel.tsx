@@ -19,6 +19,7 @@ import {
 } from "./ResponseMetaTabs";
 import { ResponsePreviewView } from "./ResponsePreviewView";
 import { ResponseToolbar, type RespTab } from "./ResponseToolbar";
+import { ResponseVisualizerView } from "./ResponseVisualizerView";
 import { SchemaValidateTab } from "./SchemaValidateTab";
 
 interface ResponsePanelProps {
@@ -43,6 +44,7 @@ interface ResponsePanelProps {
   onSaveEnvVar?: (key: string, value: string, secret: boolean) => Promise<void>;
   onOpenTypeGen?: (jsonBody: string) => void;
   onSaveAsMock?: (response: HttpResponseData) => void;
+  onInspectTls?: (url: string) => void;
   onApplyExtractedVars: (vars: ExtractedVarResult[]) => void;
   autoApplyExtractors: boolean;
   onToggleAutoApply: (next: boolean) => void;
@@ -53,7 +55,7 @@ export function ResponsePanel({
   dict, locale, response, examples = [], error, loading, loadingStartedAt = null, onCancel,
   baseline, currentEnvName, onPinBaseline, onClearBaseline,
   onAddExtractor, onAddAssertion, onAutoGenerateAssertions, onSaveExample, onDeleteExample,
-  onCreateMockFromExample, onSaveEnvVar, onOpenTypeGen, onSaveAsMock,
+  onCreateMockFromExample, onSaveEnvVar, onOpenTypeGen, onSaveAsMock, onInspectTls,
   onApplyExtractedVars, autoApplyExtractors, onToggleAutoApply, onNotify,
 }: ResponsePanelProps) {
   const [tab, setTab] = useState<RespTab>("pretty");
@@ -214,6 +216,7 @@ export function ResponsePanel({
         onAutoGenerateAssertions={onAutoGenerateAssertions ? () => onAutoGenerateAssertions(response) : undefined}
         onOpenTypeGen={onOpenTypeGen ? () => onOpenTypeGen(jsonInfo.formatted) : undefined}
         onSaveAsMock={onSaveAsMock ? () => onSaveAsMock(response) : undefined}
+        onInspectTls={onInspectTls}
       />
 
       <ResponseExtractedBar
@@ -297,6 +300,9 @@ export function ResponsePanel({
           isJson={jsonInfo.isJson}
           onNotify={onNotify}
         />
+      )}
+      {activeTab === "visualizer" && (
+        <ResponseVisualizerView dict={dict} response={response} visualizerSpec={response.visualizer} />
       )}
 
       {activeTab === "headers" && <ResponseHeadersView dict={dict} headers={response.headers} />}

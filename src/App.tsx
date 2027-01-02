@@ -20,6 +20,7 @@ import { getDict } from "./i18n";
 import * as api from "./services/tauriBridge";
 import type { CollectionFile, HttpRequestSpec } from "./types/api";
 import { buildSanitizedDiagnosticsReport } from "./utils/diagnostics";
+import { loadFolderConfigsMap, saveFolderConfigEntry } from "./utils/tabPersistence";
 
 export function App() {
   const { theme, setTheme, locale, setLocale } = useThemeLocale();
@@ -53,11 +54,14 @@ export function App() {
   const [showGitSync, setShowGitSync] = useState(false);
   const [showPlugins, setShowPlugins] = useState(false);
   const [showTeamHub, setShowTeamHub] = useState(false);
+  const [showGlobalFind, setShowGlobalFind] = useState(false);
+  const [folderTarget, setFolderTarget] = useState<{ col: CollectionFile; folderPath: string } | null>(null);
+  const [tlsInspectUrl, setTlsInspectUrl] = useState<string | null>(null);
   const [devTools, setDevTools] = useState<DevToolsModalState | null>(null);
   const [pendingConfirm, setPendingConfirm] = useState<ConfirmDialogState | null>(null);
 
   const hasModalOpen = Boolean(
-    pendingConfirm || showPalette || showShortcuts || showGitSync || showPlugins || showTeamHub || devTools ||
+    pendingConfirm || showGlobalFind || folderTarget || tlsInspectUrl !== null || showPalette || showShortcuts || showGitSync || showPlugins || showTeamHub || devTools ||
       settingsCol || showCookieJar || showSettings || showLicense || exportColId || showImport || showEnv
   );
 
@@ -68,6 +72,9 @@ export function App() {
 
   const closeTopModal = () => {
     if (pendingConfirm) setPendingConfirm(null);
+    else if (showGlobalFind) setShowGlobalFind(false);
+    else if (folderTarget) setFolderTarget(null);
+    else if (tlsInspectUrl !== null) setTlsInspectUrl(null);
     else if (showPalette) setShowPalette(false);
     else if (showShortcuts) setShowShortcuts(false);
     else if (showGitSync) setShowGitSync(false);
@@ -135,26 +142,16 @@ export function App() {
 
   const handleQuickSaveVar = async (scope: "env" | "global", key: string, value: string) => {
     try {
-      const next = applyScriptVarMutations(
-        wb.environments,
-        wb.environments.activeId,
-        scope === "env" ? [{ key, value }] : [],
-        scope === "global" ? [{ key, value }] : []
-      );
+      const next = applyScriptVarMutations(wb.environments, wb.environments.activeId, scope === "env" ? [{ key, value }] : [], scope === "global" ? [{ key, value }] : []);
       wb.setEnvironments(await api.saveEnvironments(next));
       wb.notify(dict.saveChanges);
-    } catch (err) {
-      wb.notify(api.extractErrorMessage(err));
-    }
+    } catch (err) { wb.notify(api.extractErrorMessage(err)); }
   };
 
   const handleCopyCurlForRequest = (colId: string, req: HttpRequestSpec) => {
     const col = wb.collections.find((c) => c.id === colId) ?? null;
-    const effectiveReq = resolveEffectiveRequest(req, col);
-    void api
-      .exportCurlCommand(effectiveReq, wb.activeEnvVars, true)
-      .then((cmd) => api.copyTextToClipboard(cmd))
-      .then(() => wb.notify(dict.copied))
+    void api.exportCurlCommand(resolveEffectiveRequest(req, col), wb.activeEnvVars, true)
+      .then((cmd) => api.copyTextToClipboard(cmd)).then(() => wb.notify(dict.copied))
       .catch((err) => wb.notify(api.extractErrorMessage(err)));
   };
 
@@ -167,10 +164,13 @@ export function App() {
   };
 
   const handlePaletteAction = (
-    action: "new_tab" | "new_request" | "import" | "env_modal" | "cookie_jar" | "toolkit" | "shortcuts" | "settings" | "toggle_sidebar"
+    action: "new_tab" | "reopen_tab" | "new_request" | "global_find" | "tls_inspect" | "import" | "env_modal" | "cookie_jar" | "toolkit" | "shortcuts" | "settings" | "toggle_sidebar"
   ) => {
     if (action === "new_tab") wb.newTab();
+    else if (action === "reopen_tab") wb.reopenClosedTab();
     else if (action === "new_request") void wb.createRequest(wb.activeCollectionId);
+    else if (action === "global_find") setShowGlobalFind(true);
+    else if (action === "tls_inspect") setTlsInspectUrl(wb.activeRequest.url || "https://");
     else if (action === "import") { setInitialImportContent(""); setShowImport(true); }
     else if (action === "env_modal") setEnvModalView("editor");
     else if (action === "cookie_jar") setShowCookieJar(true);
@@ -184,15 +184,12 @@ export function App() {
     hasModalOpen, mobileSidebarOpen, mode: wb.mode, activeCollectionId: wb.activeCollectionId,
     httpLoading: wb.httpLoading, openTabsCount: wb.openTabs.length,
     sendHttp: wb.sendHttp, saveActiveRequest: wb.saveActiveRequest, createRequest: wb.createRequest,
-    newTab: wb.newTab, closeActiveTab: () => requestCloseTab(wb.activeTabId),
-    focusSidebarSearch: focusSearch, openCommandPalette: () => setShowPalette(true),
-    openShortcuts: () => setShowShortcuts(true), openDevTools: () => setDevTools({ tab: "jwt" }),
-    toggleSidebar: () => setSidebarCollapsed((v) => !v), closeTopModal, closeMobileSidebar,
-    onLaunchImport: (item) => {
-      closeMobileSidebar();
-      setInitialImportContent(item.content);
-      setShowImport(true);
-    },
+    newTab: wb.newTab, reopenClosedTab: wb.reopenClosedTab, closeActiveTab: () => requestCloseTab(wb.activeTabId),
+    focusSidebarSearch: focusSearch, openGlobalFind: () => setShowGlobalFind(true),
+    openCommandPalette: () => setShowPalette(true), openShortcuts: () => setShowShortcuts(true),
+    openDevTools: () => setDevTools({ tab: "jwt" }), toggleSidebar: () => setSidebarCollapsed((v) => !v),
+    closeTopModal, closeMobileSidebar,
+    onLaunchImport: (item) => { closeMobileSidebar(); setInitialImportContent(item.content); setShowImport(true); },
   });
 
   return (
@@ -213,6 +210,7 @@ export function App() {
         onOpenLicense={() => openLicenseModal()}
         onOpenSettings={() => setShowSettings(true)}
         onOpenCommandPalette={() => setShowPalette(true)}
+        onOpenGlobalFind={() => setShowGlobalFind(true)}
         sidebarCollapsed={sidebarCollapsed}
         onToggleSidebar={() => setSidebarCollapsed((v) => !v)}
         isPreview={isPreview}
@@ -240,6 +238,8 @@ export function App() {
         onOpenEnvModal={() => setEnvModalView("editor")}
         onOpenImport={() => { setInitialImportContent(""); setShowImport(true); }}
         onOpenCollectionSettings={(col) => setSettingsCol(col)}
+        onOpenFolderSettings={(cid, fp) => { const c = wb.collections.find((x) => x.id === cid); if (c) setFolderTarget({ col: { ...c, folderConfigs: { ...loadFolderConfigsMap(c.id), ...(c.folderConfigs ?? {}) } }, folderPath: fp }); }}
+        onInspectTls={(url) => setTlsInspectUrl(url)}
         onOpenExport={(cid) => setExportColId(cid)}
         onRequestDeleteRequest={(cid, reqId) => {
           const target = wb.collections.find((c) => c.id === cid)?.requests.find((r) => r.id === reqId);
@@ -302,6 +302,11 @@ export function App() {
         showGitSync={showGitSync} onCloseGitSync={() => setShowGitSync(false)}
         showPlugins={showPlugins} onClosePlugins={() => setShowPlugins(false)}
         showTeamHub={showTeamHub} onCloseTeamHub={() => setShowTeamHub(false)}
+        showGlobalFind={showGlobalFind} onCloseGlobalFind={() => setShowGlobalFind(false)}
+        onApplyGlobalReplace={async (cols, n) => { for (const c of cols) await api.saveCollection(c); await wb.refreshCollections(); wb.notify(`Replaced ${n} occurrence(s)`); }}
+        folderSettingsTarget={folderTarget} onCloseFolderSettings={() => setFolderTarget(null)}
+        onSaveFolderConfig={async (col, fp, cfg) => { const nextMap = saveFolderConfigEntry(col.id, fp, cfg); wb.setCollections((prev) => prev.map((c) => (c.id === col.id ? { ...c, folderConfigs: nextMap } : c))); wb.notify(dict.saveChanges); }}
+        tlsInspectUrl={tlsInspectUrl} onCloseTlsInspect={() => setTlsInspectUrl(null)}
         mockRules={wb.mockStat.rules}
         onCollectionsSynced={async (cols) => { for (const c of cols) await api.saveCollection(c); await wb.refreshCollections(); }}
         plugins={pluginStore.plugins} onSavePlugin={pluginStore.savePlugin} onDeletePlugin={pluginStore.deletePlugin}

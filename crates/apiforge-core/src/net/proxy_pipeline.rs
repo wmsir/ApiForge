@@ -82,6 +82,20 @@ pub(crate) async fn execute_http_pipeline<S>(
 
     let mut cur_method = req.method;
     let mut cur_url = full_url;
+    if let Some(local) = ctx.map_rules.match_local(&cur_url, &cur_method) {
+        tags.push("map-local".into());
+        let mut resp_hdrs = local.headers;
+        if extra_cors { ensure_cors_headers(&mut resp_hdrs); }
+        write_custom_response(stream, local.status, &resp_hdrs, &local.body).await;
+        if !excluded {
+            record_entry(&ctx, protocol, cur_method, cur_url, req_host, process_name, local.status, started, redact_headers(&req.headers), redact_headers(&resp_hdrs), preview_bytes(&req.body), preview_bytes(&local.body), local.body.len(), tags, vec![]);
+        }
+        return;
+    }
+    if let Some(rem) = ctx.map_rules.rewrite_remote(&cur_url, &cur_method) {
+        cur_url = rem.target_url;
+        tags.push("map-remote".into());
+    }
     if let Some((mirrored, _)) = apply_mirror(&rules.mirror_rules, &cur_url) {
         cur_url = mirrored;
         tags.push("mirrored".into());

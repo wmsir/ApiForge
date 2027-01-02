@@ -12,6 +12,7 @@ use crate::net::proxy_ca::ProxyCaManager;
 use crate::net::proxy_ca_install::build_upstream_proxy_client;
 use crate::net::proxy_dns_hosts::DnsHostManager;
 use crate::net::proxy_http::{is_host_excluded, validate_connect_target, ParsedHttpRequest};
+use crate::net::proxy_map_rules::ProxyMapManager;
 use crate::net::proxy_script::ProxyScriptManager;
 use crate::net::redact::{now_ms, redact_header_value, sanitize_header_name, sanitize_header_value};
 use crate::net::tls_certs::{build_mtls_proxy_client, match_client_cert, ClientCertConfig};
@@ -33,6 +34,7 @@ pub(crate) struct ProxyContext {
     pub client_certs: Arc<RwLock<Vec<ClientCertConfig>>>,
     pub socks_auth: Arc<RwLock<crate::net::proxy_socks::SocksAuthConfig>>,
     pub dns_hosts: Arc<DnsHostManager>,
+    pub map_rules: Arc<ProxyMapManager>,
     pub mitm_enabled: bool,
     pub callback: Arc<dyn Fn(ProxyTrafficEntry) + Send + Sync>,
 }

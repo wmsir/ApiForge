@@ -1,5 +1,5 @@
 import {
-  ArrowLeftRight, BookmarkPlus, Cookie, Copy, Crosshair, FileCode2, Link2, Pencil, Repeat,
+  ArrowLeftRight, ArrowRightLeft, BookmarkPlus, Cookie, Copy, Crosshair, FileCode2, FolderOpen, Link2, Pencil, Repeat,
   Send, ShieldBan, Sparkles,
 } from "lucide-react";
 import type { ComponentType } from "react";
@@ -48,6 +48,8 @@ const MENU_GROUPS: readonly (readonly MenuItemSpec[])[] = [
   ],
   [
     { action: "rewrite_rule", labelKey: "proxyCtxRewriteRule", fallback: "Create Rewrite Rule", icon: Pencil },
+    { action: "map_local", labelKey: "proxyCtxMapLocal", fallback: "Map Local File...", icon: FolderOpen },
+    { action: "map_remote", labelKey: "proxyCtxMapRemote", fallback: "Map Remote URL...", icon: ArrowRightLeft },
     { action: "block_host", labelKey: "proxyCtxBlockHost", fallback: "Block Host", icon: ShieldBan, tone: "danger" },
   ],
 ];

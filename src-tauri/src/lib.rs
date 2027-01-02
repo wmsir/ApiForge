@@ -301,6 +301,10 @@ pub fn run() {
             commands::v090::apply_tun_routes,
             commands::v090::rollback_tun_routes,
             commands::v090::get_tun_route_status,
+            commands::v100::proxy_get_map_rules,
+            commands::v100::proxy_save_map_rules,
+            commands::v100::proxy_test_map_rule,
+            commands::v100::inspect_tls_certificate,
         ])
         .build(tauri::generate_context!())
         .expect("error while building ApiForge application");

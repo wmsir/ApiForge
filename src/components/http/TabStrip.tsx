@@ -1,4 +1,4 @@
-import { Copy, Plus, X, XCircle } from "lucide-react";
+import { Copy, Pin, Plus, RotateCcw, X, XCircle } from "lucide-react";
 import { useEffect, useState } from "react";
 import { isTabDirty, type RequestTab } from "../../hooks/useRequestTabs";
 import type { I18nDict } from "../../i18n";
@@ -12,23 +12,20 @@ interface TabStripProps {
   onCloseTab: (tabId: string) => void;
   onNewTab: () => void;
   onReorderTab?: (fromTabId: string, toTabId: string) => void;
+  onTogglePinTab?: (tabId: string) => void;
+  onReopenClosedTab?: () => void;
+  canReopenTab?: boolean;
   onDuplicateTab?: (tabId: string) => void;
   onCloseOtherTabs?: (tabId: string) => void;
   onCloseSavedTabs?: () => void;
 }
 
 export function TabStrip({
-  dict,
-  tabs,
-  activeTabId,
-  onSelectTab,
-  onCloseTab,
-  onNewTab,
-  onReorderTab,
-  onDuplicateTab,
-  onCloseOtherTabs,
-  onCloseSavedTabs,
+  dict, tabs, activeTabId, onSelectTab, onCloseTab, onNewTab, onReorderTab,
+  onTogglePinTab, onReopenClosedTab, canReopenTab = false,
+  onDuplicateTab, onCloseOtherTabs, onCloseSavedTabs,
 }: TabStripProps) {
+  const tr = (k: string, fb: string) => (dict as Record<string, string>)[k] || fb;
   const [menu, setMenu] = useState<{ tabId: string; x: number; y: number } | null>(null);
   const [dragTabId, setDragTabId] = useState<string | null>(null);
   const [dragOverTabId, setDragOverTabId] = useState<string | null>(null);
@@ -112,6 +109,16 @@ export function TabStrip({
                 />
               )}
             </button>
+            {tab.pinned ? (
+              <button
+                type="button"
+                onClick={(e) => { e.stopPropagation(); onTogglePinTab?.(tab.tabId); }}
+                title={tr("tabUnpin", "Unpin Tab")}
+                className="p-0.5 rounded text-amber-400 hover:bg-slate-800 cursor-pointer shrink-0"
+              >
+                <Pin className="w-3 h-3" />
+              </button>
+            ) : (
             <button
               type="button"
               onClick={(e) => { e.stopPropagation(); onCloseTab(tab.tabId); }}
@@ -121,6 +128,7 @@ export function TabStrip({
             >
               <X className="w-3 h-3" />
             </button>
+            )}
           </div>
         );
       })}
@@ -134,6 +142,16 @@ export function TabStrip({
       >
         <Plus className="w-3.5 h-3.5" />
       </button>
+      {onReopenClosedTab && canReopenTab && (
+        <button
+          type="button"
+          onClick={onReopenClosedTab}
+          title={`${tr("tabReopenClosed", "Reopen Closed Tab")} (Ctrl+Shift+T)`}
+          className="p-1.5 mb-0.5 rounded-md text-slate-400 hover:text-emerald-400 hover:bg-slate-900 cursor-pointer shrink-0"
+        >
+          <RotateCcw className="w-3 h-3" />
+        </button>
+      )}
       {onDuplicateTab && (
         <button
           type="button"
@@ -162,6 +180,15 @@ export function TabStrip({
           style={{ left: menu.x, top: menu.y }}
           className="fixed z-50 w-44 rounded-lg border border-slate-700 bg-slate-900 shadow-2xl py-1 text-xs"
         >
+          {onTogglePinTab && (
+            <button
+              type="button"
+              onClick={() => { onTogglePinTab(menu.tabId); setMenu(null); }}
+              className="w-full px-3 py-1.5 text-start text-amber-300 hover:bg-slate-800 cursor-pointer"
+            >
+              {tabs.find((t) => t.tabId === menu.tabId)?.pinned ? tr("tabUnpin", "Unpin Tab") : tr("tabPin", "Pin Tab")}
+            </button>
+          )}
           {onDuplicateTab && (
             <button
               type="button"

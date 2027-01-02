@@ -2,6 +2,18 @@
 
 All notable changes to **ApiForge (棱镜接口)** will be documented in this file.
 
+## [1.0.0] - 2027-01-02
+
+### Added
+- **Live Proxy Map Local & Map Remote**: Map matching proxy requests directly to local files or static directories (with automatic MIME detection, index fallback, traversal protection, and status/header overrides) or rewrite scheme, host, port, path prefix, and query strings to remote targets live inside the capture pipeline; includes a dedicated visual Map Local/Remote manager with live URL match tester and one-click right-click creation from captured traffic rows.
+- **SSL/TLS Certificate Chain Inspector**: Real read-only TLS handshake prober displaying negotiated TLS version, cipher suite, ALPN, handshake latency, and full certificate chain details (Subject, Issuer, SAN domains/IPs, validity window, expiry countdown warnings, serial number, signature algorithm, and copyable SHA-256 fingerprints) accessible directly from HTTPS responses and the Command Palette.
+- **Global Find & Replace (`Ctrl/⌘+Shift+F`)**: Search and selectively batch-replace across all workspace collections covering URLs, Headers, Query Params, Body, Pre/Post Scripts, and Assertions with case sensitivity, regular expressions, scope filters, inline preview snippets, and click-to-jump navigation.
+- **Tab Session Persistence, Pin Tabs & Reopen Closed Tabs (`Ctrl/⌘+Shift+T`)**: Automatically preserves open tabs, order, and pin locks across restarts; pinned tabs are protected from bulk close actions, and closed tabs can be restored instantly via keyboard shortcut or tab bar button.
+- **Proxy Color Highlight Rules, Traffic Notes & Saved Filter Presets**: Auto-color captured traffic rows by URL, method, status range, or latency threshold; save and toggle reusable filter presets (Errors 4xx/5xx, Slow >500ms, JSON APIs, Large >100KB, plus custom presets); attach per-entry troubleshooting notes.
+- **Bruno `.bru` Bidirectional Import & Export**: Full parser and exporter for Bruno `.bru` single files and multi-file collection bundles with folder hierarchy, auth, scripts, assertions, and secret masking.
+- **Response Visualizer (`pm.visualizer.set`) & Size/Compression Breakdown**: Sandboxed response visualizer supporting `pm.visualizer.set(template, data)` from post-response scripts alongside built-in Auto JSON Table, Key-Value Cards, and Custom Template views; clickable response size breakdown popover displaying Headers vs Body bytes, Content-Encoding algorithm, and estimated compression savings.
+- **Folder-Level Inheritance & Binary File Upload Body**: Configure shared Auth, Headers, and Pre/Post Scripts per sidebar folder with automatic `Collection -> Parent Folder -> Child Folder -> Request` cascading merge during execution; added dedicated Binary File body upload mode with automatic MIME detection.
+
 ## [0.9.0] - 2027-01-02
 
 ### Added

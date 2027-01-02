@@ -162,4 +162,6 @@ export type ProxyContextAction =
   | "save_mock"
   | "sync_cookies"
   | "rewrite_rule"
+  | "map_local"
+  | "map_remote"
   | "block_host";

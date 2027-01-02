@@ -32,6 +32,7 @@ interface SidebarProps {
   onRequestTrashCollection: (collection: CollectionFile) => void;
   onReorderRequest?: (collectionId: string, fromId: string, toId: string) => void;
   onMoveRequestToFolder?: (collectionId: string, reqId: string, folderPath: string) => void;
+  onOpenFolderSettings?: (collectionId: string, folderPath: string) => void;
   onChooseWorkspace: () => void;
   onOpenImport: () => void;
   onSelectHistory: (entry: HistoryEntry) => void;
@@ -278,6 +279,7 @@ export function Sidebar(props: SidebarProps) {
                   onRequestTrashCollection={props.onRequestTrashCollection}
                   onReorderRequest={props.onReorderRequest}
                   onMoveRequestToFolder={props.onMoveRequestToFolder}
+                  onOpenFolderSettings={props.onOpenFolderSettings}
                 />
               );
             })

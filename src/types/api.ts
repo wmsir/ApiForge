@@ -1,5 +1,6 @@
 import type { Locale } from "../i18n";
 import type { PluginUiWidget } from "./v040";
+import type { FolderConfig, VisualizerSpec } from "./v100";
 import type {
   EndpointStatusTag,
   ExtractedVarResult,
@@ -214,6 +215,7 @@ export interface HttpResponseData {
   scriptTests?: ScriptTestResult[];
   scriptLogs?: ScriptLogEntry[];
   pluginWidgets?: PluginUiWidget[];
+  visualizer?: VisualizerSpec | null;
 }
 
 export interface CollectionFile {
@@ -223,6 +225,7 @@ export interface CollectionFile {
   description: string;
   auth?: AuthConfig;
   headers?: KeyValueItem[];
+  folderConfigs?: Record<string, FolderConfig>;
   requests: HttpRequestSpec[];
 }
 

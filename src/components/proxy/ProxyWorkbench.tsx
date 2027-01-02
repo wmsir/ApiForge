@@ -28,6 +28,7 @@ import { ProxyAdvancedNetTab } from "./ProxyAdvancedNetTab";
 import { ProxyCaptureTree, type ProxyCaptureFilter } from "./ProxyCaptureTree";
 import { ProxyDetailInspector } from "./ProxyDetailInspector";
 import { ProxyDiffView } from "./ProxyDiffView";
+import { ProxyMapRulesTab } from "./ProxyMapRulesTab";
 import { ProxyCertAndMobileTab, ProxyReverseTab } from "./ProxyReverseAndCertTabs";
 import { ProxyRewriteTab } from "./ProxyRewriteTab";
 import {
@@ -37,7 +38,7 @@ import { ProxyScriptTab } from "./ProxyScriptTab";
 import { ProxySessionsBar } from "./ProxySessionsBar";
 import { ProxyTrafficList } from "./ProxyTrafficList";
 
-type ProxyTab = "traffic" | "rewrite" | "script" | "breakpoint" | "mirror" | "gateway" | "throttle" | "reverse" | "cert" | "advanced";
+type ProxyTab = "traffic" | "map" | "rewrite" | "script" | "breakpoint" | "mirror" | "gateway" | "throttle" | "reverse" | "cert" | "advanced";
 
 interface ProxyWorkbenchProps {
   dict: I18nDict;
@@ -73,6 +74,7 @@ export function ProxyWorkbench(p: ProxyWorkbenchProps) {
   const [sessionEntries, setSessionEntries] = useState<ProxyTrafficEntry[] | null>(null);
   const [treeFilter, setTreeFilter] = useState<ProxyCaptureFilter>({ kind: "all", value: "" });
   const [extComposeTab, setExtComposeTab] = useState<"compose" | "repeat" | null>(null);
+  const [mapSeed, setMapSeed] = useState<{ local?: string; remote?: string }>({});
   const harInputRef = useRef<HTMLInputElement>(null);
   const visibleEntries = sessionEntries ?? entries;
 
@@ -207,11 +209,14 @@ export function ProxyWorkbench(p: ProxyWorkbenchProps) {
       void syncCookiesFromProxyTraffic([entry]).then((r) => onNotify(r.summary)).catch((e) => onNotify(extractErrorMessage(e))); return;
     }
     if (action === "rewrite_rule") handleQuickRule("rewrite", entry);
+    else if (action === "map_local") { setMapSeed({ local: entry.url }); setTab("map"); }
+    else if (action === "map_remote") { setMapSeed({ remote: entry.url }); setTab("map"); }
     else if (action === "block_host") handleQuickRule("block", entry);
   };
 
   const tabs: { id: ProxyTab; label: string; badge?: string | number; icon: typeof Activity }[] = [
     { id: "traffic", label: dict.proxyTabTraffic, badge: entries.length, icon: Activity },
+    { id: "map", label: (dict as Record<string, string>).proxyTabMap || "Map Local/Remote", icon: GitFork },
     { id: "rewrite", label: dict.proxyTabRewrite, badge: rules.rewriteRules.filter((r) => r.enabled).length, icon: Pencil },
     { id: "script", label: dict.tabScripts, badge: (rules.scriptRules ?? []).filter((r) => r.enabled).length, icon: Code2 },
     { id: "breakpoint", label: dict.proxyTabBreakpoint, badge: bpQueue.length > 0 ? `!${bpQueue.length}` : rules.breakpointRules.filter((r) => r.enabled).length, icon: OctagonAlert },
@@ -282,6 +287,7 @@ export function ProxyWorkbench(p: ProxyWorkbenchProps) {
         </div>
       )}
 
+      {tab === "map" && <ProxyMapRulesTab dict={dict} initialLocalUrl={mapSeed.local} initialRemoteUrl={mapSeed.remote} onNotify={onNotify} />}
       {tab === "rewrite" && <ProxyRewriteTab dict={dict} rules={rules.rewriteRules} onChange={(rewriteRules) => setRules({ ...rules, rewriteRules })} onSave={() => void saveBundle()} />}
       {tab === "script" && <ProxyScriptTab dict={dict} locale={locale} rules={rules.scriptRules ?? []} onChange={(scriptRules) => setRules({ ...rules, scriptRules })} onSave={() => void saveBundle()} />}
       {tab === "mirror" && <ProxyMirrorTab dict={dict} rules={rules.mirrorRules} onChange={(mirrorRules) => setRules({ ...rules, mirrorRules })} onSave={() => void saveBundle()} />}

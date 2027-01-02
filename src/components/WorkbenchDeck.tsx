@@ -23,6 +23,7 @@ interface WorkbenchDeckProps {
   onOpenEnvModal: () => void;
   onInspectJwt: (token: string) => void;
   onOpenTypeGen: (jsonBody: string) => void;
+  onInspectTls?: (url: string) => void;
   onCopyCurl: () => Promise<boolean>;
   onSaveEnvVar: (key: string, value: string, secret: boolean) => Promise<void>;
   onUnlockPro: (notice?: string) => void;
@@ -40,6 +41,7 @@ export function WorkbenchDeck({
   onOpenEnvModal,
   onInspectJwt,
   onOpenTypeGen,
+  onInspectTls,
   onCopyCurl,
   onSaveEnvVar,
   onUnlockPro,
@@ -66,11 +68,15 @@ export function WorkbenchDeck({
             onCloseTab={onCloseTab}
             onNewTab={wb.newTab}
             onReorderTab={wb.reorderTab}
+            onTogglePinTab={wb.togglePinTab}
+            onReopenClosedTab={wb.reopenClosedTab}
+            canReopenTab={wb.canReopenTab}
             onDuplicateTab={wb.duplicateTab}
             onCloseOtherTabs={wb.closeOtherTabs}
             onCloseSavedTabs={wb.closeSavedTabs}
             onRestoreTrashItem={(item) => void wb.restoreTrashedItem(item)}
             onApplyBatchRequests={(reqs) => { if (wb.activeCollection) void wb.applyMergedOrUpdatedCollection({ ...wb.activeCollection, requests: reqs }); }}
+            onInspectTls={onInspectTls}
             cookieCount={wb.cookieCount}
             onOpenCookieJar={onOpenCookieJar}
             onOpenEnvModal={onOpenEnvModal}
