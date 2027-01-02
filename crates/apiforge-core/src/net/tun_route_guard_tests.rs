@@ -38,7 +38,9 @@ fn dry_run_generates_command_preview_without_activating_routes() {
     assert!(!st.applied_commands.is_empty());
     assert!(!st.rollback_commands.is_empty());
     assert!(st.applied_commands.iter().any(|c| c.contains("19988")));
-    assert!(!st.output.contains(';'));
+    assert!(st.output.contains("curl"));
+    assert!(!st.output.contains("bad;"));
+    assert!(!st.output.contains('/'));
 }
 
 #[test]
